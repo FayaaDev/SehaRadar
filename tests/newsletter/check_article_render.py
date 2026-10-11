@@ -1,0 +1,351 @@
+"""Standalone CD checks; run with /app/newsroom_render.py or deployment on PYTHONPATH."""
+import asyncio
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from flask import Flask
+from flask_restful import Api
+
+sys.path.insert(0, "/app")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "deployment"))
+import newsroom_render as renderer
+
+
+TEXT = ("Researchers describe a new model with reproducible experiments, detailed results "
+        "and practical applications for developers. The release includes evaluation data "
+        "and explains the limitations of the approach. ") * 4
+
+
+def rejects(call, *args):
+    try:
+        call(*args)
+    except ValueError:
+        return
+    raise AssertionError("Expected rejection")
+
+
+def check_parser():
+    html = '''<title>Research updates</title><nav><a href="/news/navigation">Menu</a></nav>
+    <main><a href="/news/model?utm_source=email&amp;gclid=x&amp;version=2#details"><h2>New model</h2></a>
+    <a href="/news/model?version=2&amp;fbclid=x">Duplicate</a>
+    <a href="/news/category/models">Category</a><a href="/news/tag/ai">Tag</a>
+    <a href="/news/author/alex">Author</a><a href="/news?page=2">Next</a>
+    <a href="/news/second?page=2">Pagination</a><a href="/news/search?s=ai">Search</a>
+    <a href="https://elsewhere.example/news/model"><h2>External</h2></a>
+    <a href="http://127.0.0.1/news/model"><h2>Private</h2></a>
+    <a href="https://user:password@source.example/news/model">Credentials</a>
+    <a href="javascript:alert(1)">Script</a><a href="/other">Unrelated</a>
+    <a href="/research/model"><h3>Research article</h3></a></main>'''
+    page = renderer.parse_document(html, "https://source.example/news", "discover")
+    assert page["url"] == "https://source.example/news" and page["title"] == "Research updates"
+    assert "New model" in page["text"] and "Menu" not in page["text"]
+    assert page["links"] == [{"url": "https://source.example/news/model?version=2", "title": "New model"},
+                             {"url": "https://source.example/research/model", "title": "Research article"}]
+    for landing, target in [
+        ("/blog", "/blog/en/new-model"), ("/discover/blog", "/discover/blog/model"),
+        ("/blogs/machine-learning", "/blogs/machine-learning/new-model"),
+        ("/blog/category/generative-ai", "/blog/new-model"),
+    ]:
+        page = renderer.parse_document(f'<main><a href="{target}"><h2>New model</h2></a></main>',
+                                       "https://source.example" + landing, "discover")
+        assert page["links"][0]["url"] == "https://source.example" + target
+    many = "".join(f'<a href="/news/story-{i}">Story {i}</a>' for i in range(120))
+    assert len(renderer.parse_document(many, "https://source.example/news", "discover")["links"]) == 100
+    for container in ("article", "main", 'div class="post-content"'):
+        close = container.split()[0]
+        html = f'<nav>{TEXT}</nav><{container}><header><h1>Model release</h1></header><p>{TEXT}</p></{close}><footer>{TEXT}</footer>'
+        result = renderer.parse_document(html, "https://source.example/news/model", "article")
+        assert result["title"] == "Model release" and result["text"] == TEXT.strip() and result["links"] == []
+    result = renderer.parse_document(f'<main><h1>Model release</h1><div>{TEXT}</div></main>',
+                                     "https://source.example/blog/model", "article")
+    assert result["text"] == TEXT.strip()
+    structured = {"@context": "https://schema.org", "@graph": [{"@type": "NewsArticle",
+                  "headline": "Structured release", "articleBody": TEXT}]}
+    html = '<script type="application/ld+json">' + json.dumps(structured) + '</script><body>Shell</body>'
+    assert renderer.parse_document(html, "https://source.example/blog/model", "article")["text"] == TEXT.strip()
+    for metadata in (
+        '<script type="application/ld+json">' + json.dumps({"@type": "NewsArticle", "datePublished": "2026-08-24T23:30:00-07:00", "dateModified": "2026-10-04"}) + '</script>',
+        '<meta property="article:published_time" content="2026-08-24T00:30:00+03:00">',
+        '<meta itemprop="datePublished" content="2026-08-24">',
+        '<time itemprop="datePublished" datetime="2026-08-24">August 24</time>',
+        '<meta property="article:published_time" content="invalid"><meta name="datePublished" content="2026-08-24">',
+    ):
+        result = renderer.parse_document(metadata + f'<article><h1>Release</h1><p>{TEXT}</p></article>',
+                                         "https://source.example/news/model", "article")
+        assert result["source_published_at"] == "2026-08-24", result
+    for metadata in ('', '<meta property="article:modified_time" content="2026-10-04">',
+                     '<meta property="article:published_time" content="2026-02-30">',
+                     '<time datetime="2026-10-04">Updated</time>'):
+        result = renderer.parse_document(metadata + f'<article><h1>Release</h1><p>{TEXT}</p></article>',
+                                         "https://source.example/news/model", "article")
+        assert result["source_published_at"] is None
+    published_header = '<span class="whitespace-nowrap text-sm sm:text-base">Published\n September 23, 2026</span>'
+    article = f'<main><h1>FLUX.3 Action</h1>{published_header}<p>{TEXT}</p></main>'
+    result = renderer.parse_document(article + '<aside><time datetime="2026-10-05">Comment</time></aside>',
+                                     'https://huggingface.co/blog/black-forest-labs/flux-3-action', 'article')
+    assert result['source_published_at'] == '2026-09-23', result
+    for label in ('Published on Sep 23, 2026', 'Published 23 September 2026', 'Published 2026-09-23'):
+        result = renderer.parse_document(f'<main><h1>Release</h1><span>{label}</span><p>{TEXT}</p></main>',
+                                         'https://source.example/blog/model', 'article')
+        assert result['source_published_at'] == '2026-09-23', result
+    for header in ('<span>Updated September 23, 2026</span>',
+                   '<span>Published February 30, 2026</span>',
+                   '<aside><span>Published September 23, 2026</span></aside>',
+                   '<span>Published September 23, 2026</span><span>Published September 24, 2026</span>'):
+        result = renderer.parse_document(f'<main><h1>Release</h1>{header}<p>{TEXT}</p></main>',
+                                         'https://source.example/blog/model', 'article')
+        assert result['source_published_at'] is None, result
+    mistral_header = '<section><div><h1>Release</h1><div><p>September 16, 2026</p><p>By Mistral and Mozilla</p></div></div></section>'
+    result = renderer.parse_document('<script type="application/ld+json">' + json.dumps({
+        '@type': 'NewsArticle', 'datePublished': 'YYYY-MM-DD'}) + '</script>'
+        + f'<article>{mistral_header}<p>{TEXT}</p></article>', 'https://mistral.ai/news/mistral-x-mozilla/', 'article')
+    assert result['source_published_at'] == '2026-09-16', result
+    result = renderer.parse_document(f'<article><h1>Release</h1><p>{TEXT}</p><div><p>September 16, 2026</p></div></article>',
+                                     'https://source.example/blog/model', 'article')
+    assert result['source_published_at'] is None, result
+    for html in (f'<body><h1>Release</h1>{TEXT}</body>',
+                 f'<main><h1>Sign in to continue</h1><p>{TEXT}</p></main>',
+                 f'<main><h1>Access denied</h1><p>{TEXT}</p></main>',
+                 f'<main><h1>Blog</h1><p>{TEXT}</p></main>',
+                 '<main><h1>Release</h1><p>Short teaser</p></main>',
+                 f'<main><h1>Release</h1><p>Please log in to continue. {TEXT}</p></main>',
+                 f'<main><h1>Release</h1><p>Subscribe to read the full article. {TEXT}</p></main>',
+                 f'<main><h1>Release</h1><nav>{TEXT}</nav></main>'):
+        rejects(renderer.parse_document, html, "https://source.example/blog/model", "article")
+    rejects(renderer.parse_document, f'<main><h1>AI</h1><p>{TEXT}</p></main>',
+            "https://source.example/blog/category/ai", "article")
+    for landing in ("/news", "/blog", "/blog/en", "/discover/blog", "/blogs/machine-learning"):
+        rejects(renderer.parse_document, f'<main><h1>Latest releases</h1><p>{TEXT}</p></main>',
+                "https://source.example" + landing, "article")
+    structured["@graph"][0]["isAccessibleForFree"] = False
+    rejects(renderer.parse_document, '<script type="application/ld+json">' + json.dumps(structured) + '</script>',
+            "https://source.example/blog/model", "article")
+    assert len(renderer.parse_document('<main><h1>Release</h1><p>' + TEXT * 200 + '</p></main>',
+                                       "https://source.example/blog/model", "article")["text"]) == 80000
+    rejects(renderer.parse_document, "x" * (renderer.MAX_DOCUMENT + 1), "https://source.example", "discover")
+
+
+def check_urls():
+    for url in ("http://127.0.0.1", "http://127.1", "http://2130706433", "http://0x7f000001",
+                "http://[::1]", "http://[::ffff:127.0.0.1]", "http://169.254.169.254", "http://10.0.0.1",
+                "http://localhost", "http://host.local", "http://database", "ftp://source.example",
+                "https://user:secret@source.example", "https://source.example:wrong", "https://source.example:0",
+                "https://source.example/\nnews", "https://source.example/%0anews", "https://source.example\\@localhost"):
+        rejects(renderer.public_url, url)
+    with patch.object(renderer.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("10.0.0.2", 443))]):
+        rejects(renderer.validate_dns, "https://source.example/news")
+    with patch.object(renderer.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]):
+        renderer.validate_dns("https://source.example/news")
+
+
+RSS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/feed.xsl"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Outbreak news</title>
+<atom:link href="https://tools.source.example/feed.rss" rel="self"/>
+<item><title>Cholera &amp; floods</title><link>https://www.source.example/news/cholera?utm_source=rss#top</link></item>
+<item><title>Relative</title><link>/news/relative</link></item>
+<item><title>Duplicate</title><link>https://www.source.example/news/cholera</link></item>
+<item><title>Guid only</title><guid>https://www.source.example/news/guid</guid></item>
+<item><title>Opaque guid</title><guid isPermaLink="false">https://www.source.example/news/opaque</guid></item>
+<item><title>Report PDF</title><link>https://www.source.example/report.pdf</link></item>
+<item><title>Private</title><link>http://127.0.0.1/news/private</link></item>
+<item><title>Script</title><link>javascript:alert(1)</link></item>
+<item><title></title><link>https://www.source.example/news/untitled</link></item>
+</channel></rss>"""
+
+ATOM = b"""<feed xmlns="http://www.w3.org/2005/Atom"><title>Agency updates</title>
+<entry><title type="html">Heat <b>advisory</b></title><id>tag:agency,2026:1</id>
+<link rel="enclosure" href="https://agency.example/image.jpg"/><link href="https://agency.example/updates/heat"/></entry>
+<entry><title>Self only</title><link rel="self" href="https://agency.example/feed/entry"/><link/></entry>
+</feed>"""
+
+RDF = b"""<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/">
+<channel><title>Journal</title></channel><item><title>Trial</title><link>https://journal.example/trial</link></item></rdf:RDF>"""
+
+
+def check_feeds():
+    feed = renderer.parse_feed(RSS, "https://tools.source.example/feed.rss")
+    assert feed["title"] == "Outbreak news" and feed["text"] == ""
+    assert feed["links"] == [
+        {"url": "https://www.source.example/news/cholera", "title": "Cholera & floods"},
+        {"url": "https://tools.source.example/news/relative", "title": "Relative"},
+        {"url": "https://www.source.example/news/guid", "title": "Guid only"},
+        {"url": "https://www.source.example/news/untitled", "title": "https://www.source.example/news/untitled"},
+    ], feed["links"]
+    atom = renderer.parse_feed(ATOM, "https://agency.example/feed")
+    assert atom["title"] == "Agency updates"
+    assert atom["links"] == [{"url": "https://agency.example/updates/heat", "title": "Heat advisory"}], atom["links"]
+    assert renderer.parse_feed(RDF, "https://journal.example/rss")["links"] == [
+        {"url": "https://journal.example/trial", "title": "Trial"}]
+    many = b"<rss><channel>" + b"".join(b"<item><link>https://a.example/%d</link></item>" % i
+                                         for i in range(150)) + b"</channel></rss>"
+    assert len(renderer.parse_feed(many, "https://a.example/rss")["links"]) == 100
+    for html in (b"<!doctype html><html><a href='/news/a'>A</a></html>", b"{\"items\": []}", b""):
+        assert renderer.parse_feed(html, "https://source.example/feed") is None
+    for hostile in (b'<rss><!DOCTYPE x [<!ENTITY a "aaaa">]><channel/></rss>',
+                    b'<?xml version="1.0"?>\n<feed><!ENTITY a SYSTEM "file:///etc/passwd"></feed>',
+                    b"<rss>" + b"x" * renderer.MAX_DOCUMENT + b"</rss>"):
+        rejects(renderer.parse_feed, hostile, "https://source.example/feed")
+    try:
+        renderer.parse_feed(b"<rss><channel><item>", "https://source.example/feed")
+    except renderer.ElementTree.ParseError:
+        pass
+    else:
+        raise AssertionError("Malformed feed accepted")
+    with patch.object(renderer, "fetch_feed") as fetch:
+        assert renderer.discover_feed("https://source.example/news") is None
+        fetch.assert_not_called()
+        fetch.return_value = ("https://source.example/newsfeed", b"<html><a href='/news/a'>A</a></html>")
+        assert renderer.discover_feed("https://source.example/newsfeed") is None
+        fetch.return_value = ("https://tools.source.example/feed.rss", RSS)
+        for url in ("https://source.example/feed/", "https://source.example/news.xml",
+                    "https://source.example/?format=RSS", "https://source.example/atom"):
+            assert renderer.discover_feed(url)["links"][0]["title"] == "Cholera & floods"
+
+
+def check_feed_fetch():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = RSS if self.path == "/feed.rss" else b"<rss>" + b"x" * (renderer.MAX_DOCUMENT + 1)
+            self.send_response(404 if self.path == "/missing.rss" else 200)
+            self.send_header("Content-Type", "application/rss+xml")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except ConnectionError:
+                pass  # The client stops reading once the size bound is exceeded.
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        # The resolved private destination is rejected even without CD's connection guard.
+        rejects(renderer.fetch_feed, base + "/feed.rss")
+        with patch.object(renderer, "public_url", side_effect=lambda value: value):
+            assert renderer.fetch_feed(base + "/feed.rss") == (base + "/feed.rss", RSS)
+            rejects(renderer.fetch_feed, base + "/large.rss")
+            rejects(renderer.fetch_feed, base + "/missing.rss")
+    finally:
+        server.shutdown()
+
+
+def check_endpoint():
+    app = Flask(__name__)
+    datastore = SimpleNamespace(data={"settings": {"application": {
+        "api_access_token": "fixture-token", "api_access_token_enabled": True}}})
+    Api(app).add_resource(renderer.NewsroomRender, "/api/v1/newsroom/render",
+                          resource_class_kwargs={"datastore": datastore})
+    client = app.test_client()
+    endpoint = "/api/v1/newsroom/render"
+    payload = {"url": "https://source.example/news", "mode": "discover"}
+    headers = {"x-api-key": "fixture-token"}
+    with patch.object(renderer, "render", new_callable=AsyncMock) as render:
+        assert client.post(endpoint, json=payload).status_code == 403
+        datastore.data["settings"]["application"]["api_access_token_enabled"] = False
+        assert client.post(endpoint, json=payload).status_code == 403
+        for invalid in ({}, {**payload, "mode": []}, {**payload, "mode": "other"},
+                        {**payload, "headers": {}}, {**payload, "url": "http://127.0.0.1"},
+                        {**payload, "url": None}, []):
+            assert client.post(endpoint, json=invalid, headers=headers).status_code == 400
+        assert client.post(endpoint, data="broken", content_type="application/json", headers=headers).status_code == 400
+        assert client.post(endpoint, json={**payload, "url": "x" * 9000}, headers=headers).status_code == 400
+        render.assert_not_called()
+        result = {"url": payload["url"], "title": "News", "text": "", "links": []}
+        render.return_value = result
+        assert client.post(endpoint, json=payload, headers=headers).json == result
+        renderer.RENDER_SLOT.acquire()
+        try:
+            busy = client.post(endpoint, json=payload, headers=headers)
+            assert busy.status_code == 503 and busy.headers["Retry-After"] == "5"
+        finally:
+            renderer.RENDER_SLOT.release()
+        for error in (RuntimeError("secret browser credentials"), TimeoutError("secret timeout")):
+            render.side_effect = error
+            failed = client.post(endpoint, json=payload, headers=headers)
+            assert failed.status_code == 502 and "secret" not in failed.get_data(as_text=True)
+        render.side_effect = None
+        assert client.post(endpoint, json=payload, headers=headers).status_code == 200
+        render.reset_mock()
+        feed_payload = {"url": "https://tools.source.example/feed.rss", "mode": "discover"}
+        with patch.object(renderer, "fetch_feed", return_value=(feed_payload["url"], RSS)) as fetch:
+            response = client.post(endpoint, json=feed_payload, headers=headers)
+            assert response.status_code == 200 and response.json["links"][0]["title"] == "Cholera & floods"
+            render.assert_not_called()
+            # Articles never take the feed path, even with a feed-looking URL.
+            assert client.post(endpoint, json={**feed_payload, "mode": "article"}, headers=headers).status_code == 200
+            assert fetch.call_count == 1 and render.await_count == 1
+            fetch.side_effect = RuntimeError("secret feed failure")
+            failed = client.post(endpoint, json=feed_payload, headers=headers)
+            assert failed.status_code == 502 and "secret" not in failed.get_data(as_text=True)
+            assert render.await_count == 1
+
+
+async def check_cleanup():
+    page = SimpleNamespace(goto=AsyncMock(return_value=SimpleNamespace(status=200)),
+                           url="https://source.example/news/model", evaluate=AsyncMock(
+                               return_value=f'<main><h1>Release</h1><p>{TEXT}</p></main>'))
+    context = SimpleNamespace(new_page=AsyncMock(return_value=page), close=AsyncMock())
+    browser = SimpleNamespace(new_context=AsyncMock(return_value=context), close=AsyncMock())
+    playwright = SimpleNamespace(chromium=SimpleNamespace(connect_over_cdp=AsyncMock(return_value=browser)))
+    manager = AsyncMock()
+    manager.__aenter__.return_value = playwright
+    with patch("playwright.async_api.async_playwright", return_value=manager), \
+            patch.object(renderer, "validate_dns"), \
+            patch.dict(renderer.os.environ, {"PLAYWRIGHT_DRIVER_URL": "ws://browser:3000"}):
+        result = await renderer.render(page.url, "article")
+        assert result["url"] == page.url
+        page.goto.assert_awaited_with(page.url, wait_until="domcontentloaded", timeout=30000)
+        playwright.chromium.connect_over_cdp.assert_awaited_with("ws://browser:3000", timeout=10000)
+        for error in (RuntimeError("navigation failed"), asyncio.CancelledError()):
+            context.close.reset_mock()
+            browser.close.reset_mock()
+            page.goto.side_effect = error
+            try:
+                await renderer.render(page.url, "article")
+            except (RuntimeError, asyncio.CancelledError):
+                pass
+            else:
+                raise AssertionError("Expected render failure")
+            context.close.assert_awaited_once()
+            browser.close.assert_awaited_once()
+        page.goto.side_effect = None
+        context.close.side_effect = RuntimeError("context close failed")
+        browser.close.reset_mock()
+        await renderer.render(page.url, "article")
+        browser.close.assert_awaited_once()
+        context.close.side_effect = asyncio.CancelledError()
+        browser.close.reset_mock()
+        try:
+            await renderer.render(page.url, "article")
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("Expected cancellation")
+        browser.close.assert_awaited_once()
+        context.close.side_effect = None
+        page.url = "http://127.0.0.1/model"
+        try:
+            await renderer.render("https://source.example/news/model", "article")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Private redirect accepted")
+
+
+if __name__ == "__main__":
+    check_parser()
+    check_urls()
+    check_feeds()
+    check_feed_fetch()
+    check_endpoint()
+    asyncio.run(check_cleanup())
+    print("Article renderer parser, RSS/Atom feeds, URL/DNS guards, authentication, busy/error responses and cleanup passed")

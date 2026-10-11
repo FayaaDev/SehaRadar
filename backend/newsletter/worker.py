@@ -1,0 +1,200 @@
+import logging
+import os
+import time
+from threading import Thread
+from uuid import uuid4
+
+import psycopg
+import httpx
+
+from newsletter.articles import render_page
+from newsletter.assessment import assessment_loop
+from newsletter.db import connect, initialize, record_event
+from newsletter.services import (ServiceError, approval_required, discovery_interval_hours, generate_story,
+                                 llm_configured, sync_sources)
+from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
+from newsletter.images import output_format
+from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
+                                  relevance_configuration, validate as validate_screening)
+from newsletter.publication import publication_loop
+from newsletter.social import process_social, targets
+
+
+def recover_claims(db):
+    with db.transaction():
+        recovered = db.execute("""UPDATE newsletter_jobs SET status='pending', claim_token=NULL,
+            lease_until=NULL, available_at=now(), error='Worker lease expired; queued again'
+            WHERE status='processing' AND lease_until < now() RETURNING id,attempts""").fetchall()
+        for job in recovered:
+            record_event(db, job["id"], "generation_recovered", attempt=job["attempts"])
+
+
+def screen(db, job, token):
+    """Relevance and duplicate checks before generation; both fail open.
+
+    Returns True when the job needs no generation now (skipped, or its claim was lost).
+    """
+    relevance, duplicates = relevance_configuration(), embedding_configuration()
+    if not relevance and not duplicates:
+        return False
+    skip, score, vector, match = False, None, None, None
+    with httpx.Client(timeout=60, follow_redirects=False) as client:
+        if relevance and not job["relevance_override"]:
+            skip, score = check_relevance(client, job, relevance)
+        if duplicates and not skip and job["embedding"] is None:
+            vector = embed(client, job, duplicates)
+    if vector is not None:
+        found, similarity = closest(db, job["id"], vector, duplicates[1], duplicates[4])
+        match = (found, similarity) if found is not None and similarity >= duplicates[3] else None
+    with db.transaction():
+        owned = db.execute("""SELECT id FROM newsletter_jobs WHERE id=%s AND claim_token=%s
+            AND status='processing' AND lease_until>clock_timestamp() FOR UPDATE""", (job["id"], token)).fetchone()
+        if not owned:
+            return True
+        if skip:
+            db.execute("""UPDATE newsletter_jobs SET status='skipped',relevance=%s,error=NULL,
+                claim_token=NULL,lease_until=NULL WHERE id=%s""", (score, job["id"]))
+            record_event(db, job["id"], "relevance_skipped", attempt=job["attempts"] + 1)
+            return True
+        if score is not None:
+            db.execute("UPDATE newsletter_jobs SET relevance=%s WHERE id=%s", (score, job["id"]))
+        if vector is not None:
+            db.execute("""UPDATE newsletter_jobs SET embedding=%s,embedding_model=%s,duplicate_of_job=%s,
+                duplicate_score=%s WHERE id=%s""", (pack(vector), duplicates[1], match and match[0],
+                                                  match and round(match[1], 4), job["id"]))
+            if match:
+                record_event(db, job["id"], "duplicate_flagged", attempt=job["attempts"] + 1)
+    return False
+
+
+def process_one():
+    with connect() as db:
+        recover_claims(db)
+        if not llm_configured():
+            return False
+        token = uuid4()
+        with db.transaction():
+            job = db.execute("""SELECT j.* FROM newsletter_jobs j
+                JOIN newsletter_sources s ON s.id=j.source_id
+                WHERE j.status IN ('pending','failed') AND j.available_at <= now() AND s.enabled AND s.present
+                AND (NOT s.article_mode OR j.article_url IS NOT NULL)
+                ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""").fetchone()
+            if job is None:
+                return False
+            db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+1,
+                claim_token=%s, lease_until=now()+interval '5 minutes', error=NULL WHERE id=%s""",
+                       (token, job["id"]))
+            # Processing starts at claim; article capture may still precede the model.
+            record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
+        try:
+            if job["article_url"] is not None and job["article_captured_at"] is None:
+                with httpx.Client(timeout=90, follow_redirects=False) as client:
+                    page = render_page(client, job["article_url"], "article")
+                with db.transaction():
+                    saved = db.execute("""UPDATE newsletter_jobs j SET raw_content=%s,
+                        source_url=%s,source_title=%s,source_published_at=%s,
+                        captured_at=statement_timestamp(),article_captured_at=statement_timestamp()
+                        FROM newsletter_sources s WHERE j.id=%s AND j.claim_token=%s
+                        AND j.status='processing' AND j.lease_until>clock_timestamp()
+                         AND s.id=j.source_id AND s.enabled AND s.present
+                        RETURNING j.raw_content,j.source_url,j.source_title,j.source_published_at,j.captured_at,j.article_captured_at""",
+                                       (page["text"].replace("\x00", "\ufffd"), page["url"],
+                                        page["title"][:500], page["source_published_at"], job["id"], token)).fetchone()
+                    if saved is None:
+                        return True
+                    record_event(db, job["id"], "capture_saved")
+                    db.execute("""UPDATE newsletter_sources SET last_capture=GREATEST(last_capture,%s)
+                        WHERE id=%s""", (saved["article_captured_at"], job["source_id"]))
+                job.update(saved)
+            if screen(db, job, token):
+                return True
+            columns = db.execute("SELECT id,name,description FROM newsletter_columns ORDER BY id").fetchall()
+            with db.transaction():
+                owned = db.execute("""SELECT id FROM newsletter_jobs
+                    WHERE id=%s AND claim_token=%s AND status='processing'
+                    AND lease_until>clock_timestamp() FOR UPDATE""", (job["id"], token)).fetchone()
+                if not owned:
+                    return True
+                record_event(db, job["id"], "llm_started", attempt=job["attempts"] + 1)
+            story = generate_story(job, columns)
+            with db.transaction():
+                # Serialize the activation boundary with startup migration.
+                db.execute("SELECT pg_advisory_xact_lock(710301)")
+                owned = db.execute("""SELECT j.id FROM newsletter_jobs j JOIN newsletter_sources s ON s.id=j.source_id
+                    WHERE j.id=%s AND j.claim_token=%s AND j.status='processing' AND j.lease_until>clock_timestamp()
+                     AND s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)
+                     FOR UPDATE OF j""", (job["id"], token)).fetchone()
+                if owned:
+                    # Existing stories may be edited: retries never overwrite them.
+                    review = "pending" if approval_required() else "approved"
+                    inserted = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,review_status,created_at)
+                        VALUES (%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(job_id) DO NOTHING RETURNING id,created_at""",
+                               (job["id"], story.column_id, story.headline, story.body, review)).fetchone()
+                    queued = None
+                    # Stories awaiting review gain publication intent only when an editor approves them.
+                    if inserted and review == "approved":
+                        queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id)
+                            SELECT %s,%s FROM newsletter_state WHERE id=1
+                            AND publication_activated_at <= %s RETURNING revision""",
+                                   (inserted["id"], uuid4(), inserted["created_at"])).fetchone()
+                    db.execute("""UPDATE newsletter_jobs SET status='complete', claim_token=NULL,
+                        lease_until=NULL, error=NULL WHERE id=%s""", (job["id"],))
+                    record_event(db, job["id"], "generation_completed", attempt=job["attempts"] + 1,
+                                 detail=None if inserted else "story_retained")
+                    if inserted and queued:
+                        record_event(db, job["id"], "publication_queued", revision=queued["revision"])
+        except (ServiceError, psycopg.Error) as exc:
+            error = str(exc) if isinstance(exc, ServiceError) else "Could not save story; column may have changed"
+            delay = min(3600, 30 * 2 ** min(job["attempts"], 7))
+            with db.transaction():
+                failed = db.execute("""UPDATE newsletter_jobs SET status='failed', error=%s,
+                    available_at=now()+(%s * interval '1 second'), claim_token=NULL, lease_until=NULL
+                    WHERE id=%s AND claim_token=%s AND status='processing'
+                    AND lease_until>clock_timestamp() RETURNING id""", (error, delay, job["id"], token)).fetchone()
+                if failed:
+                    record_event(db, job["id"], "generation_failed", attempt=job["attempts"] + 1,
+                                 detail="generation_error" if isinstance(exc, ServiceError) else "story_save_error")
+        return True
+
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+    interval = float(os.getenv("POLL_INTERVAL_SECONDS", "30"))
+    if not 0 < interval <= 86400:
+        raise ValueError("POLL_INTERVAL_SECONDS must be between 0 and 86400")
+    discovery_interval_hours()  # Fail fast on an invalid discovery cadence.
+    scheduled_weekday()  # Fail fast on an invalid newsletter schedule or week system.
+    epi_system()
+    newsroom_timezone()
+    targets()  # Fail fast on malformed social webhook addresses.
+    validate_screening()
+    output_format()
+    initialize()
+    Thread(target=publication_loop, args=(interval,), daemon=True).start()
+    Thread(target=assessment_loop, args=(interval,), daemon=True).start()
+    while True:
+        try:
+            sync_sources()
+        except (ServiceError, psycopg.Error):
+            logging.warning("Synchronization failed; will retry")
+        try:
+            for _ in range(10):
+                if not process_one():
+                    break
+        except psycopg.Error:
+            logging.warning("Database unavailable; will retry")
+        try:
+            scheduled_digest()
+        except (ServiceError, psycopg.Error):
+            logging.warning("Weekly newsletter check failed; will retry")
+        try:
+            for _ in range(10):
+                if not process_social():
+                    break
+        except psycopg.Error:
+            logging.warning("Social webhook delivery skipped; will retry")
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    main()

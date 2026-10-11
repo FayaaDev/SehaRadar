@@ -1,0 +1,29 @@
+{{!< default}}
+
+<main class="site-main">
+    {{#is "home"}}
+        <header class="seharadar-intro gh-outer">
+            <div class="gh-inner">
+                {{#if @site.description}}<p>{{@site.description}}</p>{{/if}}
+            </div>
+        </header>
+        {{#get "posts" filter="featured:true" limit="1" order="published_at desc" as |lead|}}
+            {{#if lead}}
+                {{#foreach lead}}{{> "seharadar-lead"}}{{/foreach}}
+                {{> "seharadar-feed" feed_posts=@root.posts lead_id=lead.[0].id}}
+            {{else}}
+                {{#get "posts" limit="1" order="published_at desc" as |latest|}}
+                    {{#foreach latest}}{{> "seharadar-lead"}}{{/foreach}}
+                    {{> "seharadar-feed" feed_posts=@root.posts lead_id=latest.[0].id}}
+                {{else}}
+                    {{> "seharadar-feed" feed_posts=@root.posts}}
+                {{/get}}
+            {{/if}}
+        {{else}}
+            {{> "seharadar-feed" feed_posts=@root.posts}}
+        {{/get}}
+    {{else}}
+        {{> "seharadar-feed" feed_posts=posts}}
+    {{/is}}
+    {{pagination}}
+</main>

@@ -1,0 +1,57 @@
+#!/bin/sh
+# Run from repository root with fresh newsroom-smoke volumes. Never deletes data.
+set -eu
+test -f tests/newsletter/compose.smoke.yml
+case "${SMOKE_VOLUME_PREFIX:-newsroom-smoke}" in
+    newsroom-smoke|newsroom-smoke-*) ;;
+    *) printf '%s\n' 'SMOKE_VOLUME_PREFIX must start with newsroom-smoke' >&2; exit 1 ;;
+esac
+compose() {
+    docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"
+}
+check() {
+    compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/ghost_smoke.py "$@"
+}
+compose config --quiet
+node --check frontend/app.js
+node frontend/check_ghost_editing.cjs
+compose up -d --build --wait
+# Sync advisory locks are database-wide, including disposable test schemas.
+compose stop worker
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c \
+    'TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py --watch
+compose exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
+compose start worker
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/smoke.py
+compose stop worker
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/assessment_smoke.py run
+compose start worker
+check run
+compose stop worker
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c \
+    'GHOST_REAL_TEST_STATE=/home/newsroom/ghost-smoke.json python -m unittest test_publication.RealGhostTests -v'
+compose start worker
+compose stop ghost
+check outage
+compose up -d --wait ghost
+check recover
+check automatic-prepare
+compose restart worker
+check automatic-start
+compose stop ghost
+check automatic-outage
+compose restart worker
+compose up -d --wait ghost
+check automatic-recover
+# Stop writers before recreating all persistent stores and application services.
+compose stop worker
+check automatic-restart-edit
+compose stop worker backend ui ghost changedetection
+compose up -d --force-recreate --wait database ghost-db ghost changedetection backend worker ui
+check automatic-recover
+check verify
+compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/assessment_smoke.py verify
+curl --fail --silent http://localhost:19080/health

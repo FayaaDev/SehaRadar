@@ -1,0 +1,14 @@
+**
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+!deployment/
+!deployment/**
+!docs/
+!docs/tham/
+!docs/tham/*.woff2
+!Dockerfile
+**/__pycache__/
+**/*.pyc
+**/.DS_Store

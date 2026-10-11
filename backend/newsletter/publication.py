@@ -1,0 +1,410 @@
+"""Durable Ghost outbox. A persisted mutation barrier survives lost DB sessions.
+
+Never repeat an uncertain creation: only a read proving the sent revision reached
+Ghost clears its barrier. Confirmed handoff makes Ghost the editorial owner;
+legacy updates reconcile identity without writing. An absent post cannot prove
+that a timed-out POST failed.
+"""
+
+import base64
+import hashlib
+import hmac
+import html
+import json
+import logging
+import os
+import re
+import time
+from urllib.parse import unquote, urlsplit
+from uuid import uuid4
+
+import httpx
+import psycopg
+
+from newsletter.db import connect, record_event
+from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
+from newsletter.services import ServiceError
+
+
+def enabled():
+    return os.getenv("GHOST_PUBLISHING_ENABLED", "false").lower() == "true"
+
+
+def configuration():
+    """Internal HTTP hosts are intentional; credentials and URL queries are not."""
+    base = os.getenv("GHOST_API_URL", "").strip().rstrip("/")
+    key = os.getenv("GHOST_ADMIN_API_KEY", "").strip()
+    try:
+        url = urlsplit(base)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username
+                or url.password or url.query or url.fragment or url.port == 0
+                or any(ord(c) <= 32 for c in base)
+                or not re.fullmatch(r"[0-9a-fA-F]{24}:[0-9a-fA-F]{64}", key)):
+            raise ValueError
+    except ValueError:
+        raise ServiceError("Configure valid GHOST_API_URL and GHOST_ADMIN_API_KEY") from None
+    # Match deployment's origin-only contract; never derive forwarding from a caller.
+    public = os.getenv("GHOST_PUBLIC_URL", "")
+    try:
+        if not re.fullmatch(r"https?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?/?", public):
+            raise ValueError
+        origin = urlsplit(public)
+        if origin.port == 0:
+            raise ValueError
+    except ValueError:
+        raise ServiceError("Configure GHOST_PUBLIC_URL as an HTTP(S) origin without credentials, path or query") from None
+    return base, key, origin
+
+
+def configuration_error():
+    try:
+        configuration()
+    except ServiceError as exc:
+        return str(exc)
+    return None
+
+
+def jwt(key):
+    kid, secret = key.split(":")
+    def encode(value):
+        return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).rstrip(b"=")
+    now = int(time.time())
+    message = encode({"alg": "HS256", "typ": "JWT", "kid": kid}) + b"." + encode(
+        {"iat": now, "exp": now + 300, "aud": "/admin/"})
+    signature = base64.urlsafe_b64encode(hmac.digest(bytes.fromhex(secret), message, hashlib.sha256)).rstrip(b"=")
+    return (message + b"." + signature).decode()
+
+
+class GhostError(ServiceError):
+    def __init__(self, message, definitive=False):
+        super().__init__(message)
+        self.definitive = definitive
+
+
+def ghost_headers(key, origin):
+    return {"Authorization": "Ghost " + jwt(key), "Accept-Version": "v5.0",
+            "Host": origin.netloc, "X-Forwarded-Host": origin.netloc,
+            "X-Forwarded-Proto": origin.scheme}
+
+
+def request(client, method, path, **kwargs):
+    base, key, origin = configuration()
+    try:
+        response = client.request(method, base + "/ghost/api/admin/posts/" + path,
+                                  headers=ghost_headers(key, origin),
+                                  **kwargs)
+        if not response.is_success:
+            # Only explicit rejection proves no mutation happened. 5xx, transport
+            # failures and unexpected responses retain the durable barrier.
+            raise GhostError("Ghost request rejected; check integration, permissions and service availability",
+                             definitive=response.status_code in (400, 401, 403, 404, 409, 422, 429))
+        data = response.json()
+        if not isinstance(data.get("posts"), list):
+            raise ValueError
+        return data["posts"]
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+        raise GhostError("Ghost connection unavailable; no request was sent, publication will retry", definitive=True) from None
+    except (httpx.HTTPError, httpx.InvalidURL):
+        raise GhostError("Ghost request outcome unavailable; retry reconciles before any further write") from None
+    except (ValueError, TypeError, AttributeError):
+        raise GhostError("Invalid Ghost response; retry reconciles before any further write") from None
+
+
+def validate_image_url(value):
+    _, _, origin = configuration()
+    try:
+        url = urlsplit(value)
+        path = unquote(url.path)
+        if (not isinstance(value, str) or len(value) > 2048
+                or (url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80))
+                != (origin.scheme, origin.hostname, origin.port or (443 if origin.scheme == "https" else 80))
+                or url.username is not None or url.password is not None or url.query or url.fragment
+                or "?" in value or "#" in value or "\\" in value or "\\" in path or "%" in path
+                or any(ord(c) <= 32 or ord(c) == 127 for c in value + path)
+                or not path.startswith("/content/images/") or not path.removeprefix("/content/images/")
+                or any(part in (".", "..", "") for part in path.split("/")[3:])):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise GhostError("Ghost returned an invalid image URL; check the canonical public origin") from None
+    return value
+
+
+def upload_image(client, row):
+    base, key, origin = configuration()
+    mime = image_type(bytes(row["generated_image"]))
+    if mime != row["image_mime"]:
+        raise GhostError("Stored illustration format is invalid; operator repair required")
+    extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[mime]
+    try:
+        response = bounded_json(client, "POST", base + "/ghost/api/admin/images/upload/", limit=1024 * 1024,
+                                headers=ghost_headers(key, origin), data={"purpose": "image"},
+                                files={"file": (f"newsroom-{row['integration_id']}.{extension}",
+                                                bytes(row["generated_image"]), mime)})
+        if not isinstance(response["images"], list) or len(response["images"]) != 1:
+            raise ValueError
+        return validate_image_url(response["images"][0]["url"])
+    except (httpx.HTTPError, httpx.InvalidURL, ServiceError, ValueError, KeyError, IndexError, TypeError):
+        # Upload retries can leave an orphan file, but always reuse saved bytes.
+        raise GhostError("Ghost image upload failed or returned an invalid image URL; publication will retry") from None
+
+
+def prepare_image(db, client, row, token):
+    # Renew before slow generation (~300s), leaving time for upload and creation.
+    # Expired/stolen claims never renew themselves or checkpoint a result.
+    with db.transaction():
+        owned = db.execute("""UPDATE newsletter_publications SET lease_until=clock_timestamp()+interval '10 minutes'
+            WHERE story_id=%s AND claim_token=%s AND status='processing'
+            AND lease_until>clock_timestamp() RETURNING story_id""", (row["story_id"], token)).fetchone()
+    if not owned:
+        return False
+    if row["generated_image"] is None:
+        data, mime = generate_image(client, row)
+        with db.transaction():
+            saved = db.execute("""UPDATE newsletter_publications SET generated_image=%s,image_mime=%s
+                WHERE story_id=%s AND claim_token=%s AND status='processing'
+                AND lease_until>clock_timestamp() AND generated_image IS NULL
+                RETURNING generated_image,image_mime""", (data, mime, row["story_id"], token)).fetchone()
+        if not saved:
+            return False
+        row.update(saved)
+    if row["image_url"] is None:
+        with db.transaction():
+            owned = db.execute("""UPDATE newsletter_publications SET lease_until=clock_timestamp()+interval '10 minutes'
+                WHERE story_id=%s AND claim_token=%s AND status='processing'
+                AND lease_until>clock_timestamp() RETURNING story_id""", (row["story_id"], token)).fetchone()
+        if not owned:
+            return False
+        url = upload_image(client, row)
+        with db.transaction():
+            saved = db.execute("""UPDATE newsletter_publications SET image_url=%s
+                WHERE story_id=%s AND claim_token=%s AND status='processing'
+                AND lease_until>clock_timestamp() AND image_url IS NULL RETURNING image_url""",
+                               (url, row["story_id"], token)).fetchone()
+        if not saved:
+            return False
+        row.update(saved)
+    validate_image_url(row["image_url"])
+    return True
+
+
+def identity_tag(row):
+    return f"newsroom-{row['integration_id']}"
+
+
+def revision_tag(row):
+    return f"{identity_tag(row)}-r{row['sent_revision']}"
+
+
+def has_tag(post, slug):
+    return any(tag["slug"] == slug and tag["name"] == "#" + slug and tag["visibility"] == "internal"
+               for tag in post["tags"])
+
+
+def render(row):
+    body = "".join("<p>" + html.escape(p).replace("\n", "<br>") + "</p>" for p in row["body"].split("\n\n"))
+    source = html.escape(row["source_title"])
+    url = row["source_url"]
+    try:
+        parsed = urlsplit(url)
+        safe = parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username and not parsed.password
+    except ValueError:
+        safe = False
+    if safe:
+        source = f'<a href="{html.escape(url, quote=True)}" rel="noopener noreferrer">{source}</a>'
+    published = row.get("source_published_at")
+    label = "تاريخ النشر في المصدر" if published is not None else "وقت الالتقاط"
+    citation_date = html.escape((published if published is not None else row["captured_at"]).isoformat())
+    return body + f'<p>{source} · {label}: <time datetime="{citation_date}">{citation_date}</time></p>'
+
+
+def validate_post(post, row):
+    if (not isinstance(post, dict)
+            or not re.fullmatch(r"[0-9a-f]{24}", str(post.get("id", "")))
+            or not isinstance(post.get("updated_at"), str) or not post["updated_at"]
+            or not isinstance(post.get("html"), str) or not isinstance(post.get("url"), str)
+            or not isinstance(post.get("tags"), list)
+            or any(not isinstance(tag, dict)
+                   or not re.fullmatch(r"[0-9a-f]{24}", str(tag.get("id", "")))
+                   or any(not isinstance(tag.get(key), str) for key in ("slug", "name", "visibility"))
+                   for tag in post["tags"])
+            or not has_tag(post, identity_tag(row))):
+        raise GhostError("Ghost identity response is invalid; inspect the managed post")
+    try:
+        url = urlsplit(post["url"])
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username or url.password
+                or any(ord(c) <= 32 for c in post["url"])):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise GhostError("Ghost returned an invalid public URL; inspect publication settings") from None
+    return post
+
+
+def lookup(client, row):
+    posts = request(client, "GET", "", params={"filter": "tag:" + identity_tag(row),
+                                              "limit": 2, "formats": "html", "include": "tags"})
+    if len(posts) > 1:
+        raise GhostError("Multiple Ghost posts share the integration identity; resolve in Ghost before retry")
+    if not posts:
+        return None
+    post = validate_post(posts[0], row)
+    if row["ghost_id"] and row["ghost_id"] != post["id"]:
+        raise GhostError("Ghost post identity changed; inspect the managed post")
+    return post
+
+
+def acknowledged(post, row):
+    # A draft may already have been published or scheduled by an editor before acknowledgement.
+    statuses = ("draft", "scheduled", "published") if row.get("ghost_status") == "draft" else ("published",)
+    return (post and post.get("status") in statuses and has_tag(post, revision_tag(row))
+            and {tag["slug"] for tag in post["tags"] if tag["slug"].startswith(identity_tag(row) + "-r")}
+            == {revision_tag(row)})
+
+
+def finish(db, row, token, post):
+    revision = row["sent_revision"] if acknowledged(post, row) else row["published_revision"]
+    with db.transaction():
+        finished = db.execute("""UPDATE newsletter_publications SET ghost_id=%s,publication_url=%s,
+            published_revision=%s,mutation_pending=false,
+            status='published',delivered_at=COALESCE(delivered_at,clock_timestamp()),
+            attempts=0,error=NULL,available_at=now(),claim_token=NULL,lease_until=NULL
+            WHERE story_id=%s AND claim_token=%s AND status='processing'
+            AND lease_until>clock_timestamp() RETURNING story_id""",
+                   (post["id"], post["url"], revision, row["story_id"], token)).fetchone()
+        if finished:
+            record_event(db, row["job_id"], "publication_published", attempt=row["attempts"] + 1,
+                         revision=revision, detail="ghost_reconciled" if row["mutation_pending"] else None)
+
+
+def process_publication():
+    if not enabled() or configuration_error():
+        return False
+    with connect() as db:
+        # ponytail: global publication lock; per-story locks if throughput warrants.
+        # Unlike a lease, this session lock never expires during a slow HTTP call.
+        if not db.execute("SELECT pg_try_advisory_lock(710304) AS locked").fetchone()["locked"]:
+            return False
+        with db.transaction():
+            recovered = db.execute("""UPDATE newsletter_publications p
+                SET status='pending',claim_token=NULL,lease_until=NULL FROM newsletter_stories s
+                WHERE s.id=p.story_id AND p.status='processing' AND p.lease_until<now()
+                RETURNING s.job_id,p.attempts,p.revision,p.sent_revision,p.mutation_pending""").fetchall()
+            for item in recovered:
+                record_event(db, item["job_id"], "publication_recovered", attempt=item["attempts"],
+                             revision=item["sent_revision"] if item["mutation_pending"] else item["revision"])
+        token = uuid4()
+        with db.transaction():
+            row = db.execute("""SELECT p.*,s.job_id FROM newsletter_publications p
+                JOIN newsletter_stories s ON s.id=p.story_id
+                WHERE p.status IN ('pending','failed') AND p.available_at<=now()
+                ORDER BY p.available_at,p.story_id FOR UPDATE OF p SKIP LOCKED LIMIT 1""").fetchone()
+            if row is None:
+                return False
+            db.execute("""UPDATE newsletter_publications SET status='processing',claim_token=%s,
+                lease_until=now()+interval '5 minutes',attempts=attempts+1,error=NULL WHERE story_id=%s""",
+                       (token, row["story_id"]))
+            record_event(db, row["job_id"], "publication_started", attempt=row["attempts"] + 1,
+                         revision=row["sent_revision"] if row["mutation_pending"] else row["revision"])
+        mutation_attempted = False
+        try:
+            with httpx.Client(timeout=30, follow_redirects=False) as client:
+                post = lookup(client, row)
+                # Delivered posts belong to Ghost, including unpublished/edited posts
+                # and legacy pending updates whose sent revision never arrived.
+                if row["ghost_id"] or row["published_revision"] > 0:
+                    if not post:
+                        raise GhostError("Managed Ghost post is missing; restore it before retry")
+                    finish(db, row, token, post)
+                    return True
+                if row["mutation_pending"]:
+                    if acknowledged(post, row):
+                        finish(db, row, token, post)
+                    else:
+                        with db.transaction():
+                            blocked = db.execute("""UPDATE newsletter_publications SET status='blocked',
+                                error='Uncertain Ghost write: sent revision not found. Inspect Ghost; retry only rechecks identity and revision.',
+                                claim_token=NULL,lease_until=NULL WHERE story_id=%s AND claim_token=%s
+                                AND status='processing' AND lease_until>clock_timestamp() RETURNING story_id""",
+                                       (row["story_id"], token)).fetchone()
+                            if blocked:
+                                record_event(db, row["job_id"], "publication_blocked", attempt=row["attempts"] + 1,
+                                             revision=row["sent_revision"], detail="ghost_revision_unconfirmed")
+                    return True
+                if post:
+                    finish(db, row, token, post)
+                    return True
+                story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
+                    c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
+                    JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s""", (row["story_id"],)).fetchone()
+                if len(story["headline"]) > 255:
+                    raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
+                row.update(story)
+                if not prepare_image(db, client, row, token):
+                    return True
+                # Persist exactly which revision is sent before crossing the HTTP boundary.
+                # Lock snapshot then outbox before recording the creation barrier.
+                with db.transaction():
+                    story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
+                        c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
+                        JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s FOR UPDATE OF s""",
+                                       (row["story_id"],)).fetchone()
+                    if len(story["headline"]) > 255:
+                        raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
+                    owned = db.execute("""UPDATE newsletter_publications SET mutation_pending=true,sent_revision=revision
+                        WHERE story_id=%s AND claim_token=%s AND status='processing' AND lease_until>clock_timestamp()
+                        RETURNING sent_revision""", (row["story_id"], token)).fetchone()
+                    if not owned:
+                        return True
+                    row.update(story)
+                    row.update(owned)
+                    record_event(db, row["job_id"], "publication_write_started", attempt=row["attempts"] + 1,
+                                 revision=row["sent_revision"])
+                content = render(row)
+                # Ghost regenerates UUIDs and strips HTML comments; internal tags persist.
+                tags = [{"name": "#" + slug, "slug": slug} for slug in (identity_tag(row), revision_tag(row))]
+                # Ghost's primary tag is the first public tag, so the topic follows the internal
+                # identity tags; a leading '#' would make it internal.
+                topic = row["topic"].lstrip("#").strip()
+                if topic:
+                    tags.append({"name": topic})
+                payload = {"title": row["headline"], "html": "<!--kg-card-begin: html-->" + content + "<!--kg-card-end: html-->",
+                           "status": row["ghost_status"], "visibility": "public", "tags": tags,
+                           "feature_image": row["image_url"],
+                           "feature_image_alt": ILLUSTRATION_LABEL + ": " + row["headline"],
+                           "feature_image_caption": ILLUSTRATION_LABEL}
+                if row.get("source_published_at") is not None:
+                    payload["published_at"] = row["source_published_at"].isoformat() + "T00:00:00.000Z"
+                mutation_attempted = True
+                posts = request(client, "POST", "",
+                                params={"source": "html", "formats": "html", "include": "tags"}, json={"posts": [payload]})
+                if len(posts) != 1:
+                    raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
+                result = validate_post(posts[0], row)
+                if not acknowledged(result, row):
+                    raise GhostError("Ghost did not confirm the sent revision; retry reconciles before any further write")
+                finish(db, row, token, result)
+        except ServiceError as exc:
+            delay = min(3600, 30 * 2 ** min(row["attempts"], 7))
+            with db.transaction():
+                failed = db.execute("""UPDATE newsletter_publications SET status='failed',error=%s,
+                    mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END,
+                    available_at=now()+(%s * interval '1 second'),claim_token=NULL,lease_until=NULL
+                    WHERE story_id=%s AND claim_token=%s AND status='processing'
+                    AND lease_until>clock_timestamp() RETURNING story_id""",
+                           (str(exc), mutation_attempted and isinstance(exc, GhostError) and exc.definitive,
+                            delay, row["story_id"], token)).fetchone()
+                if failed:
+                    record_event(db, row["job_id"], "publication_failed", attempt=row["attempts"] + 1,
+                                 revision=row["sent_revision"] if mutation_attempted or row["mutation_pending"] else row["revision"],
+                                 detail="ghost_error")
+        return True
+
+
+def publication_loop(interval):
+    while True:
+        try:
+            for _ in range(10):
+                if not process_publication():
+                    break
+        except (psycopg.Error, ServiceError):
+            logging.warning("Publication unavailable; will retry")
+        time.sleep(interval)

@@ -1,0 +1,12 @@
+<div class="gh-outer">
+    <article class="seharadar-lead gh-inner {{post_class}}">
+        <div class="seharadar-lead-media">
+            {{> "seharadar-image" size="l" sizes="(min-width: 1320px) 600px, (min-width: 768px) calc((100vw - 120px) / 2), calc(100vw - 40px)" loading="eager"}}
+        </div>
+        <div class="seharadar-lead-content">
+            <h2 class="seharadar-lead-title"><a href="{{url}}">{{title}}</a></h2>
+            {{#if excerpt}}<p class="seharadar-lead-excerpt">{{excerpt words="35"}}</p>{{/if}}
+            <time class="seharadar-lead-date" datetime="{{date published_at format="YYYY-MM-DD"}}">{{date published_at format="DD MMM YYYY"}}</time>
+        </div>
+    </article>
+</div>

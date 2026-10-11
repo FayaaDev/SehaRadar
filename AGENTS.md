@@ -1,0 +1,111 @@
+# Agent guide
+
+## Project
+
+EpiNews is the self-hosted automated public-health news workspace behind SehaRadar (<https://x.com/SehaRadar>):
+
+`ChangeDetection → PostgreSQL snapshots/jobs → LLM worker → read-only generated snapshots → durable initial-delivery outbox → Ghost article editing/MySQL → public Edition or SehaRadar site`
+
+Read `README.md` for setup and operations, `PRODUCT.md` for scope, and `DESIGN.md` before UI changes. `Planv1.md` is the sole source of truth for implementation planning.
+
+## Active code
+
+| Path | Responsibility |
+| --- | --- |
+| `backend/newsletter/__init__.py` | Python package initialization |
+| `backend/newsletter/app.py` | FastAPI routes, validation, optional Bearer authentication |
+| `backend/newsletter/db.py` | PostgreSQL connections, schema initialization and defaults |
+| `backend/newsletter/services.py` | ChangeDetection synchronization and OpenAI-compatible generation |
+| `backend/newsletter/worker.py` | Durable claims, processing, retries and lease recovery |
+| `backend/newsletter/digest.py` | Weekly newsletter drafts: grounded model selection, fixed awareness calendar, one Ghost draft per week |
+| `backend/newsletter/screening.py` | Pre-generation health-relevance filter and possible-duplicate flags; both fail open |
+| `backend/newsletter/social.py` | Outgoing social webhooks (IFTTT, Make): once per story and target, uncertain outcomes never resent automatically |
+| `backend/newsletter/publication.py` | Ghost integration, revision reconciliation and independent publication retries |
+| `backend/requirements.txt` | Backend Python dependencies |
+| `deployment/changedetection_bootstrap.py` | ChangeDetection datastore/API-key setup |
+| `deployment/fetch_guard.py` | Public-address validation at the HTTP connection boundary |
+| `deployment/browser-entrypoint.py`, `deployment/browser-chrome.py` | Kernel browser egress guard and unprivileged Chrome launcher |
+| `frontend/` | Plain HTML, CSS and browser JavaScript |
+| `deployment/nginx.conf`, `deployment/19-ghost-origin.envsh` | `/admin/` assets/CSP, `/api/`, `/health`, canonical-origin Ghost proxy |
+| `deployment/edition/`, `deployment/ghost-entrypoint.sh` | Checksum-pinned real Edition, Arabic overlay and persistent-volume installation |
+| `deployment/seharadar/` | SehaRadar public brand theme built from the adapted Edition |
+| `deployment/newsroom_render.py` | Authenticated render endpoint inside ChangeDetection: browser rendering plus RSS/Atom feed discovery |
+| `deployment/GHOST.md` | Owner/integration setup, supported settings, transactional SMTP and recovery |
+| `Dockerfile`, `docker-compose.yml` | Eight-service deployment including Ghost/MySQL |
+| `tests/newsletter/` | Backend tests, requests/browser boundary checks and Docker smoke fixtures |
+
+The Python package remains `newsletter` at `/app/newsletter` inside the application image. Follow nested `AGENTS.md` instructions when working in their directories.
+
+## Working rules
+
+- Trace callers and data flow before changing behavior. Prefer small changes using existing dependencies and native browser features.
+- Keep configuration payloads aligned with backend validation: source `enabled` is a Boolean. Story PATCH edits headline/body/topic only while `review_status='pending'` and returns 409 otherwise; after review, article editing belongs to Ghost.
+- Keep schema changes compatible with existing persistent volumes and concurrent backend/worker startup.
+- Preserve unsaved editor drafts, keyboard access, visible focus, and loading/empty/error/recovery states.
+- Use the supplied DESIGN.md palette, typography hierarchy and rounded components. Keep counts, statuses and stories grounded in actual API data.
+- Preserve the active public theme's approved visual identity (Edition or the SehaRadar brand theme) separately from the editorial DESIGN.md palette; Edition remains available. Public signup/member UI and email sending remain out of scope (weekly newsletter drafts are prepared in Ghost and emailed externally); Ghost staff transactional SMTP is intentional.
+
+## Pipeline invariants
+
+- ChangeDetection owns watch configuration. Its abbreviated watch list omits paused state in the pinned version; retrieve watch details for authoritative state.
+- Persist captured content before calling the model. Deduplicate by source and snapshot identity.
+- Failed historical captures must remain retryable without blocking newer captures or other sources.
+- Paused sources must stay paused through synchronization and be excluded from generation.
+- Retain database-backed claim fencing, lease recovery and atomic story/completion writes. Retries must never overwrite editorial edits.
+- Treat source content and model output as untrusted. Validate structured output and allowed column IDs; preserve attribution and capture time independently of the model.
+- Missing model configuration leaves jobs pending. Never substitute fabricated stories in production.
+- Preserve API authentication, credential-safe error messages, safe DOM rendering and fetch-boundary restrictions. Private-source access is enabled only by the isolated smoke override.
+- Publication activation is persisted once at first enabled startup. Never enqueue historical stories, including on edits or approval.
+- With `NEWSROOM_REQUIRE_APPROVAL` (default true), new stories start `review_status='pending'` and gain publication intent only through the approve endpoint, atomically with the approval and serialized on the activation lock. Rejection is reversible; approval is final. Approval mode `publish` or `draft` is stored as `newsletter_publications.ghost_status`; draft handoff is acknowledged when Ghost reports draft, scheduled or published. Initial delivery appends the story's topic as a public tag after the internal identity tags.
+- Weekly newsletter drafts (`backend/newsletter/digest.py`): one per completed epidemiological week (`NEWSLETTER_EPI_WEEK` mmwr by default, or iso; week 1 contains 4 January) in `newsletter_digests`, built only from delivered stories whose news date (source date, else generation date in `NEWSROOM_TIMEZONE`, default Asia/Riyadh) is in that week. Validate that every model-referenced story ID is supplied and every quoted figure appears verbatim in its story; never generate the medical-fact or seasonal-advice sections. Persist the issue before the Ghost call, create it once as a draft with an internal identity tag, reconcile by identity on ambiguity and block instead of recreating.
+- Pre-generation screening (`backend/newsletter/screening.py`, called from `worker.screen`): runs after capture, before `llm_started`, under the job claim. Fail open on any provider error. Only a confident "not health" classification sets job status `skipped` (no story, no embedding); `/jobs/{id}/retry` on a skipped job sets `relevance_override` so the filter is never asked again. Duplicates are flags only (`duplicate_of_job`, `duplicate_score`), never automatic drops. Embedding keys follow the same-host reuse rule as images.
+- Social webhooks (`backend/newsletter/social.py`, `SOCIAL_WEBHOOK_URLS`): one `newsletter_social_deliveries` row per story and target, a target being the SHA-256 of its URL; never store, log or return a webhook URL. Automatic sends cover only directly published stories delivered (`newsletter_publications.delivered_at`) after the target was first seen; drafts are sent by an editor after publishing in Ghost. Mark `sending` before the POST; retry automatically only proven non-delivery (connection failure or HTTP 4xx except 408), at most 3 attempts. Everything else, including an interrupted `sending`, becomes `uncertain` and needs an explicit editor resend. Social delivery only reads Ghost.
+- Automatic discovery runs once per `DISCOVERY_INTERVAL_HOURS` per source; manual sync forces it. A source's first successful discovery records its listed articles in `newsletter_baseline_articles` without generating them when `DISCOVERY_NEW_ONLY` is true. After activation new stories remain eligible during disabled publishing or missing credentials; disabling stops syncing, not eligibility, and does not unpublish.
+- Keep story/completion (and, without approval, publication intent) atomic and generation independent of initial delivery. Ghost owns article edits, including source citations, after handoff; never update existing Ghost articles. EpiNews snapshots do not mirror Ghost edits or current publication state. Preserve Ghost integration identity, uncertain-write markers and reconciliation-only retries. Never force-create on an ambiguous outcome or clear fencing/revision state to make a test pass.
+
+## Configuration and data
+
+`.env.example` documents ports, PostgreSQL/CD/LLM settings, required `APP_TOKEN`, Ghost public origin/database credentials/integration key/activation flag, and Ghost transactional SMTP. Compose supplies `DATABASE_URL`, `GHOST_API_URL=http://ghost:2368` and `NEWSROOM_REQUIRE_AUTH=true`. The deployed backend must fail closed without `APP_TOKEN`; Ghost secrets stay server-side. Set publication language `ar` through Ghost's supported persisted settings, not a guessed environment variable.
+
+Never expose `.env`, provider keys, database credentials or ChangeDetection datastore secrets in output or commits. Keep published ports loopback-bound by default. Preserve named volumes; do not use `docker compose down -v` against the normal stack. PostgreSQL password rotation requires updating the stored role password as well as configuration.
+
+Retain `database` and `changedetection`; also preserve `ghost_mysql` and `ghost_content`. Back up PostgreSQL, MySQL and Ghost content coherently with writers stopped. Theme activation/settings live in MySQL. Keep Edition's MIT provenance and checksum pin; update the versioned overlay rather than the managed theme in the running volume. Forward only configured canonical public host/proto to Ghost; never trust arbitrary external forwarding headers. Keep restrictive CSP scoped to `/admin/` and Ghost uploads at the documented size limit.
+
+## Run and verify
+
+Run from the project root:
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+curl --fail http://localhost:8080/health
+node --check frontend/app.js
+```
+
+Backend checks require the built backend image and running PostgreSQL. They create and remove an isolated test schema:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
+docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
+docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py
+docker compose exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
+```
+
+For ingestion, provider, deployment or cross-service changes, run the dedicated Docker smoke procedure in `README.md` using project `newsroom-smoke` and its separate ports/volumes. It exercises actual ChangeDetection with a synthetic source and model endpoint. Never apply its override to the normal deployment.
+
+For UI changes, verify relevant actions against the backend and inspect desktop/mobile rendering. For persistence changes, verify data survives service recreation. Run checks appropriate to the change; report exactly what passed and any blockers. Fixture success is not proof of live-provider credentials or generation.
+
+### Layout testing with the worker held
+
+- Keep the normal stack's `worker` stopped during article layout/presentation testing. Resume only when the user explicitly requests it. Hold with `docker compose stop worker`; verify with `docker compose ps -a worker`; resume with `docker compose start worker`.
+- The worker handles source synchronization, article discovery/capture, model generation, initial Ghost delivery, retries and lease recovery. Stopping it pauses these tasks while preserving the queue. ChangeDetection monitoring, EpiNews configuration, Ghost editing and published pages remain available. Ghost edits can be saved/published while the worker is held.
+- Avoid the general `docker compose up -d --build --wait` command while held: it starts the worker. Rebuild only required services, for example `docker compose up -d --build --wait backend ghost ui`, and verify the worker remains stopped afterward.
+- The fixed sample of story IDs **1, 3, 8, 10, 11** (training investment, enzyme discovery, Model Hardware Standard, wellbeing grants and Ebola response) belongs to the pre-SehaRadar database; after the fresh public-health install, agree a new five-story sample with the user. Verify IDs against their source articles before each run; IDs may change after a database reset. Reuse saved source text rather than fetching new articles.
+- After initial delivery, edit the five samples only in Ghost, including citations and tags. For user-approved regeneration, reuse saved source text with `generate_story`, validate headline/body limits of **90/700 characters**, then copy approved text into the existing Ghost article. Do not call `edit_story` or story PATCH, modify stored snapshots, or reset completed jobs. Preserve attribution, dates, integration IDs, Ghost post IDs and internal delivery markers.
+- If a sample still needs initial delivery, use the existing publication flow only for eligible samples. `process_publication()` claims from the global outbox, so check that no unrelated eligible work can be claimed before invoking it. If unrelated work exists, stop and establish a scoped procedure rather than draining the outbox. Already-delivered samples are saved/published directly in Ghost. Keep the main worker stopped and the remaining article queue unchanged.
+- Inspect all five public pages at desktop/mobile widths for headline wrapping, two body paragraphs, spacing, mixed Arabic/English text, source/date presentation and horizontal overflow. Report generated lengths, publication results and any presentation issues.
+
+## Task tracking
+
+Use the existing `.beads/` workspace for durable work: start with `bd prime`, inspect existing tasks, claim the relevant issue, and close it only after verification. Keep short execution checklists separate from durable project state. Do not commit, push, or deploy remotely unless requested.

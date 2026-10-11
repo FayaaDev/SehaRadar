@@ -1,0 +1,6 @@
+{{#if @site.logo}}
+    <img class="seharadar-brand-logo" src="{{@site.logo}}" alt="{{@site.title}}">
+{{else}}
+    {{! Logo mark beside the Ghost site title until a full logo is uploaded in Ghost's Design settings. }}
+    <span class="seharadar-wordmark"><img class="seharadar-wordmark-mark" src="{{asset "images/seharadar-logo.png"}}" alt="" width="40" height="40"><span class="seharadar-wordmark-title">{{@site.title}}</span></span>
+{{/if}}

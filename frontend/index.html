@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>EpiNews — مساحة التحرير</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <!-- THESIS: Review a flat generation-snapshot feed with independent source and delivery recovery.
+  OWN-WORLD: User-approved Ghost Admin reference: white workspace, gray sidebar, compact Arabic typography, neutral controls and fine separators.
+  STORY: Review snapshots and advisory assessments, choose newest or recommended order without excluding stories, recover assessments independently, and retain editorial approval authority.
+  FIRST VIEWPORT: RTL sidebar on desktop; compact heading and native filter/order controls above a flat article list. Assessment precedes review actions. Mobile navigation and controls wrap above one column.
+  FORM: Ghost-style operational workspace; real API data, native forms, draft protection and explicit loading/empty/error/retry states.
+  FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md. -->
+  <a class="skip-link" href="#main">انتقل إلى المحتوى</a>
+  <header class="topbar">
+    <a class="brand" href="#newsroom" aria-label="الرئيسية — EpiNews"><bdi dir="ltr">EpiNews</bdi><span aria-hidden="true">.</span></a>
+    <nav aria-label="التنقل الرئيسي">
+      <a href="#newsroom" aria-current="page">الأخبار</a>
+      <a href="#sources">المصادر</a>
+      <a href="#processing">المعالجة</a>
+      <a href="#topics">إعدادات الأقسام</a>
+      <a href="#newsletter">النشرة الأسبوعية</a>
+    </nav>
+    <nav class="external-nav" aria-label="الموقع وإدارة Ghost">
+      <a href="/" target="_blank" rel="noopener noreferrer">عرض الموقع</a>
+      <a href="/ghost/" target="_blank" rel="noopener noreferrer">إدارة Ghost</a>
+    </nav>
+    <button id="logout" class="quiet" hidden>تسجيل الخروج</button>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="announcement" class="announcement" role="status" aria-live="polite" aria-atomic="true"></div>
+    <section id="auth" class="panel auth" aria-labelledby="auth-title" hidden>
+      <h1 id="auth-title">ادخل <bdi dir="ltr">EpiNews</bdi></h1>
+      <p>تحتاج هذه المساحة إلى رمز وصول. أدخل رمز <bdi dir="ltr">APP_TOKEN</bdi> الذي أعدّه المسؤول. يُحفظ في جلسة علامة التبويب الحالية فقط.</p>
+      <form id="auth-form">
+        <label for="token">رمز الوصول</label>
+        <input id="token" name="token" type="password" dir="ltr" autocomplete="off" required spellcheck="false">
+        <p id="auth-error" class="error" role="alert"></p>
+        <div class="actions"><button class="primary" type="submit">تسجيل الدخول</button><button id="clear-token" type="button" class="quiet">مسح الرمز</button></div>
+      </form>
+    </section>
+    <div id="workspace">
+      <div class="page-heading">
+        <div><h1 id="page-title">الأخبار</h1><p id="page-description">نسخ التوليد للقراءة فقط؛ لا تعكس تعديلات Ghost. حرّر المقالات ومراجع المصادر في Ghost بعد التسليم.</p></div>
+        <div id="page-actions" class="actions"></div>
+      </div>
+      <details id="pipeline-status" class="pipeline-status">
+        <summary id="pipeline-summary">حالة التشغيل</summary>
+        <aside id="setup" class="notice" hidden>
+        <h2>اربط نموذجًا لبدء كتابة الأخبار</h2>
+        <p>اطلب من المسؤول إعداد عنوان خدمة النموذج المتوافقة مع OpenAI واسمه وبيانات الوصول على الخادم، ثم حدّث الصفحة. تبقى اللقطات قيد الانتظار حتى إعداد النموذج.</p>
+        </aside>
+        <div id="sync-status" class="sync-status"></div>
+        <section id="publication-status" class="publication-summary" aria-labelledby="publication-title" hidden></section>
+        <section id="assessment-status" class="publication-summary" aria-label="التقييم الاستشاري"></section>
+      </details>
+      <div id="view" aria-busy="true"><p class="loading" role="status">جارٍ تحميل <bdi dir="ltr">EpiNews</bdi>…</p></div>
+    </div>
+    <noscript><p class="notice">تحتاج <bdi dir="ltr">EpiNews</bdi> إلى JavaScript لعرض البيانات وإدارة الإعدادات. فعّله في المتصفح، ثم أعد تحميل الصفحة.</p></noscript>
+  </main>
+  <footer><bdi dir="ltr">EpiNews</bdi> <span>من المصادر إلى الأخبار. بتحريرك.</span></footer>
+</body>
+</html>

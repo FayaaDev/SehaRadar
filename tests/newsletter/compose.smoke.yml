@@ -1,0 +1,125 @@
+# Run from repository root; paths resolve relative to the root compose file.
+# sh tests/newsletter/run_smoke.sh
+# Inspect failures before manually removing ONLY this test project's volumes:
+# docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml logs --tail=100
+# docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml down -v
+name: newsroom-smoke
+
+x-smoke-environment: &smoke-environment
+  LLM_BASE_URL: http://fixture:8090/v1
+  LLM_API_KEY: smoke-model-key
+  LLM_MODEL: synthetic-smoke
+  IMAGE_BASE_URL: http://fixture:8090/v1
+  IMAGE_API_KEY: smoke-image-key
+  IMAGE_MODEL: synthetic-smoke-image
+  APP_TOKEN: smoke-token
+  POLL_INTERVAL_SECONDS: "2"
+  GHOST_PUBLISHING_ENABLED: "false"
+  GHOST_ADMIN_API_KEY: ""
+  GHOST_PUBLIC_URL: http://localhost:19080
+  DATABASE_URL: postgresql://newsroom:smoke-postgres@database:5432/newsroom
+  CHANGEDETECTION_API_KEY: smoke-cd-key
+  PYTHONPATH: /app:/checks
+  # The synthetic smoke exercises immediate discovery and auto-delivery; unit tests cover the defaults.
+  DISCOVERY_INTERVAL_HOURS: "0"
+  DISCOVERY_NEW_ONLY: "false"
+  NEWSROOM_REQUIRE_APPROVAL: "false"
+  RELEVANCE_FILTER_URL: ""
+  EMBEDDING_MODEL: ""
+  SOCIAL_WEBHOOK_URLS: ""
+  NEWSLETTER_WEEKDAY: ""
+  TYPESAFE_ENABLED: "true"
+  TYPESAFE_MODEL: jev-1.13.0
+  TYPESAFE_API_KEY: smoke-assessment-key
+
+services:
+  ghost:
+    image: newsroom-smoke-ghost:local
+    environment:
+      url: http://localhost:19080
+      database__connection__password: smoke-mysql
+      mail__from: smoke@example.test
+      mail__options__host: 127.0.0.1
+      mail__options__port: "587"
+      mail__options__auth__user: ""
+      mail__options__auth__pass: ""
+  ghost-db:
+    environment:
+      MYSQL_PASSWORD: smoke-mysql
+      MYSQL_ROOT_PASSWORD: smoke-mysql-root
+  database:
+    environment:
+      POSTGRES_PASSWORD: smoke-postgres
+  ui:
+    ports: !override
+      - "127.0.0.1:19080:8080"
+    environment:
+      GHOST_PUBLIC_URL: http://localhost:19080
+  browser:
+    image: newsroom-smoke-browser:local
+    networks:
+      default:
+      public_fixture:
+        ipv4_address: 11.203.0.3
+  changedetection:
+    image: newsroom-smoke-changedetection:local
+    ports: !override
+      - "127.0.0.1:19500:5000"
+    environment:
+      NEWSROOM_ALLOW_PRIVATE_SOURCES: "true"
+      CHANGEDETECTION_API_KEY: smoke-cd-key
+      BASE_URL: http://localhost:19500
+    networks:
+      default:
+      public_fixture:
+  backend:
+    image: newsroom-smoke-backend:local
+    environment: *smoke-environment
+    volumes:
+      - smoke_state:/home/newsroom
+  worker:
+    image: newsroom-smoke-backend:local
+    environment: *smoke-environment
+    command: [python, /checks/smoke_worker.py]
+    volumes:
+      - ./tests/newsletter:/checks:ro
+      - smoke_state:/home/newsroom
+    depends_on:
+      fixture:
+        condition: service_healthy
+  fixture:
+    image: newsroom-smoke-backend:local
+    command: [python, /checks/ghost_fixture.py]
+    volumes:
+      - ./tests/newsletter:/checks:ro
+    networks:
+      default:
+      public_fixture:
+        ipv4_address: 11.203.0.2
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8090/health', timeout=5)"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  database:
+    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_database
+  changedetection:
+    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_changedetection
+  ghost_mysql:
+    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_ghost_mysql
+  ghost_content:
+    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_ghost_content
+  smoke_state:
+    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_smoke_state
+
+networks:
+  # Synthetic public-classified addresses route only within this smoke bridge.
+  # Internal service traffic remains on the private default network; no guard bypass.
+  public_fixture:
+    internal: true
+    ipam:
+      config:
+        - subnet: 11.203.0.0/28
+          ip_range: 11.203.0.8/29

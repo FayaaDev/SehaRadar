@@ -1,0 +1,201 @@
+/* SehaRadar's public-health publication surface over pinned Edition content and navigation. */
+/* Noto Naskh Arabic (SIL OFL 1.1, fonts/OFL.txt): Arabic and Latin subsets, regular and bold, bundled locally. */
+@font-face { font-family: "Noto Naskh Arabic"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/noto-naskh-arabic-arabic-400-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Noto Naskh Arabic"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/noto-naskh-arabic-arabic-700-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Noto Naskh Arabic"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/noto-naskh-arabic-latin-400-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Noto Naskh Arabic"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/noto-naskh-arabic-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Palette from the رادار صحة logo: night navy and radar cyan. Tokens switch with the reader's colour scheme. */
+:root {
+    color-scheme: light dark;
+    --sr-canvas: #e9eff4;
+    --sr-surface: #f3f6f9;
+    --sr-tint: #dfe8ef;
+    --sr-ink: #0b1a27;
+    --sr-muted: #445b6e;
+    --sr-rule: #c3d0dc;
+    --sr-scroll: #9fb3c4;
+    --sr-brand: #0d5075;
+    --sr-link: #135f87;
+    --sr-hover: #0d5075;
+    --sr-focus: #135f87;
+    --sr-accent: #22bade;
+    --sr-selection: #c9e9f5;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --sr-canvas: #03121c;
+        --sr-surface: #0b1a27;
+        --sr-tint: #08243a;
+        --sr-ink: #e6eef4;
+        --sr-muted: #a9bfd0;
+        --sr-rule: #1b2d3d;
+        --sr-scroll: #2f4456;
+        --sr-brand: #45d2e7;
+        --sr-link: #6fd6ef;
+        --sr-hover: #a6e7f7;
+        --sr-focus: #45d2e7;
+        --sr-accent: #45d2e7;
+        --sr-selection: #0d5075;
+    }
+}
+:root {
+    --brand-color: var(--sr-brand);
+    --ghost-accent-color: var(--sr-brand);
+    --primary-text-color: var(--sr-ink);
+    --secondary-text-color: var(--sr-muted);
+    --white-color: var(--sr-canvas);
+    --lighter-gray-color: var(--sr-tint);
+    --light-gray-color: var(--sr-rule);
+    --mid-gray-color: var(--sr-scroll);
+    --dark-gray-color: var(--sr-muted);
+    --darker-gray-color: var(--sr-ink);
+    --black-color: var(--sr-ink);
+    --color-white: var(--sr-canvas);
+    --color-primary-text: var(--sr-ink);
+    --color-secondary-text: var(--sr-muted);
+    --color-lighter-gray: var(--sr-tint);
+    --color-light-gray: var(--sr-rule);
+    --color-mid-gray: var(--sr-scroll);
+    --color-dark-gray: var(--sr-muted);
+    --color-darker-gray: var(--sr-ink);
+    --color-black: var(--sr-ink);
+    --container-width: 1240px;
+    --content-width: 700px;
+    --gap: 40px;
+    --navbar-height: 72px;
+    --head-nav-gap: 28px;
+    --font-sans: "Noto Naskh Arabic", "Noto Naskh Arabic UI", "Geeza Pro", serif;
+    --font-serif: var(--font-sans);
+    --gh-font-heading: var(--font-sans);
+    --gh-font-body: var(--font-sans);
+}
+html { scroll-padding-top: 92px; scrollbar-color: var(--sr-scroll) var(--sr-canvas); }
+body { font-family: var(--font-sans); background: var(--sr-canvas); color: var(--sr-ink); accent-color: var(--sr-link); caret-color: var(--sr-link); }
+::selection { background: var(--sr-selection); color: var(--sr-ink); }
+:is(h1, h2, h3) { text-wrap: balance; font-weight: 700; }
+a { text-underline-offset: .3em; }
+a:hover { color: var(--sr-hover); }
+:focus-visible, .feed:focus-within { outline: 3px solid var(--sr-focus); outline-offset: 5px; }
+button:disabled { opacity: .5; cursor: default; }
+input::placeholder, textarea::placeholder { color: var(--sr-muted); opacity: 1; }
+.newsroom-skip { background: var(--sr-canvas); color: var(--sr-ink); position: fixed; }
+.site-content { padding-block: 56px 72px; }
+.page-template .site-content { padding-block: 56px 72px; }
+#gh-head {
+    position: sticky;
+    top: 0;
+    z-index: 90;
+    height: 72px;
+    background: var(--sr-canvas);
+    color: var(--sr-ink);
+    border-bottom: 1px solid var(--sr-rule);
+}
+#gh-head .gh-head-inner { max-width: 1240px; margin-inline: auto; }
+.gh-head-logo { display: block; }
+.seharadar-wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--sr-brand); font-size: 2.2rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.seharadar-wordmark-mark { display: block; width: 40px; height: 40px; flex: none; border-radius: 50%; }
+.gh-foot .seharadar-wordmark { flex-direction: column; gap: 8px; font-size: 2rem; }
+.gh-foot .seharadar-wordmark-mark { width: 48px; height: 48px; }
+.seharadar-brand-logo { border-radius: 0; }
+#gh-head .seharadar-brand-logo {
+    display: block;
+    width: 116px;
+    height: auto;
+    max-height: 48px;
+    object-fit: contain;
+}
+.gh-head .nav a, .gh-foot .nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.gh-head .nav-current a { text-decoration: underline; text-decoration-thickness: 1px; }
+.gh-head .nav-more-toggle { min-height: 44px; min-width: 44px; }
+.gh-dropdown li a { color: var(--sr-ink) !important; }
+.gh-content table:not(.gist table) td:first-child, .gh-content table:not(.gist table) td:last-child { background-image: none; }
+.gh-dropdown { background: var(--sr-surface); color: var(--sr-ink); text-align: start; right: auto; inset-inline-end: -16px; }
+/* Keep navigation visible if Edition's enhancement is unavailable. */
+body:not(.is-dropdown-loaded) .gh-head-menu .nav > li { opacity: 1; }
+.seharadar-intro { padding-block: 8px 56px; }
+.seharadar-intro p { max-width: 60ch; margin: 0; font-size: 1.8rem; line-height: 1.9; color: var(--sr-muted); }
+.seharadar-lead { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 40px; margin-block: 0 56px; padding-bottom: 40px; border-bottom: 1px solid var(--sr-rule); }
+.seharadar-lead-content { min-width: 0; }
+.seharadar-lead-title { margin: 0; font-size: clamp(2.6rem, 2.6vw, 3.6rem); line-height: 1.55; overflow-wrap: anywhere; }
+.seharadar-lead-title a::after, .seharadar-row .feed-title a::after { content: ""; position: absolute; inset: 0; }
+.seharadar-lead:focus-within { outline: 3px solid var(--sr-focus); outline-offset: 5px; }
+.seharadar-lead:hover .seharadar-lead-title { color: var(--sr-focus); }
+.seharadar-lead-excerpt { margin-block: 16px; font-size: 1.8rem; line-height: 1.9; color: var(--sr-muted); overflow-wrap: anywhere; }
+.seharadar-lead-date { display: block; margin-top: 16px; font-size: 1.4rem; line-height: 1.7; color: var(--sr-muted); font-variant-numeric: tabular-nums; }
+.seharadar-image { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }
+.seharadar-image-fallback { object-fit: contain; padding: 14%; background: #03121c; }
+.feed-header-title { font-size: 2rem; line-height: 1.5; letter-spacing: 0; text-transform: none; }
+.feed-header { --content-width: 1240px; margin-block: 0 12px; }
+.feed-header-wrapper { padding-bottom: 16px; direction: rtl; justify-content: flex-start; text-align: right; }
+.post-feed, .post-feed.expanded, .post-feed.text-only { margin-top: 0; }
+.gh-feed { --content-width: 1240px; }
+.post-feed .seharadar-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: start; gap: 24px; padding-block: 24px; overflow: visible; }
+.post-feed .seharadar-row .feed-image { display: block; width: 100%; margin: 0; }
+.seharadar-row .feed-wrapper { min-width: 0; display: flex; flex-direction: column; overflow: visible; }
+.seharadar-row .feed-title { margin: 0; padding: 0; font-size: 2rem; line-height: 1.55; white-space: normal; font-weight: 700; letter-spacing: 0; overflow: visible; }
+.post-feed .seharadar-row .feed-excerpt { display: -webkit-box; max-width: 70ch; margin-top: 8px; font-size: 1.6rem; line-height: 1.9; }
+.post-feed .seharadar-row .feed-date { display: block; }
+.seharadar-row .feed-right { margin-top: 8px; }
+.feed-right { gap: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.feed-icon { display: none; }
+.feed:hover .feed-right, .post-feed.expanded .feed:hover .feed-right { margin-inline-end: 0; margin-right: 0; }
+.feed:hover .feed-title { opacity: 1; color: var(--sr-focus); }
+.feed-month { font-size: 2rem; letter-spacing: 0; }
+.single-header { text-align: start; }
+.single-title { font-size: clamp(3rem, 4vw, 4.8rem); line-height: 1.5; letter-spacing: 0; }
+.single-excerpt { font-size: 1.8rem; color: var(--sr-muted); }
+.single-media img { aspect-ratio: 16 / 9; object-fit: cover; }
+.single-media .seharadar-image-fallback { object-fit: contain; }
+.seharadar-author-names { margin-block: 12px; font-size: 1.6rem; }
+.gh-content { font-size: 1.8rem; }
+.gh-content a { color: var(--sr-link); }
+.gh-content a:hover { color: var(--sr-hover); }
+.gh-content :is(h2, h3, h4) { line-height: 1.55; letter-spacing: 0; }
+.taxonomy { margin-block: 0 48px; }
+.newsroom-pagination { margin-block: 40px 0; font-variant-numeric: tabular-nums; }
+.newsroom-pagination .button { min-height: 44px; border: 1px solid var(--sr-rule); border-radius: 6px; color: var(--sr-link); background: var(--sr-canvas); }
+.newsroom-pagination .button:hover { background: var(--sr-tint); }
+.gh-foot { background: var(--sr-canvas); color: var(--sr-muted); border-top: 1px solid var(--sr-rule); padding-block: 0; white-space: normal; }
+.gh-foot .gh-foot-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 24px; min-height: 170px; padding-block: 30px; }
+.seharadar-foot-brand { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.seharadar-foot-logo { width: fit-content; }
+.gh-foot .seharadar-brand-logo { display: block; width: 144px; height: auto; max-width: 100%; }
+.seharadar-foot-brand .gh-copyright { margin: 7px 0 12px; color: var(--sr-muted); font-size: 1.4rem; font-weight: 700; line-height: 1.5; }
+.seharadar-foot-social { display: flex; justify-content: center; gap: 4px; }
+.gh-foot .seharadar-foot-social a { display: inline-grid; place-items: center; width: 44px; height: 44px; color: var(--sr-ink); }
+.seharadar-foot-social .icon { width: 20px; height: 20px; fill: currentColor; }
+.gh-foot-menu { grid-column: 1; grid-row: 1; }
+.gh-foot-menu .nav { gap: 8px 24px; flex-direction: row; justify-content: start; }
+.gh-foot-menu .nav li + li::before { content: none; }
+.gh-foot-menu .nav li + li { margin: 0; }
+.gh-powered-by { grid-column: 3; grid-row: 1; font-size: 1.2rem; text-align: end; }
+@media (max-width: 700px) {
+    .gh-foot .gh-foot-inner { grid-template-columns: 1fr; justify-items: center; gap: 10px; text-align: center; }
+    .seharadar-foot-brand, .gh-foot-menu, .gh-powered-by { grid-column: 1; grid-row: auto; }
+}
+@media (min-width: 768px) {
+    #gh-head .gh-head-inner { grid-template-columns: auto minmax(0, 1fr) auto; gap: 32px; }
+    #gh-head .gh-head-menu { justify-content: start; margin: 0; min-width: 0; }
+}
+@media (max-width: 767px) {
+    :root { --gap: 20px; --head-nav-gap: 20px; }
+    #gh-head .gh-head-brand { height: 72px; }
+#gh-head .seharadar-brand-logo { width: 96px; }
+    #gh-head .seharadar-wordmark { font-size: 1.9rem; }
+    #gh-head .seharadar-wordmark-mark { width: 34px; height: 34px; }
+    .site-content, .page-template .site-content { padding-block: 32px 48px; }
+    .seharadar-intro { padding-block: 8px 36px; }
+    .seharadar-intro p { font-size: 1.6rem; }
+    .seharadar-lead { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-bottom: 36px; padding-bottom: 32px; }
+    .seharadar-lead-title { font-size: 2.6rem; }
+    .seharadar-lead-excerpt { font-size: 1.6rem; }
+    .post-feed .seharadar-row { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding-block: 20px; }
+    .seharadar-row .feed-title { font-size: 1.8rem; }
+    .post-feed .seharadar-row .feed-excerpt { font-size: 1.4rem; }
+    .single-title { font-size: 3rem; }
+    .gh-content { font-size: 1.7rem; }
+    .is-head-open #gh-head { height: 100dvh; overflow-y: auto; }
+    .is-head-open #gh-head .gh-head-inner { height: auto; min-height: 100%; gap: 24px; }
+    .is-head-open #gh-head .gh-head-menu { padding-block: 24px; }
+    .is-head-open #gh-head .gh-head-actions { display: none; }
+}

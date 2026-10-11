@@ -1,0 +1,7 @@
+{{#if pages}}
+<nav class="load-more newsroom-pagination" aria-label="صفحات الأخبار">
+    {{#if prev}}<a class="button button-secondary" href="{{page_url prev}}">الأحدث</a>{{/if}}
+    <span>صفحة {{page}} من {{pages}}</span>
+    {{#if next}}<a class="button button-secondary" href="{{page_url next}}">الأقدم</a>{{/if}}
+</nav>
+{{/if}}

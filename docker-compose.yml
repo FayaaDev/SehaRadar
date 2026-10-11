@@ -1,0 +1,202 @@
+name: newsroom
+
+x-app: &app
+  build:
+    context: .
+    target: backend
+  image: newsroom-backend:local
+  restart: unless-stopped
+  environment: &environment
+    DATABASE_URL: postgresql://newsroom:${POSTGRES_PASSWORD:-newsroom-local}@database:5432/newsroom
+    CHANGEDETECTION_URL: http://changedetection:5000
+    CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-newsroom-local-cd-key}
+    LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+    IMAGE_BASE_URL: ${IMAGE_BASE_URL:-https://api.openai.com/v1}
+    IMAGE_MODEL: ${IMAGE_MODEL:-gpt-image-2}
+    IMAGE_API_KEY: ${IMAGE_API_KEY:-}
+    IMAGE_OUTPUT_FORMAT: ${IMAGE_OUTPUT_FORMAT:-}
+    SOCIAL_WEBHOOK_URLS: ${SOCIAL_WEBHOOK_URLS:-}
+    RELEVANCE_FILTER_URL: ${RELEVANCE_FILTER_URL-https://classifier.dev}
+    RELEVANCE_FILTER_API_KEY: ${RELEVANCE_FILTER_API_KEY:-}
+    RELEVANCE_SKIP_CONFIDENCE: ${RELEVANCE_SKIP_CONFIDENCE:-0.85}
+    TYPESAFE_ENABLED: ${ASSESSMENT_ENABLED-${TYPESAFE_ENABLED:-false}}
+    TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+    TYPESAFE_MODEL: ${TYPESAFE_MODEL-jev-1.13.0}
+    EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+    EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+    DUPLICATE_THRESHOLD: ${DUPLICATE_THRESHOLD:-0.85}
+    DUPLICATE_WINDOW_DAYS: ${DUPLICATE_WINDOW_DAYS:-14}
+    APP_TOKEN: ${APP_TOKEN:-}
+    NEWSROOM_REQUIRE_AUTH: "true"
+    GHOST_API_URL: http://ghost:2368
+    GHOST_PUBLIC_URL: ${GHOST_PUBLIC_URL:-http://localhost:8080}
+    GHOST_ADMIN_API_KEY: ${GHOST_ADMIN_API_KEY:-}
+    GHOST_PUBLISHING_ENABLED: ${GHOST_PUBLISHING_ENABLED:-false}
+    POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-30}
+    DISCOVERY_INTERVAL_HOURS: ${DISCOVERY_INTERVAL_HOURS:-24}
+    DISCOVERY_NEW_ONLY: ${DISCOVERY_NEW_ONLY:-true}
+    NEWSROOM_REQUIRE_APPROVAL: ${NEWSROOM_REQUIRE_APPROVAL:-true}
+    NEWSLETTER_WEEKDAY: ${NEWSLETTER_WEEKDAY:-sunday}
+    NEWSLETTER_EPI_WEEK: ${NEWSLETTER_EPI_WEEK:-mmwr}
+    NEWSROOM_TIMEZONE: ${NEWSROOM_TIMEZONE:-Asia/Riyadh}
+  depends_on:
+    database:
+      condition: service_healthy
+
+services:
+  ghost-db:
+    image: mysql:8.4.8
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: ${GHOST_DB_PASSWORD:-ghost-local}
+      MYSQL_ROOT_PASSWORD: ${GHOST_DB_ROOT_PASSWORD:-ghost-root-local}
+    volumes:
+      - ghost_mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u ghost ghost -e "SELECT 1" >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  ghost:
+    build:
+      context: .
+      target: ghost
+    image: newsroom-ghost:local
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      url: ${GHOST_PUBLIC_URL:-http://localhost:8080}
+      database__client: mysql
+      database__connection__host: ghost-db
+      database__connection__user: ghost
+      database__connection__password: ${GHOST_DB_PASSWORD:-ghost-local}
+      database__connection__database: ghost
+      portal__url: "false"
+      security__staffDeviceVerification: "false"
+      mail__transport: SMTP
+      mail__from: ${GHOST_MAIL_FROM:-newsroom@localhost}
+      mail__options__host: ${GHOST_SMTP_HOST:-127.0.0.1}
+      mail__options__port: ${GHOST_SMTP_PORT:-587}
+      mail__options__secure: ${GHOST_SMTP_SECURE:-false}
+      mail__options__auth__user: ${GHOST_SMTP_USER:-}
+      mail__options__auth__pass: ${GHOST_SMTP_PASSWORD:-}
+    volumes:
+      - ghost_content:/var/lib/ghost/content
+    depends_on:
+      ghost-db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "const u=new URL(process.env.url); require('http').get('http://127.0.0.1:2368/ghost/api/admin/site/', {headers:{Host:u.host,'X-Forwarded-Proto':u.protocol.slice(0,-1)}}, r => {r.resume(); process.exit(r.statusCode === 200 ? 0 : 1)}).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  database:
+    image: postgres:16.10-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: newsroom
+      POSTGRES_DB: newsroom
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-newsroom-local}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U newsroom -d newsroom"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  changedetection:
+    build:
+      context: .
+      target: changedetection
+    image: newsroom-changedetection:local
+    restart: unless-stopped
+    environment:
+      BASE_URL: http://localhost:${CHANGEDETECTION_PORT:-5000}
+      CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-newsroom-local-cd-key}
+      PLAYWRIGHT_DRIVER_URL: ws://browser:3000
+      FETCH_WORKERS: "1"
+    depends_on:
+      browser:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CHANGEDETECTION_PORT:-5000}:5000"
+    volumes:
+      - changedetection:/datastore
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:5000/', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  browser:
+    build:
+      context: .
+      target: browser
+    image: newsroom-browser:local
+    restart: unless-stopped
+    shm_size: 1gb
+    cap_drop: [ALL]
+    # NET_ADMIN is used only during startup, then removed from the bounding set.
+    cap_add: [NET_ADMIN, SETPCAP, SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    environment:
+      MAX_CONCURRENT_CHROME_PROCESSES: "2"
+    healthcheck:
+      test: [CMD, python3, /usr/src/app/docker-health-check.py, --host, http://localhost]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  backend:
+    <<: *app
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: [python, -m, newsletter.worker]
+    depends_on:
+      database:
+        condition: service_healthy
+      changedetection:
+        condition: service_healthy
+
+  ui:
+    build:
+      context: .
+      target: ui
+    restart: unless-stopped
+    environment:
+      GHOST_PUBLIC_URL: ${GHOST_PUBLIC_URL:-http://localhost:8080}
+    ports:
+      - "127.0.0.1:${UI_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+      ghost:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/health]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  database:
+  changedetection:
+  ghost_mysql:
+  ghost_content:

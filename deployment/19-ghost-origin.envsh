@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sourced by nginx's entrypoint before template substitution.
+set -eu
+origin=${GHOST_PUBLIC_URL%/}
+if ! printf '%s\n' "$origin" | grep -Eq '^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; then
+    printf '%s\n' 'GHOST_PUBLIC_URL must be an http(s) origin, without credentials, path or query.' >&2
+    exit 1
+fi
+export GHOST_PROXY_PROTO=${origin%%://*}
+export GHOST_PROXY_HOST=${origin#*://}

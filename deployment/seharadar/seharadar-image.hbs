@@ -1,0 +1,6 @@
+{{#if feature_image}}
+    <img class="seharadar-image" srcset="{{> "srcset"}}" sizes="{{sizes}}" src="{{img_url feature_image size=size}}" alt="{{#if feature_image_alt}}{{feature_image_alt}}{{else}}{{title}}{{/if}}" loading="{{loading}}" width="1600" height="900">
+{{else}}
+    {{! Neutral brand illustration for legacy posts; never an article-specific picture. }}
+    <img class="seharadar-image seharadar-image-fallback" src="{{asset "images/seharadar-logo.png"}}" alt="" loading="{{loading}}" width="1600" height="900">
+{{/if}}

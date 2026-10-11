@@ -1,0 +1,375 @@
+import hashlib
+import json
+import os
+from typing import Literal
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+
+Event = Literal[
+    "capture_saved", "generation_started", "llm_started", "generation_completed", "generation_failed",
+    "generation_recovered", "generation_retry_requested", "publication_queued",
+    "publication_started", "publication_write_started", "publication_published",
+    "publication_failed", "publication_blocked", "publication_recovered",
+    "publication_retry_requested", "story_edited", "story_approved", "story_rejected",
+    "relevance_skipped", "duplicate_flagged",
+]
+EVENTS = frozenset(Event.__args__)
+EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
+                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled"))
+
+
+# Public-health topics seeded once on a fresh database; editors own them afterwards.
+DEFAULT_COLUMNS = (
+    ("الأوبئة والأمراض المعدية",
+     "تفشّي الأمراض والأوبئة والترصّد الوبائي: أعداد الحالات والوفيات، المسبّبات الجديدة أو المتحوّرة، "
+     "حملات التطعيم لاحتواء التفشّي، الأمراض الحيوانية المنشأ ومقاومة مضادات الميكروبات. "
+     "اختر هذا القسم لأي خبر يكون مرضٌ معدٍ محورَه الرئيسي."),
+    ("الطوارئ الصحية والإنسانية",
+     "الأثر الصحي للكوارث الطبيعية والنزاعات والنزوح والمجاعات، وجاهزية الأنظمة الصحية للطوارئ "
+     "والاستجابة الإنسانية، عندما لا يكون المرض المعدي هو المحور الرئيسي."),
+    ("السياسات والأنظمة الصحية",
+     "القرارات والتشريعات الصحية، التمويل والتأمين الصحي، اعتماد الأدوية واللقاحات وسحبها، "
+     "القوى العاملة الصحية، التغطية الصحية الشاملة واجتماعات المنظمات الصحية الدولية."),
+    ("الأبحاث والدراسات",
+     "نتائج الدراسات والتجارب السريرية والتقارير الوبائية والإحصائية الجديدة. "
+     "اختره عندما تكون الدراسة نفسها هي الخبر، لا الاستجابة الحكومية لها."),
+    ("الأمراض المزمنة والصحة النفسية",
+     "الأمراض غير السارية مثل السكري وأمراض القلب والسرطان والسمنة، والتبغ والتغذية والنشاط البدني، "
+     "والصحة النفسية والإدمان وصحة الأم والطفل خارج سياق التفشّي."),
+    ("البيئة والصحة",
+     "أثر المناخ والحرارة الشديدة وتلوّث الهواء والمياه وسلامة الغذاء والمواد الكيميائية على الصحة العامة."),
+)
+
+def record_event(db, job_id: int, event: Event, *, attempt: int | None = None,
+                 revision: int | None = None, detail: str | None = None):
+    """Call inside the state transition's transaction; never accept external text."""
+    if (event not in EVENTS or (detail is not None and detail not in EVENT_DETAILS)
+            or any(value is not None and (type(value) is not int or value < 0)
+                   for value in (attempt, revision))):
+        raise ValueError("Invalid pipeline event")
+    db.execute("""INSERT INTO newsletter_events(job_id,event,attempt,revision,detail)
+        VALUES (%s,%s,%s,%s,%s)""", (job_id, event, attempt, revision, detail))
+
+
+def connect():
+    return psycopg.connect(os.environ["DATABASE_URL"], autocommit=True,
+                           row_factory=dict_row, connect_timeout=10)
+
+
+def activate_assessments(db):
+    """Persist first enabled startup; serialize with story creation, never backfill."""
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        return db.execute("""UPDATE newsletter_state
+            SET assessment_activated_at=COALESCE(assessment_activated_at,clock_timestamp())
+            WHERE id=1 RETURNING assessment_activated_at""").fetchone()["assessment_activated_at"]
+
+
+def enqueue_assessment(db, story_id: int, story_revision: int, *, model: str,
+                       rubric_version: str, source: dict, brief: dict, context: dict,
+                       request_id: UUID | None = None):
+    """Return durable row (including original inputs on replay), or None if ineligible.
+
+    Caller supplies bounded, JSON-compatible inputs and a stable UUID for each explicit
+    reassessment. Automatic work requires a pending story created after activation;
+    explicit requests may assess historical pending stories. Neither path changes review
+    or publication state. Call within the story-edit transaction for atomic enqueue.
+    Acquire advisory lock 710301 before locking the story in that transaction.
+    """
+    state = {"source": source, "brief": brief, "context": context}
+    serialized = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    input_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        story = db.execute("""SELECT s.id FROM newsletter_stories s
+            CROSS JOIN newsletter_state n WHERE s.id=%s AND s.revision=%s
+            AND s.review_status='pending' AND n.id=1
+            AND (%s::uuid IS NOT NULL OR s.created_at >= n.assessment_activated_at)
+            FOR UPDATE OF s""", (story_id, story_revision, request_id)).fetchone()
+        if story is None:
+            return None
+        inserted = db.execute("""INSERT INTO newsletter_assessments
+            (story_id,story_revision,model,rubric_version,source,brief,context,input_hash,request_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING *""",
+            (story_id, story_revision, model, rubric_version, Jsonb(source), Jsonb(brief),
+             Jsonb(context), input_hash, request_id)).fetchone()
+        if inserted:
+            return inserted
+        if request_id is not None:
+            row = db.execute("SELECT * FROM newsletter_assessments WHERE request_id=%s", (request_id,)).fetchone()
+            if (row["story_id"], row["story_revision"], row["model"], row["rubric_version"]) != (
+                    story_id, story_revision, model, rubric_version):
+                raise ValueError("Assessment request identity already used")
+            return row
+        return db.execute("""SELECT * FROM newsletter_assessments
+            WHERE story_id=%s AND story_revision=%s AND model=%s AND rubric_version=%s
+            AND request_id IS NULL""", (story_id, story_revision, model, rubric_version)).fetchone()
+
+
+def initialize():
+    with connect() as db, db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        db.execute("""
+            -- The superseded edition assessment table has the same name but incompatible columns.
+            -- Keep it intact so old rows remain recoverable before creating the current queue.
+            DO $$ DECLARE assessments regclass := to_regclass('newsletter_assessments'); BEGIN
+                IF assessments IS NOT NULL
+                    AND NOT EXISTS (SELECT FROM pg_attribute
+                        WHERE attrelid=assessments
+                        AND attname='request_id' AND NOT attisdropped) THEN
+                    ALTER TABLE newsletter_assessments RENAME TO newsletter_legacy_assessments;
+                END IF;
+            END $$;
+            CREATE TABLE IF NOT EXISTS newsletter_state (
+                id integer PRIMARY KEY CHECK (id = 1),
+                last_sync timestamptz, sync_error text
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_columns (
+                id serial PRIMARY KEY,
+                name text NOT NULL UNIQUE,
+                description text NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_sources (
+                id uuid PRIMARY KEY,
+                title text NOT NULL,
+                url text NOT NULL,
+                enabled boolean NOT NULL DEFAULT true,
+                last_capture timestamptz,
+                error text
+            );
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS capture_cursor text;
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS present boolean NOT NULL DEFAULT true;
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS article_mode boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS discovery_failed boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS last_discovery timestamptz;
+            ALTER TABLE newsletter_sources ADD COLUMN IF NOT EXISTS discovery_checked_at timestamptz;
+            -- Articles already listed when a source was first discovered: never generated.
+            CREATE TABLE IF NOT EXISTS newsletter_baseline_articles (
+                source_id uuid NOT NULL REFERENCES newsletter_sources(id),
+                article_url text NOT NULL,
+                recorded_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (source_id, article_url)
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_captures (
+                id bigserial PRIMARY KEY,
+                source_id uuid NOT NULL REFERENCES newsletter_sources(id),
+                snapshot_id text NOT NULL,
+                captured_at timestamptz NOT NULL,
+                raw_content text NOT NULL,
+                UNIQUE(source_id, snapshot_id)
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_jobs (
+                id bigserial PRIMARY KEY,
+                source_id uuid NOT NULL REFERENCES newsletter_sources(id),
+                snapshot_id text NOT NULL,
+                source_title text NOT NULL,
+                source_url text NOT NULL,
+                captured_at timestamptz NOT NULL,
+                raw_content text NOT NULL,
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'processing', 'failed', 'complete')),
+                attempts integer NOT NULL DEFAULT 0,
+                error text,
+                available_at timestamptz NOT NULL DEFAULT now(),
+                lease_until timestamptz,
+                claim_token uuid,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                UNIQUE(source_id, snapshot_id)
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_jobs_ready
+                ON newsletter_jobs(status, available_at);
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS article_url text;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS discovered_at timestamptz;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS article_captured_at timestamptz;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_published_at date;
+            ALTER TABLE newsletter_jobs ALTER COLUMN captured_at DROP NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS newsletter_jobs_article
+                ON newsletter_jobs(source_id,article_url) WHERE article_url IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS newsletter_events (
+                id bigserial PRIMARY KEY,
+                job_id bigint NOT NULL REFERENCES newsletter_jobs(id),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                event text NOT NULL,
+                attempt integer,
+                revision bigint,
+                detail text
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_events_job
+                ON newsletter_events(job_id,id);
+            CREATE TABLE IF NOT EXISTS newsletter_stories (
+                id bigserial PRIMARY KEY,
+                job_id bigint NOT NULL UNIQUE REFERENCES newsletter_jobs(id),
+                column_id integer NOT NULL REFERENCES newsletter_columns(id),
+                headline text NOT NULL,
+                body text NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now()
+            );
+            -- Stories from before editorial approval existed keep their original, approved path.
+            ALTER TABLE newsletter_stories ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'approved';
+            ALTER TABLE newsletter_stories ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+            -- Editorial code increments this only for actual headline/body/topic edits.
+            ALTER TABLE newsletter_stories ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1
+                CHECK (revision > 0);
+            DO $$ BEGIN
+                ALTER TABLE newsletter_stories ADD CONSTRAINT newsletter_stories_review_status
+                    CHECK (review_status IN ('pending', 'approved', 'rejected'));
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$;
+            ALTER TABLE newsletter_state ADD COLUMN IF NOT EXISTS publication_activated_at timestamptz;
+            ALTER TABLE newsletter_state ADD COLUMN IF NOT EXISTS assessment_activated_at timestamptz;
+            -- Frozen assessment inputs and results are independent of generation and Ghost.
+            CREATE TABLE IF NOT EXISTS newsletter_assessments (
+                id bigserial PRIMARY KEY,
+                story_id bigint NOT NULL REFERENCES newsletter_stories(id),
+                story_revision bigint NOT NULL CHECK (story_revision > 0),
+                request_id uuid UNIQUE,
+                model text NOT NULL CHECK (model <> ''),
+                rubric_version text NOT NULL CHECK (rubric_version <> ''),
+                source jsonb NOT NULL CHECK (jsonb_typeof(source) = 'object'),
+                brief jsonb NOT NULL CHECK (jsonb_typeof(brief) = 'object'),
+                context jsonb NOT NULL CHECK (jsonb_typeof(context) = 'object'),
+                input_hash text NOT NULL CHECK (input_hash ~ '^[0-9a-f]{64}$'),
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','processing','failed','complete')),
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                available_at timestamptz NOT NULL DEFAULT now(),
+                claim_token uuid,
+                lease_until timestamptz,
+                error text,
+                fidelity_verdict text CHECK (fidelity_verdict IN
+                    ('supported','needs_correction','insufficient_evidence')),
+                fidelity_confidence double precision CHECK (fidelity_confidence BETWEEN 0 AND 1),
+                evidence_score double precision CHECK (evidence_score BETWEEN 0 AND 4),
+                significance_score double precision CHECK (significance_score BETWEEN 0 AND 4),
+                updates_score double precision CHECK (updates_score BETWEEN 0 AND 4),
+                overall_score double precision GENERATED ALWAYS AS
+                    (25 * (0.40 * evidence_score + 0.35 * significance_score + 0.25 * updates_score)) STORED,
+                eligible boolean,
+                result jsonb CHECK (jsonb_typeof(result) = 'object'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                completed_at timestamptz,
+                CHECK (status <> 'complete' OR (fidelity_verdict IS NOT NULL
+                    AND fidelity_confidence IS NOT NULL AND evidence_score IS NOT NULL
+                    AND significance_score IS NOT NULL AND updates_score IS NOT NULL
+                    AND eligible IS NOT NULL AND result IS NOT NULL AND completed_at IS NOT NULL))
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS newsletter_assessments_automatic
+                ON newsletter_assessments(story_id,story_revision,model,rubric_version)
+                WHERE request_id IS NULL;
+            CREATE INDEX IF NOT EXISTS newsletter_assessments_ready
+                ON newsletter_assessments(status,available_at);
+            CREATE INDEX IF NOT EXISTS newsletter_assessments_story
+                ON newsletter_assessments(story_id,story_revision,id);
+            CREATE OR REPLACE FUNCTION newsletter_assessment_inputs_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF ROW(NEW.story_id,NEW.story_revision,NEW.request_id,NEW.model,NEW.rubric_version,
+                       NEW.source,NEW.brief,NEW.context,NEW.input_hash) IS DISTINCT FROM
+                   ROW(OLD.story_id,OLD.story_revision,OLD.request_id,OLD.model,OLD.rubric_version,
+                       OLD.source,OLD.brief,OLD.context,OLD.input_hash) THEN
+                    RAISE EXCEPTION 'Assessment inputs are frozen';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_assessment_inputs_frozen ON newsletter_assessments;
+            CREATE TRIGGER newsletter_assessment_inputs_frozen BEFORE UPDATE ON newsletter_assessments
+                FOR EACH ROW EXECUTE FUNCTION newsletter_assessment_inputs_frozen();
+            CREATE TABLE IF NOT EXISTS newsletter_publications (
+                story_id bigint PRIMARY KEY REFERENCES newsletter_stories(id),
+                integration_id uuid NOT NULL UNIQUE,
+                ghost_id text UNIQUE,
+                publication_url text,
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','processing','published','failed','blocked')),
+                revision bigint NOT NULL DEFAULT 1,
+                published_revision bigint NOT NULL DEFAULT 0,
+                sent_revision bigint,
+                mutation_pending boolean NOT NULL DEFAULT false,
+                attempts integer NOT NULL DEFAULT 0,
+                available_at timestamptz NOT NULL DEFAULT now(),
+                lease_until timestamptz,
+                claim_token uuid,
+                error text
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_publications_ready
+                ON newsletter_publications(status, available_at);
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS generated_image bytea;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_mime text;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_url text;
+            -- One newsletter draft per epidemiological week (week_start is its first day), created once in Ghost.
+            CREATE TABLE IF NOT EXISTS newsletter_digests (
+                id bigserial PRIMARY KEY,
+                week_start date NOT NULL UNIQUE,
+                integration_id uuid NOT NULL UNIQUE,
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'delivered', 'failed', 'blocked')),
+                title text,
+                html text,
+                story_count integer,
+                ghost_id text,
+                ghost_url text,
+                mutation_pending boolean NOT NULL DEFAULT false,
+                attempts integer NOT NULL DEFAULT 0,
+                error text,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                updated_at timestamptz
+            );
+            ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_year integer;
+            ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_week integer;
+            ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_system text;
+            -- Editors choose at approval whether Ghost receives a public post or a draft.
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_status text NOT NULL DEFAULT 'published';
+            DO $$ BEGIN
+                ALTER TABLE newsletter_publications ADD CONSTRAINT newsletter_publications_ghost_status
+                    CHECK (ghost_status IN ('published', 'draft'));
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$;
+            -- Pre-generation screening: health relevance (skipped jobs) and possible duplicates.
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='newsletter_jobs'::regclass
+                        AND conname='newsletter_jobs_status_check' AND pg_get_constraintdef(oid) LIKE '%skipped%') THEN
+                    ALTER TABLE newsletter_jobs DROP CONSTRAINT IF EXISTS newsletter_jobs_status_check;
+                    ALTER TABLE newsletter_jobs ADD CONSTRAINT newsletter_jobs_status_check
+                        CHECK (status IN ('pending', 'processing', 'failed', 'complete', 'skipped'));
+                END IF;
+            END $$;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS relevance real;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS relevance_override boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS embedding bytea;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS embedding_model text;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS duplicate_of_job bigint REFERENCES newsletter_jobs(id);
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS duplicate_score real;
+            -- When the story reached Ghost; social webhooks announce only stories delivered after a target was added.
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+            -- Social webhook targets are known only by a hash of their URL (the URL carries a key).
+            CREATE TABLE IF NOT EXISTS newsletter_social_targets (
+                target text PRIMARY KEY,
+                host text NOT NULL,
+                activated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_social_deliveries (
+                story_id bigint NOT NULL REFERENCES newsletter_stories(id),
+                target text NOT NULL REFERENCES newsletter_social_targets(target),
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sending', 'delivered', 'failed', 'uncertain')),
+                attempts integer NOT NULL DEFAULT 0,
+                available_at timestamptz NOT NULL DEFAULT now(),
+                error text,
+                delivered_at timestamptz,
+                updated_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (story_id, target)
+            );
+        """)
+        # Seed only on first initialization, never restore columns editors removed.
+        if db.execute("INSERT INTO newsletter_state(id) VALUES (1) ON CONFLICT DO NOTHING RETURNING id").fetchone():
+            for name, description in DEFAULT_COLUMNS:
+                db.execute("INSERT INTO newsletter_columns(name,description) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                           (name, description))
+        if os.getenv("GHOST_PUBLISHING_ENABLED", "false").lower() == "true":
+            db.execute("""UPDATE newsletter_state SET publication_activated_at=clock_timestamp()
+                WHERE id=1 AND publication_activated_at IS NULL""")
+        if os.getenv("ASSESSMENT_ENABLED", os.getenv("TYPESAFE_ENABLED", "false")).lower() == "true":
+            activate_assessments(db)

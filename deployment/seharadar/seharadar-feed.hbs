@@ -1,0 +1,18 @@
+<header class="feed-header gh-canvas">
+    {{#if @custom.feed_title}}
+        <div class="feed-header-wrapper">
+            <h1 class="feed-header-title">{{@custom.feed_title}}</h1>
+        </div>
+    {{/if}}
+</header>
+<div class="post-feed seharadar-feed gh-feed gh-canvas">
+    {{#foreach feed_posts}}
+        {{#if ../lead_id}}
+            {{#match id "!=" ../lead_id}}{{> "loop"}}{{/match}}
+        {{else}}
+            {{> "loop"}}
+        {{/if}}
+    {{else}}
+        <p class="newsroom-empty">ستظهر الأخبار هنا بعد نشرها.</p>
+    {{/foreach}}
+</div>

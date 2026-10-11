@@ -1,0 +1,12 @@
+<article class="feed seharadar-row {{post_class}}">
+    <div class="feed-image">
+        {{> "seharadar-image" size="s" sizes="(min-width: 768px) 160px, 96px" loading="lazy"}}
+    </div>
+    <div class="feed-wrapper">
+        <h2 class="feed-title"><a href="{{url}}">{{title}}</a></h2>
+        {{#if excerpt}}<div class="feed-excerpt">{{excerpt words="20"}}</div>{{/if}}
+        <div class="feed-right">
+            <time class="feed-date" datetime="{{date published_at format="YYYY-MM-DD"}}">{{date published_at format="DD MMM YYYY"}}</time>
+        </div>
+    </div>
+</article>

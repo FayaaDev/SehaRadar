@@ -1,0 +1,1338 @@
+"""Real PostgreSQL isolation, mocked Ghost failure/race checks; no live credentials."""
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+import psycopg
+from fastapi.testclient import TestClient
+from psycopg import sql
+
+from newsletter.app import app
+from newsletter.db import connect, initialize
+from newsletter.images import generate_image
+from newsletter.publication import configuration_error, identity_tag, jwt, process_publication, revision_tag, request as ghost_request
+from newsletter.services import ServiceError, StoryInput, generate_story
+from newsletter.worker import process_one
+
+
+REAL_CLIENT = httpx.Client
+KEY = "a" * 24 + ":" + "b" * 64
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNIaFgAAALEAYFIUgTEAAAAAElFTkSuQmCC")
+IMAGE_URL = "https://news.test:8443/content/images/2026/10/illustration.png"
+
+
+class GhostProtocolTests(unittest.TestCase):
+    def test_generation_brief_boundaries_and_prompt(self):
+        def respond(request):
+            prompt = json.loads(request.content)["messages"][0]["content"]
+            for instruction in ("450-600 characters", "at most 700 characters", "at most 90 characters",
+                                "spaces and punctuation", "two short paragraphs"):
+                self.assertIn(instruction, prompt)
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+                "headline": headline, "body": body, "column_id": 1})}}]})
+        def client(**kwargs):
+            return REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)
+        with patch.dict(os.environ, {"LLM_BASE_URL": "http://model.test", "LLM_API_KEY": "test", "LLM_MODEL": "test"}), patch(
+                "newsletter.services.httpx.Client", side_effect=client):
+            job = {"source_title": "Source", "source_url": "https://source.test", "raw_content": "Content"}
+            headline = "ع" * 88 + " ."
+            body = "ب" * 348 + ".\n\n" + "ب" * 348 + "."
+            story = generate_story(job, [{"id": 1}])
+            self.assertEqual(story.headline, headline)
+            self.assertEqual(story.body, body)
+            self.assertEqual(len(story.headline), 90)
+            self.assertEqual(len(story.body), 700)
+            for headline, body in ((story.headline + "ع", story.body), (story.headline, story.body + "ب")):
+                with self.subTest(headline_length=len(headline), body_length=len(body)):
+                    with self.assertRaises(ServiceError):
+                        generate_story(job, [{"id": 1}])
+
+    def test_manual_story_input_preserves_long_edit_limits(self):
+        story = StoryInput(headline="ع" * 255, body="ب" * 30000, column_id=1)
+        self.assertEqual(len(story.headline), 255)
+        self.assertEqual(len(story.body), 30000)
+
+    def test_stdlib_jwt(self):
+        with patch("newsletter.publication.time.time", return_value=1700000000):
+            token = jwt(KEY)
+        header, payload, signature = token.split(".")
+        decode = lambda text: base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        self.assertEqual(json.loads(decode(header)), {"alg": "HS256", "typ": "JWT", "kid": "a" * 24})
+        self.assertEqual(json.loads(decode(payload)), {"iat": 1700000000, "exp": 1700000300, "aud": "/admin/"})
+        self.assertEqual(decode(signature), hmac.digest(bytes.fromhex("b" * 64),
+                                                      (header + "." + payload).encode(), hashlib.sha256))
+
+    def test_configuration_accepts_internal_origin_but_not_credentials(self):
+        with patch.dict(os.environ, {"GHOST_API_URL": "http://ghost:2368", "GHOST_ADMIN_API_KEY": KEY,
+                                     "GHOST_PUBLIC_URL": "http://localhost:8080"}):
+            self.assertIsNone(configuration_error())
+            for url in ("file:///secret", "http://user:secret@ghost", "http://ghost/?secret=key", "http://ghost:bad"):
+                with patch.dict(os.environ, {"GHOST_API_URL": url}):
+                    self.assertNotIn("secret", configuration_error())
+
+    def test_public_origin_validation(self):
+        invalid = ("", "ftp://news.test", "https://user:secret@news.test", "https://@news.test",
+                   "https://news.test/path", "https://news.test//", "https://news.test?secret=value",
+                   "https://news.test?", "https://news.test#fragment", "https://news.test#",
+                   "https://news.test:0", "https://news.test:65536", "https://news.test:bad",
+                   "https://news.test:", "https://news.test,evil.test", "https://news.test\\evil",
+                   "https://news.test\r\nX-Forwarded-Proto: http", " https://news.test", "https://news.test\t")
+        with patch.dict(os.environ, {"GHOST_API_URL": "http://ghost:2368", "GHOST_ADMIN_API_KEY": KEY}):
+            for origin in invalid:
+                with self.subTest(origin=origin), patch.dict(os.environ, {"GHOST_PUBLIC_URL": origin}):
+                    self.assertEqual(configuration_error(), "Configure GHOST_PUBLIC_URL as an HTTP(S) origin without credentials, path or query")
+            with patch.dict(os.environ):
+                os.environ.pop("GHOST_PUBLIC_URL", None)
+                self.assertIsNotNone(configuration_error())
+
+    def test_canonical_headers_keep_internal_transport_for_all_methods(self):
+        for origin, host, proto in (("http://localhost:8080", "localhost:8080", "http"),
+                                    ("https://news.test/", "news.test", "https"),
+                                    ("https://news.test:8443", "news.test:8443", "https")):
+            calls = []
+            def respond(request):
+                calls.append(request)
+                self.assertEqual(request.url.host, "ghost")
+                self.assertEqual(request.url.scheme, "http")
+                self.assertEqual(request.url.port, 2368)
+                self.assertEqual(request.headers["Host"], host)
+                self.assertEqual(request.headers["X-Forwarded-Host"], host)
+                self.assertEqual(request.headers["X-Forwarded-Proto"], proto)
+                self.assertTrue(request.headers["Authorization"].startswith("Ghost "))
+                return httpx.Response(200, json={"posts": []})
+            with self.subTest(origin=origin), patch.dict(os.environ, {
+                    "GHOST_API_URL": "http://ghost:2368", "GHOST_ADMIN_API_KEY": KEY, "GHOST_PUBLIC_URL": origin}):
+                with REAL_CLIENT(transport=httpx.MockTransport(respond), follow_redirects=False,
+                                 headers={"Host": "untrusted.test", "X-Forwarded-Host": "untrusted.test",
+                                          "X-Forwarded-Proto": "untrusted"}) as client:
+                    for method in ("GET", "POST", "PUT"):
+                        ghost_request(client, method, "")
+                self.assertEqual(len(calls), 3)
+
+    def test_required_auth_lifespan(self):
+        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_AUTH": "true", "APP_TOKEN": " "}):
+            with self.assertRaisesRegex(RuntimeError, "APP_TOKEN is required"):
+                with TestClient(app):
+                    pass
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required")
+class PublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = "publication_test_" + uuid4().hex
+        cls.env = patch.dict(os.environ, {
+            "DATABASE_URL": os.environ["TEST_DATABASE_URL"], "PGOPTIONS": f"-c search_path={cls.schema}",
+            "GHOST_PUBLISHING_ENABLED": "false", "GHOST_API_URL": "http://ghost:2368",
+            "GHOST_PUBLIC_URL": "https://news.test:8443",
+            "GHOST_ADMIN_API_KEY": KEY, "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false",
+            "LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "",
+            # Legacy cadence for existing suites; dedicated tests cover the defaults.
+            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "NEWSROOM_REQUIRE_APPROVAL": "false",
+            "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
+        })
+        cls.env.start()
+        with connect() as db:
+            db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(cls.schema)))
+        initialize()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            with connect() as db:
+                db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(cls.schema)))
+        finally:
+            cls.env.stop()
+
+    def setUp(self):
+        os.environ["GHOST_PUBLISHING_ENABLED"] = "false"
+        with connect() as db:
+            db.execute("TRUNCATE newsletter_state,newsletter_columns,newsletter_sources,newsletter_jobs,newsletter_stories CASCADE")
+        initialize()
+        self.api = TestClient(app)
+        self.addCleanup(self.api.close)
+        self.remote = None
+        self.calls = []
+        self.mode = "ok"
+        self.on_mutation = None
+        self.upload_calls = []
+        self.upload_mode = "ok"
+        self.on_upload = None
+        self.image_patch = patch("newsletter.publication.generate_image", return_value=(PNG, "image/png"))
+        self.image_generator = self.image_patch.start()
+        self.addCleanup(self.image_patch.stop)
+        self.client_patch = patch("newsletter.publication.httpx.Client", side_effect=self.client)
+        self.client_patch.start()
+        self.addCleanup(self.client_patch.stop)
+
+    def client(self, **kwargs):
+        self.assertFalse(kwargs["follow_redirects"])
+        self.assertEqual(kwargs["timeout"], 30)
+        return REAL_CLIENT(transport=httpx.MockTransport(self.respond), **kwargs)
+
+    def respond(self, request):
+        self.assertEqual(request.url.host, "ghost")
+        self.assertEqual(request.headers["Host"], "news.test:8443")
+        self.assertEqual(request.headers["X-Forwarded-Host"], "news.test:8443")
+        self.assertEqual(request.headers["X-Forwarded-Proto"], "https")
+        self.assertEqual(request.headers["Accept-Version"], "v5.0")
+        self.assertTrue(request.headers["Authorization"].startswith("Ghost "))
+        if request.url.path == "/ghost/api/admin/images/upload/":
+            self.upload_calls.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIn(PNG, request.content)
+            self.assertIn(b'filename="newsroom-', request.content)
+            self.assertIn(b"Content-Type: image/png", request.content)
+            if self.on_upload:
+                self.on_upload()
+            if self.upload_mode == "timeout":
+                raise httpx.ReadTimeout(KEY)
+            if self.upload_mode == "rejected":
+                return httpx.Response(401, text=KEY)
+            url = IMAGE_URL if self.upload_mode == "ok" else self.upload_mode
+            return httpx.Response(201, json={"images": [{"url": url}]})
+        self.calls.append(request)
+        if request.method == "GET":
+            if self.mode == "lookup-connect-error":
+                raise httpx.ConnectError(KEY)
+            if self.mode == "lookup-rejected":
+                return httpx.Response(401, text=KEY)
+            self.assertEqual(request.url.params["include"], "tags")
+            slug = request.url.params["filter"].removeprefix("tag:")
+            matching = self.remote and any(t["slug"] == slug for t in self.remote["tags"])
+            posts = [self.remote] if matching else []
+            return httpx.Response(200, json={"posts": posts * (2 if self.mode == "duplicate" else 1)})
+        self.assertEqual(request.method, "POST", "EpiNews must never update a Ghost post")
+        if self.on_mutation:
+            self.on_mutation()
+        if self.mode == "redirect":
+            return httpx.Response(307, headers={"Location": "https://unintended.test/"})
+        if self.mode == "rejected":
+            return httpx.Response(401, text=KEY)
+        if self.mode == "server-error":
+            return httpx.Response(503, text=KEY)
+        if self.mode == "timeout-before":
+            raise httpx.ReadTimeout(KEY)
+        if isinstance(self.mode, type) and issubclass(self.mode, httpx.RequestError):
+            raise self.mode(KEY)
+        data = json.loads(request.content)["posts"][0]
+        self.assertNotIn("newsletter", data)
+        self.assertIsNone(self.remote, "Duplicate POST")
+        self.remote = {"id": uuid4().hex[:24], "uuid": str(uuid4()), "url": "https://news.test/article/"}
+        data.pop("uuid", None)  # Ghost 6 replaces submitted UUIDs, including valid UUIDs.
+        # Ghost assigns slugs to tags submitted by name only, such as the public topic tag.
+        data["tags"] = [{
+            "id": uuid4().hex[:24], "slug": "topic-" + uuid4().hex[:8], **t,
+            "visibility": "internal" if t["name"].startswith("#") else "public"}
+                        for t in data["tags"]]
+        self.remote.update(data)
+        self.remote["html"] = re.sub(r"<!--.*?-->", "", data["html"], flags=re.S)
+        self.remote["updated_at"] = "2026-10-04T01:00:00.000Z"
+        if self.mode == "timeout-after":
+            raise httpx.ReadTimeout(KEY)
+        if self.mode == "invalid-response":
+            return httpx.Response(201, json={"posts": []})
+        return httpx.Response(200, json={"posts": [self.remote]})
+
+    def activate(self):
+        os.environ["GHOST_PUBLISHING_ENABLED"] = "true"
+        initialize()
+
+    def generate(self):
+        with connect() as db:
+            column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]
+            source = uuid4()
+            db.execute("INSERT INTO newsletter_sources(id,title,url) VALUES (%s,'Source','https://source.test/')", (source,))
+            job = db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
+                VALUES (%s,'1','<Source>','https://source.test/?a=1&b=2',now(),'raw') RETURNING id""", (source,)).fetchone()["id"]
+        with patch("newsletter.worker.llm_configured", return_value=True), patch("newsletter.worker.generate_story", return_value=StoryInput(
+                headline="Headline", body='<script>alert("x")</script>\n\nActual story', column_id=column)):
+            process_one()
+        with connect() as db:
+            return db.execute("SELECT * FROM newsletter_stories WHERE job_id=%s", (job,)).fetchone()
+
+    def topic_name(self):
+        with connect() as db:
+            return db.execute("SELECT name FROM newsletter_columns ORDER BY id LIMIT 1").fetchone()["name"]
+
+    def row(self, story):
+        with connect() as db:
+            return db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()
+
+    def events(self, story):
+        return self.api.get(f"/api/jobs/{story['job_id']}/events").json()
+
+    def due(self, story):
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET available_at=now() WHERE story_id=%s", (story["id"],))
+
+    def edit(self, story, text="Edited"):
+        response = self.api.patch(f"/api/stories/{story['id']}", json={
+            "headline": text, "body": text, "column_id": story["column_id"]})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Ghost", response.json()["detail"])
+        return next(item for item in self.api.get("/api/stories").json() if item["id"] == story["id"])
+
+    def legacy_update(self, story, *, uncertain=False):
+        # Simulate an outbox queued by the previous editorial API, not a new edit.
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET revision=revision+1,status='pending',
+                available_at=now(),mutation_pending=%s,
+                sent_revision=CASE WHEN %s THEN revision+1 ELSE sent_revision END WHERE story_id=%s""",
+                       (uncertain, uncertain, story["id"]))
+
+    def test_activation_persists_without_backfill_or_credentials(self):
+        old = self.generate()
+        self.assertIsNone(self.row(old))
+        self.activate()
+        activated = self.api.get("/api/status").json()["publication"]["activated_at"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: initialize(), range(4)))
+        self.assertEqual(self.api.get("/api/status").json()["publication"]["activated_at"], activated)
+        self.assertIsNone(self.edit(old)["publication_status"])
+        self.assertEqual(self.api.post(f"/api/stories/{old['id']}/publication/retry").status_code, 404)
+        with patch.dict(os.environ, {"GHOST_ADMIN_API_KEY": ""}):
+            new = self.generate()
+            self.assertEqual(self.row(new)["status"], "pending")
+            self.assertFalse(process_publication())
+            status = self.api.get("/api/status").json()["publication"]
+            self.assertTrue(status["enabled"])
+            self.assertFalse(status["configured"])
+            self.assertEqual(status["counts"]["pending"], 1)
+        with patch.dict(os.environ, {"GHOST_PUBLISHING_ENABLED": "false"}):
+            initialize()
+            paused = self.generate()
+            self.assertIsNotNone(self.row(paused))
+            self.assertFalse(process_publication())
+        self.assertIsNone(self.row(old))
+
+    def review(self, story):
+        return next(item for item in self.api.get("/api/stories").json() if item["id"] == story["id"])
+
+    def test_editorial_approval_gates_publication_intent(self):
+        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
+            historical = self.generate()
+            self.activate()
+            story = self.generate()
+            self.assertEqual(self.review(story)["review_status"], "pending")
+            self.assertIsNone(self.row(story))
+            self.assertFalse(process_publication())
+            self.assertEqual(self.api.get("/api/status").json()["review"],
+                             {"required": True, "counts": {"pending": 2, "approved": 0, "rejected": 0}})
+            self.assertNotIn("publication_queued", [event["event"] for event in self.events(story)])
+            # Rejection is reversible; approval is final.
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 200)
+            self.assertEqual(self.review(story)["review_status"], "rejected")
+            self.assertIsNotNone(self.review(story)["reviewed_at"])
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 409)
+            self.assertIsNone(self.row(story))
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve").status_code, 200)
+            self.assertEqual((self.row(story)["status"], self.row(story)["revision"]), ("pending", 1))
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve").status_code, 409)
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 409)
+            events = [event["event"] for event in self.events(story)]
+            self.assertEqual(events[-3:], ["story_rejected", "story_approved", "publication_queued"])
+            self.assertTrue(process_publication())
+            self.assertEqual(self.row(story)["status"], "published")
+            # Approving a story generated before activation never enqueues history.
+            self.assertEqual(self.api.post(f"/api/stories/{historical['id']}/approve").status_code, 200)
+            self.assertEqual(self.review(historical)["review_status"], "approved")
+            self.assertIsNone(self.row(historical))
+            for action in ("approve", "reject"):
+                self.assertEqual(self.api.post(f"/api/stories/999999/{action}").status_code, 404)
+            # Concurrent approvals create exactly one publication intent.
+            racing = self.generate()
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                codes = sorted(pool.map(lambda _: self.api.post(f"/api/stories/{racing['id']}/approve").status_code, range(4)))
+            self.assertEqual(codes, [200, 409, 409, 409])
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications WHERE story_id=%s",
+                                            (racing["id"],)).fetchone()["n"], 1)
+            self.assertEqual([event["event"] for event in self.events(racing)].count("publication_queued"), 1)
+
+    def test_pending_story_edits_and_draft_approval(self):
+        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
+            self.activate()
+            story = self.generate()
+            with connect() as db:
+                other = db.execute("INSERT INTO newsletter_columns(name) VALUES ('#الأوبئة') RETURNING id").fetchone()["id"]
+            edit = {"headline": "عنوان محرر", "body": "فقرة أولى.\n\nفقرة ثانية.", "column_id": other}
+            response = self.api.patch(f"/api/stories/{story['id']}", json=edit)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual({key: response.json()[key] for key in edit}, edit)
+            self.assertEqual(self.events(story)[-1]["event"], "story_edited")
+            for invalid in ({**edit, "column_id": 999999}, {**edit, "headline": " "}, {**edit, "extra": 1}, None):
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=invalid).status_code, 422)
+            self.assertEqual(self.review(story)["headline"], "عنوان محرر")
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve", json={"mode": "later"}).status_code, 422)
+            self.assertEqual(self.review(story)["review_status"], "pending")
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve", json={"mode": "draft"}).status_code, 200)
+            self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edit).status_code, 409)
+            self.assertEqual(self.row(story)["ghost_status"], "draft")
+            self.assertTrue(process_publication())
+            # Ghost receives the edited text as a draft; the topic loses its '#' to stay public.
+            self.assertEqual((self.remote["status"], self.remote["title"]), ("draft", "عنوان محرر"))
+            self.assertEqual(self.remote["tags"][-1]["name"], "الأوبئة")
+            self.assertIn("<p>فقرة أولى.</p><p>فقرة ثانية.</p>", self.remote["html"])
+            self.assertEqual(self.row(story)["status"], "published")
+            self.assertEqual(self.review(story)["ghost_status"], "draft")
+            # An editor may publish the draft before EpiNews confirms the handoff.
+            later = self.generate()
+            self.assertEqual(self.api.post(f"/api/stories/{later['id']}/approve", json={"mode": "draft"}).status_code, 200)
+            self.remote = None
+            self.mode = "timeout-after"
+            process_publication()
+            self.remote["status"] = "published"
+            self.mode = "ok"
+            self.due(later)
+            process_publication()
+            self.assertEqual(self.row(later)["status"], "published")
+            self.assertEqual(sum(r.method == "POST" for r in self.calls), 2)
+            # Publish-mode stories still require a published post to acknowledge.
+            direct = self.generate()
+            self.assertEqual(self.api.post(f"/api/stories/{direct['id']}/approve").status_code, 200)
+            self.assertEqual(self.row(direct)["ghost_status"], "published")
+            rejected = self.generate()
+            self.assertEqual(self.api.post(f"/api/stories/{rejected['id']}/reject").status_code, 200)
+            self.assertEqual(self.api.patch(f"/api/stories/{rejected['id']}", json=edit).status_code, 409)
+
+    def test_create_and_handoff_without_llm_configuration(self):
+        self.activate()
+        story = self.generate()
+        self.assertFalse(process_one())
+        self.assertTrue(process_publication())
+        row = self.row(story)
+        self.assertEqual((row["status"], row["published_revision"]), ("published", 1))
+        self.assertEqual(row["ghost_id"], self.remote["id"])
+        self.assertEqual(row["generated_image"], PNG)
+        self.assertEqual(row["image_mime"], "image/png")
+        self.assertEqual(row["image_url"], IMAGE_URL)
+        self.assertEqual(self.remote["feature_image"], IMAGE_URL)
+        self.assertIn("رسم توضيحي", self.remote["feature_image_alt"])
+        self.assertIn("رسم توضيحي", self.remote["feature_image_caption"])
+        self.image_generator.assert_called_once()
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertEqual(self.api.get("/api/stories").json()[0]["ghost_post_id"], self.remote["id"])
+        self.assertNotIn("<script>", self.remote["html"])
+        self.assertIn("&lt;script&gt;", self.remote["html"])
+        self.assertIn("&lt;Source&gt;", self.remote["html"])
+        self.assertIn("<time datetime=", self.remote["html"])
+        self.assertEqual(self.edit(story)["publication_revision"], 1)
+        self.assertFalse(process_publication())
+        self.assertEqual(self.api.post(f"/api/stories/{story['id']}/publication/retry").status_code, 409)
+        self.assertEqual(self.remote["title"], "Headline")
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST"])
+        events = self.events(story)
+        self.assertEqual([e["event"] for e in events], [
+            "generation_started", "llm_started", "generation_completed", "publication_queued", "publication_started",
+            "publication_write_started", "publication_published"])
+        self.assertEqual([e["revision"] for e in events if e["event"] == "publication_published"], [1])
+        self.assertEqual([e["attempt"] for e in events if e["event"] == "publication_published"], [1])
+
+    def test_publication_cites_source_calendar_date_and_retains_snapshot(self):
+        self.activate()
+        story = self.generate()
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at='2024-02-29' WHERE id=%s", (story["job_id"],))
+            captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["captured_at"]
+        self.assertTrue(process_publication())
+        citation = 'تاريخ النشر في المصدر: <time datetime="2024-02-29">2024-02-29</time>'
+        self.assertIn(citation, self.remote["html"])
+        self.assertEqual(self.remote["published_at"], "2024-02-29T00:00:00.000Z")
+        self.assertNotIn(captured.isoformat(), self.remote["html"])
+        self.assertNotIn("وقت الالتقاط", self.remote["html"])
+        edited = self.edit(story)
+        self.assertEqual(edited["source_published_at"], "2024-02-29")
+        self.assertEqual(edited["publication_revision"], 1)
+        self.assertFalse(process_publication())
+        self.assertIn(citation, self.remote["html"])
+        self.assertEqual(self.remote["published_at"], "2024-02-29T00:00:00.000Z")
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
+                                        (story["job_id"],)).fetchone()["captured_at"], captured)
+
+    def test_legacy_publication_labels_capture_timestamp_fallback(self):
+        self.activate()
+        story = self.generate()
+        data = self.api.get("/api/stories").json()[0]
+        self.assertIsNone(data["source_published_at"])
+        with connect() as db:
+            captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
+                                  (story["job_id"],)).fetchone()["captured_at"].isoformat()
+        self.assertTrue(process_publication())
+        self.assertIn(f'وقت الالتقاط: <time datetime="{captured}">{captured}</time>', self.remote["html"])
+        self.assertNotIn("تاريخ النشر في المصدر", self.remote["html"])
+        self.assertNotIn("published_at", json.loads(self.calls[-1].content)["posts"][0])
+
+    def test_invalid_public_origin_leaves_work_pending_and_reports_configuration(self):
+        self.activate()
+        story = self.generate()
+        with patch.dict(os.environ, {"GHOST_PUBLIC_URL": "https://user:secret@news.test"}):
+            self.assertFalse(process_publication())
+            self.assertEqual(self.row(story)["status"], "pending")
+            self.assertEqual(self.row(story)["attempts"], 0)
+            self.assertEqual(self.calls, [])
+            status = self.api.get("/api/status").json()["publication"]
+            self.assertFalse(status["configured"])
+            self.assertIn("GHOST_PUBLIC_URL", status["error"])
+            self.assertNotIn("secret", status["error"])
+
+    def test_additive_migration_of_existing_database(self):
+        old = self.generate()
+        with connect() as db:
+            db.execute("DROP TABLE newsletter_publications")
+            db.execute("DROP TABLE newsletter_events")
+            db.execute("ALTER TABLE newsletter_state DROP COLUMN publication_activated_at")
+        os.environ["GHOST_PUBLISHING_ENABLED"] = "true"
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: initialize(), range(4)))
+        self.assertIsNone(self.row(old))
+        self.assertEqual(self.events(old), [])
+        self.assertIsNone(self.edit(old)["publication_status"])
+        self.assertIsNotNone(self.row(self.generate()))
+
+    def test_image_migration_preserves_existing_outbox_and_checkpoints(self):
+        self.activate()
+        story = self.generate()
+        before = self.row(story)
+        with connect() as db:
+            for column in ("generated_image", "image_mime", "image_url"):
+                db.execute(sql.SQL("ALTER TABLE newsletter_publications DROP COLUMN {}").format(sql.Identifier(column)))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: initialize(), range(4)))
+        after = self.row(story)
+        self.assertEqual({key: after[key] for key in before if not key.startswith("image_") and key != "generated_image"},
+                         {key: value for key, value in before.items() if not key.startswith("image_") and key != "generated_image"})
+        self.assertIsNone(after["generated_image"])
+        process_publication()
+        initialize()
+        self.assertEqual(self.row(story)["generated_image"], PNG)
+        self.assertEqual(self.row(story)["image_url"], IMAGE_URL)
+
+    def test_image_failure_retries_outbox_without_touching_text_job(self):
+        self.activate()
+        story = self.generate()
+        self.image_generator.side_effect = ServiceError("Image generation outcome unavailable; retry may incur another generation charge")
+        process_publication()
+        row = self.row(story)
+        self.assertEqual(row["status"], "failed")
+        self.assertFalse(row["mutation_pending"])
+        self.assertIsNone(row["generated_image"])
+        self.assertEqual(self.upload_calls, [])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT status FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["status"], "complete")
+            self.assertEqual(db.execute("SELECT headline,body FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(),
+                             {"headline": story["headline"], "body": story["body"]})
+        self.due(story)
+        self.image_generator.side_effect = None
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(self.image_generator.call_count, 2)
+
+    def test_missing_image_key_cannot_deliver_without_an_illustration(self):
+        self.activate()
+        story = self.generate()
+        self.image_generator.side_effect = generate_image
+        with patch.dict(os.environ, {"IMAGE_API_KEY": "", "LLM_API_KEY": ""}):
+            process_publication()
+        row = self.row(story)
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("IMAGE_API_KEY", row["error"])
+        self.assertFalse(row["mutation_pending"])
+        self.assertIsNone(row["generated_image"])
+        self.assertEqual(self.upload_calls, [])
+        self.assertEqual([request.method for request in self.calls], ["GET"])
+
+    def test_upload_failure_reuses_durable_bytes_on_retry(self):
+        for mode in ("rejected", "timeout", "https://evil.test/content/images/leak.png",
+                     "https://news.test:8443/not-images/leak.png"):
+            with self.subTest(mode=mode):
+                self.activate()
+                story = self.generate()
+                self.upload_mode = mode
+                previous_generations = self.image_generator.call_count
+                def check_checkpoint():
+                    saved = self.row(story)
+                    self.assertEqual(saved["generated_image"], PNG)
+                    self.assertIsNone(saved["image_url"])
+                    self.assertFalse(saved["mutation_pending"])
+                self.on_upload = check_checkpoint
+                process_publication()
+                row = self.row(story)
+                self.assertEqual(row["status"], "failed")
+                self.assertFalse(row["mutation_pending"])
+                self.assertIsNone(row["image_url"])
+                self.assertNotIn(KEY, row["error"])
+                self.due(story)
+                self.upload_mode = "ok"
+                process_publication()
+                self.assertEqual(self.row(story)["status"], "published")
+                self.assertEqual(self.image_generator.call_count, previous_generations + 1)
+                self.remote = None
+        self.assertEqual(len(self.upload_calls), 8)
+
+    def test_post_retries_and_reconciliation_reuse_saved_image_url(self):
+        self.activate()
+        story = self.generate()
+        def check_checkpoint():
+            row = self.row(story)
+            self.assertEqual(row["generated_image"], PNG)
+            self.assertEqual(row["image_url"], IMAGE_URL)
+            self.assertTrue(row["mutation_pending"])
+        self.on_mutation = check_checkpoint
+        self.mode = "rejected"
+        process_publication()
+        self.due(story)
+        self.mode = "timeout-after"
+        process_publication()
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.image_generator.assert_called_once()
+        self.assertEqual(len(self.upload_calls), 1)
+
+    def test_image_lease_renewal_and_fencing_at_each_checkpoint(self):
+        for stage in ("generation", "upload"):
+            for loss in ("token", "expiry"):
+                with self.subTest(stage=stage, loss=loss):
+                    self.activate()
+                    story = self.generate()
+                    replacement = uuid4()
+                    def lose_claim(*args):
+                        with connect() as db:
+                            remaining = db.execute("""SELECT EXTRACT(EPOCH FROM lease_until-clock_timestamp()) AS seconds
+                                FROM newsletter_publications WHERE story_id=%s""", (story["id"],)).fetchone()["seconds"]
+                            self.assertGreater(remaining, 550)
+                            if loss == "token":
+                                db.execute("UPDATE newsletter_publications SET claim_token=%s WHERE story_id=%s", (replacement, story["id"]))
+                            else:
+                                db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second' WHERE story_id=%s", (story["id"],))
+                        return PNG, "image/png"
+                    self.image_generator.side_effect = lose_claim if stage == "generation" else None
+                    self.on_upload = lose_claim if stage == "upload" else None
+                    process_publication()
+                    row = self.row(story)
+                    self.assertIsNone(row["image_url"])
+                    self.assertEqual(row["generated_image"], PNG if stage == "upload" else None)
+                    self.assertFalse(row["mutation_pending"])
+                    self.assertFalse(any(e["event"] in ("publication_write_started", "publication_failed", "publication_published")
+                                         for e in self.events(story)))
+                    with connect() as db:
+                        # Hold this isolated stale row out of the next subcase's claim set.
+                        db.execute("UPDATE newsletter_publications SET status='blocked',claim_token=NULL,lease_until=NULL WHERE story_id=%s",
+                                   (story["id"],))
+        self.assertEqual(self.calls, [r for r in self.calls if r.method == "GET"])
+
+    def test_handoff_and_mutation_barrier_skip_all_image_work(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.due(story)
+        self.mode = "ok"
+        # Simulate a pre-image uncertain write: must reconcile, never retrofit.
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET generated_image=NULL,image_mime=NULL,image_url=NULL WHERE story_id=%s", (story["id"],))
+        self.image_generator.side_effect = AssertionError("Must not generate on reconciliation or handoff")
+        process_publication()
+        self.legacy_update(story)
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.image_generator.assert_called_once()
+        self.assertEqual(len(self.upload_calls), 1)
+
+    def test_edit_during_create_is_rejected_and_handoff_is_terminal(self):
+        self.activate()
+        story = self.generate()
+        self.on_mutation = lambda: self.edit(story, "During publish")
+        process_publication()
+        self.assertEqual((self.row(story)["status"], self.row(story)["published_revision"]), ("published", 1))
+        self.assertEqual(self.remote["title"], "Headline")
+        self.on_mutation = None
+        self.assertFalse(process_publication())
+        self.assertEqual(self.remote["title"], "Headline")
+        self.assertEqual(self.row(story)["published_revision"], 1)
+
+    def test_accepted_create_timeout_reconciles_without_duplicate(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertNotIn(KEY, self.row(story)["error"])
+        self.remote.update(title="Ghost edit before acknowledgement", html="<p>Ghost edited body</p>")
+        original = json.loads(json.dumps(self.remote))
+        self.edit(story)
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertFalse(process_publication())
+        self.assertEqual(self.remote, original)
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+        events = self.events(story)
+        self.assertEqual([e["revision"] for e in events if e["event"] == "publication_published"], [1])
+        reconciled = [e for e in events if e["detail"] == "ghost_reconciled"]
+        self.assertEqual([(e["event"], e["revision"], e["attempt"]) for e in reconciled],
+                         [("publication_published", 1, 2)])
+        self.assertEqual(sum(e["event"] == "publication_write_started" for e in events), 1)
+        self.assertNotIn(KEY, json.dumps(events))
+
+    def test_unresolved_create_never_blind_retries_even_manually(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-before"
+        process_publication()
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.edit(story)
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.api.post(f"/api/stories/{story['id']}/publication/retry")
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+        events = self.events(story)
+        self.assertEqual(sum(e["event"] == "publication_blocked" for e in events), 2)
+        self.assertFalse(any(e["event"] == "publication_published" for e in events))
+        self.assertEqual([e["revision"] for e in events if e["event"] == "publication_retry_requested"], [1])
+
+    def test_reconciliation_auth_failure_keeps_barrier(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-before"
+        process_publication()
+        self.due(story)
+        self.mode = "lookup-rejected"
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+
+    def test_explicit_rejection_backoff_then_recovery(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "rejected"
+        process_publication()
+        self.assertFalse(self.row(story)["mutation_pending"])
+        self.assertFalse(process_publication())
+        self.assertEqual(self.row(story)["attempts"], 1)
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        failures = [e for e in self.events(story) if e["event"] == "publication_failed"]
+        self.assertEqual([(e["attempt"], e["revision"], e["detail"]) for e in failures], [(1, 1, "ghost_error")])
+
+    def test_provably_unsent_mutation_recovers_after_connection_outage(self):
+        for error in (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            with self.subTest(error=error):
+                self.activate()
+                story = self.generate()
+                self.mode = error
+                process_publication()
+                self.assertEqual(self.row(story)["status"], "failed")
+                self.assertFalse(self.row(story)["mutation_pending"])
+                self.assertNotIn(KEY, self.row(story)["error"])
+                self.due(story)
+                self.mode = "ok"
+                process_publication()
+                self.assertEqual(self.row(story)["status"], "published")
+                self.remote = None
+
+    def test_uncertain_transport_errors_keep_barrier(self):
+        for error in (httpx.ReadError, httpx.ReadTimeout, httpx.WriteError, httpx.WriteTimeout,
+                      httpx.RemoteProtocolError):
+            with self.subTest(error=error):
+                self.activate()
+                story = self.generate()
+                self.mode = error
+                process_publication()
+                self.assertTrue(self.row(story)["mutation_pending"])
+                self.due(story)
+                self.mode = "ok"
+                process_publication()
+                self.assertEqual(self.row(story)["status"], "blocked")
+
+    def test_connection_error_during_reconciliation_cannot_clear_prior_barrier(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-before"
+        process_publication()
+        self.due(story)
+        self.mode = "lookup-connect-error"
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+
+    def test_long_persisted_headline_remains_intact_and_cannot_be_edited(self):
+        self.activate()
+        story = self.generate()
+        headline = "ع" * 500
+        with connect() as db:
+            db.execute("UPDATE newsletter_stories SET headline=%s WHERE id=%s", (headline, story["id"]))
+        process_publication()
+        row = self.row(story)
+        self.assertEqual(row["status"], "failed")
+        self.assertFalse(row["mutation_pending"])
+        self.assertIsNone(row["sent_revision"])
+        self.assertIn("255-character", row["error"])
+        self.assertEqual([r.method for r in self.calls], ["GET"])
+        self.assertEqual(self.api.get("/api/stories").json()[0]["headline"], headline)
+        response = self.api.patch(f"/api/stories/{story['id']}", json={
+            "headline": "ع" * 256, "body": "Body", "column_id": story["column_id"]})
+        self.assertEqual(response.status_code, 409)
+        self.edit(story, "ع" * 255)
+        self.assertEqual(self.api.get("/api/stories").json()[0]["headline"], headline)
+        self.assertIsNone(self.remote)
+
+    def test_internal_tags_survive_uuid_replacement_and_html_comment_stripping(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        row = self.row(story)
+        self.assertNotEqual(self.remote["uuid"], str(row["integration_id"]))
+        self.assertNotIn("<!--", self.remote["html"])
+        self.assertEqual([t["slug"] for t in self.remote["tags"]][:2], [identity_tag(row), revision_tag(row)])
+        # The story's topic is the only public tag, so Ghost uses it as the primary tag.
+        self.assertEqual([(t["name"], t["visibility"]) for t in self.remote["tags"][2:]],
+                         [(self.topic_name(), "public")])
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        extra = {"id": "d" * 24, "slug": "science", "name": "Science", "visibility": "public"}
+        self.remote["tags"].append(extra)
+        self.legacy_update(story)
+        self.assertTrue(process_publication())
+        self.assertIn(extra, self.remote["tags"])
+        self.assertIn(revision_tag(row), [t["slug"] for t in self.remote["tags"]])
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        self.assertFalse(any(r.method == "PUT" for r in self.calls))
+
+    def test_ambiguous_old_uuid_scheme_never_adopts_by_title_or_recreates(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.remote["tags"] = []
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_ambiguous_identity_requires_unique_exact_internal_tags(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.due(story)
+        self.mode = "duplicate"
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertIn("Multiple", self.row(story)["error"])
+        self.mode = "ok"
+        self.remote["tags"][0]["visibility"] = "public"
+        self.due(story)
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertEqual(self.row(story)["published_revision"], 0)
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_missing_or_multiple_revision_tags_cannot_acknowledge(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.remote["tags"].append({"id": "e" * 24, "name": "#" + identity_tag(self.row(story)) + "-r2",
+                                     "slug": identity_tag(self.row(story)) + "-r2", "visibility": "internal"})
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertEqual(self.row(story)["published_revision"], 0)
+
+    def test_server_error_is_ambiguous(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "server-error"
+        process_publication()
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertNotIn(KEY, self.row(story)["error"])
+
+    def test_redirect_is_not_followed(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "redirect"
+        process_publication()
+        self.assertEqual(len(self.calls), 2)
+        self.assertTrue(self.row(story)["mutation_pending"])
+
+    def test_invalid_create_response_reconciles(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "invalid-response"
+        process_publication()
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_legacy_pending_update_preserves_all_ghost_fields(self):
+        self.activate()
+        story = self.generate()
+        process_publication()
+        self.remote.update(title="Ghost editor title", html="<p>Ghost editor body</p>",
+                           status="draft", visibility="members", published_at="2020-01-01T00:00:00.000Z",
+                           url="https://news.test/changed-slug/", updated_at="2026-10-05T00:00:00.000Z")
+        self.remote["tags"] = self.remote["tags"][:1]
+        original = json.loads(json.dumps(self.remote))
+        self.legacy_update(story)
+        self.assertEqual(self.api.post(f"/api/stories/{story['id']}/publication/retry").status_code, 200)
+        self.assertTrue(process_publication())
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(self.row(story)["publication_url"], original["url"])
+        self.assertEqual(self.remote, original)
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST", "GET"])
+        self.assertFalse(process_publication())
+        snapshot = self.edit(story)
+        self.assertEqual(snapshot["headline"], story["headline"])
+        self.assertEqual(snapshot["ghost_post_id"], original["id"])
+        self.assertEqual(snapshot["publication_status"], "published")  # Handoff, despite Ghost draft.
+
+    def test_legacy_uncertain_update_reconciles_handoff_without_revision_or_write(self):
+        self.activate()
+        story = self.generate()
+        process_publication()
+        self.legacy_update(story, uncertain=True)
+        self.remote.update(title="Ghost edit", html="<p>Ghost body</p>", status="draft")
+        original = json.loads(json.dumps(self.remote))
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        self.assertFalse(self.row(story)["mutation_pending"])
+        self.assertEqual(self.remote, original)
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST", "GET"])
+
+    def test_confirmed_creation_is_terminal_despite_legacy_newer_revision(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET revision=3,available_at=now() WHERE story_id=%s", (story["id"],))
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["published_revision"], 1)
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertFalse(process_publication())
+        self.assertEqual(self.remote["title"], "Headline")
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST", "GET"])
+
+    def test_initial_uncertain_creation_edited_in_ghost_never_rewrites_or_recreates(self):
+        self.activate()
+        story = self.generate()
+        self.mode = "timeout-after"
+        process_publication()
+        self.remote.update(title="Ghost edit", html="<p>Ghost body</p>", status="draft")
+        original = json.loads(json.dumps(self.remote))
+        self.due(story)
+        self.mode = "ok"
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertIsNone(self.row(story)["ghost_id"])
+        self.assertEqual(self.row(story)["published_revision"], 0)
+        self.assertEqual(self.api.post(f"/api/stories/{story['id']}/publication/retry").status_code, 200)
+        process_publication()
+        self.assertEqual(self.remote, original)
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST", "GET", "GET"])
+
+    def test_found_identity_without_pending_mutation_is_adopted_without_write(self):
+        self.activate()
+        story = self.generate()
+        process_publication()
+        original = json.loads(json.dumps(self.remote))
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET ghost_id=NULL,published_revision=0,
+                status='pending',sent_revision=NULL WHERE story_id=%s""", (story["id"],))
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(self.row(story)["ghost_id"], original["id"])
+        self.assertEqual(self.row(story)["published_revision"], 0)
+        self.assertEqual(self.remote, original)
+        self.assertEqual([r.method for r in self.calls], ["GET", "POST", "GET"])
+
+    def test_missing_managed_post_is_never_recreated(self):
+        self.activate()
+        story = self.generate()
+        process_publication()
+        self.remote = None
+        self.legacy_update(story)
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "failed")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_malformed_remote_content_is_credential_safe_and_cannot_write(self):
+        self.activate()
+        story = self.generate()
+        process_publication()
+        self.legacy_update(story)
+        self.remote["html"] = {"secret": KEY}
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "failed")
+        self.assertNotIn(KEY, self.row(story)["error"])
+        self.assertFalse(any(r.method == "PUT" for r in self.calls))
+
+    def test_stale_token_cannot_acknowledge(self):
+        self.activate()
+        story = self.generate()
+        replacement = uuid4()
+        def steal():
+            with connect() as db:
+                db.execute("UPDATE newsletter_publications SET claim_token=%s", (replacement,))
+        self.on_mutation = steal
+        process_publication()
+        self.assertEqual(self.row(story)["claim_token"], replacement)
+        self.assertEqual(self.row(story)["published_revision"], 0)
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertFalse(any(e["event"] == "publication_published" for e in self.events(story)))
+
+    def test_stale_failure_cannot_record_outcome(self):
+        self.activate()
+        story = self.generate()
+        replacement = uuid4()
+        def steal():
+            with connect() as db:
+                db.execute("UPDATE newsletter_publications SET claim_token=%s WHERE story_id=%s",
+                           (replacement, story["id"]))
+        self.on_mutation = steal
+        self.mode = "rejected"
+        process_publication()
+        self.assertEqual(self.row(story)["claim_token"], replacement)
+        self.assertEqual(self.events(story)[-1]["event"], "publication_write_started")
+        self.assertFalse(any(e["event"] == "publication_failed" for e in self.events(story)))
+
+    def test_publication_events_link_to_job_not_story_identifier(self):
+        self.activate()
+        first = self.generate()
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_jobs
+                (source_id,snapshot_id,source_title,source_url,captured_at,raw_content,status)
+                SELECT source_id,'no-story',source_title,source_url,captured_at,raw_content,'complete'
+                FROM newsletter_jobs WHERE id=%s""", (first["job_id"],))
+        other = self.generate()
+        self.assertNotEqual(first["job_id"], other["job_id"])
+        self.assertNotEqual(other["id"], other["job_id"])
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET available_at=now()+interval '1 hour' WHERE story_id=%s",
+                       (first["id"],))
+        process_publication()
+        self.assertFalse(any(e["event"] == "publication_published" for e in self.events(first)))
+        self.assertEqual(self.events(other)[-1]["event"], "publication_published")
+        self.assertEqual(self.events(other)[-1]["revision"], 1)
+
+    def test_event_failure_rolls_back_publication_acknowledgement(self):
+        self.activate()
+        story = self.generate()
+        with connect() as db:
+            db.execute("""CREATE FUNCTION reject_event() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN IF NEW.event='publication_published' THEN RAISE EXCEPTION 'test rollback'; END IF;
+                RETURN NEW; END $$""")
+            db.execute("""CREATE TRIGGER reject_event BEFORE INSERT ON newsletter_events
+                FOR EACH ROW EXECUTE FUNCTION reject_event()""")
+        try:
+            with self.assertRaises(psycopg.Error):
+                process_publication()
+            self.assertEqual(self.row(story)["published_revision"], 0)
+            self.assertTrue(self.row(story)["mutation_pending"])
+            self.assertFalse(any(e["event"] == "publication_published" for e in self.events(story)))
+        finally:
+            with connect() as db:
+                db.execute("DROP TRIGGER reject_event ON newsletter_events")
+                db.execute("DROP FUNCTION reject_event()")
+                db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second' WHERE story_id=%s",
+                           (story["id"],))
+        process_publication()
+        self.assertEqual(self.events(story)[-1]["detail"], "ghost_reconciled")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_expired_claim_cannot_acknowledge_and_recovers_by_identity(self):
+        self.activate()
+        story = self.generate()
+        def expire():
+            with connect() as db:
+                db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second'")
+        self.on_mutation = expire
+        process_publication()
+        self.assertEqual(self.row(story)["published_revision"], 0)
+        self.assertTrue(self.row(story)["mutation_pending"])
+        self.assertFalse(any(e["event"] == "publication_published" for e in self.events(story)))
+        self.on_mutation = None
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+        recovered = [e for e in self.events(story) if e["event"] == "publication_recovered"]
+        self.assertEqual([(e["attempt"], e["revision"]) for e in recovered], [(1, 1)])
+        self.assertEqual(self.events(story)[-1]["detail"], "ghost_reconciled")
+
+    def test_session_lock_serializes_past_lease_expiry(self):
+        self.activate()
+        story = self.generate()
+        entered, release = threading.Event(), threading.Event()
+        def slow():
+            with connect() as db:
+                db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second'")
+            entered.set()
+            self.assertTrue(release.wait(10))
+        self.on_mutation = slow
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            task = pool.submit(process_publication)
+            try:
+                self.assertTrue(entered.wait(10))
+                self.assertFalse(process_publication())
+                self.assertEqual(self.api.post(f"/api/stories/{story['id']}/publication/retry").status_code, 409)
+            finally:
+                release.set()
+            task.result()
+        self.on_mutation = None
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+
+    def test_lost_database_session_does_not_repeat_inflight_create(self):
+        self.activate()
+        story = self.generate()
+        entered, release = threading.Event(), threading.Event()
+        connection = connect()
+        pid = connection.info.backend_pid
+        def slow():
+            entered.set()
+            self.assertTrue(release.wait(10))
+        self.on_mutation = slow
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with patch("newsletter.publication.connect", return_value=connection):
+                task = pool.submit(process_publication)
+                self.assertTrue(entered.wait(10))
+            try:
+                with connect() as db:
+                    db.execute("SELECT pg_terminate_backend(%s)", (pid,))
+                    db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second'")
+                # The old HTTP call is still in flight, but the session lock is gone.
+                process_publication()
+                self.assertEqual(self.row(story)["status"], "blocked")
+                self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+            finally:
+                release.set()
+            with self.assertRaises(psycopg.Error):
+                task.result()
+        self.on_mutation = None
+        self.api.post(f"/api/stories/{story['id']}/publication/retry")
+        process_publication()
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(sum(r.method == "POST" for r in self.calls), 1)
+
+    def test_atomic_story_outbox_completion_and_disabled_edit_cannot_write(self):
+        self.activate()
+        with connect() as db:
+            db.execute("""CREATE FUNCTION reject_publication() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'test rollback'; END $$""")
+            db.execute("""CREATE TRIGGER reject_outbox BEFORE INSERT ON newsletter_publications
+                FOR EACH ROW EXECUTE FUNCTION reject_publication()""")
+        try:
+            self.assertIsNone(self.generate())
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_stories").fetchone()["n"], 0)
+                self.assertEqual(db.execute("SELECT status FROM newsletter_jobs").fetchone()["status"], "failed")
+                self.assertEqual([e["event"] for e in db.execute("SELECT event FROM newsletter_events ORDER BY id")],
+                                 ["generation_started", "llm_started", "generation_failed"])
+        finally:
+            with connect() as db:
+                db.execute("DROP TRIGGER reject_outbox ON newsletter_publications")
+        story = self.generate()
+        with connect() as db:
+            db.execute("""CREATE TRIGGER reject_revision BEFORE UPDATE ON newsletter_publications
+                FOR EACH ROW EXECUTE FUNCTION reject_publication()""")
+        try:
+            response = self.api.patch(f"/api/stories/{story['id']}", json={
+                "headline": "Must roll back", "body": "Edit", "column_id": story["column_id"]})
+            self.assertEqual(response.status_code, 409)
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT headline FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone()["headline"], "Headline")
+        finally:
+            with connect() as db:
+                db.execute("DROP TRIGGER reject_revision ON newsletter_publications")
+                db.execute("DROP FUNCTION reject_publication()")
+
+    def test_retry_authenticated_and_never_regenerates(self):
+        self.activate()
+        story = self.generate()
+        path = f"/api/stories/{story['id']}/publication/retry"
+        with patch.dict(os.environ, {"APP_TOKEN": "test-token"}):
+            self.assertEqual(self.api.post(path).status_code, 401)
+            self.assertEqual(self.api.post(path, headers={"Authorization": "Bearer test-token"}).status_code, 200)
+            edit_path = f"/api/stories/{story['id']}"
+            self.assertEqual(self.api.patch(edit_path).status_code, 401)
+            rejected = self.api.patch(edit_path, headers={"Authorization": "Bearer test-token"})
+            self.assertEqual(rejected.status_code, 409)
+            self.assertIn("Ghost", rejected.json()["detail"])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT status FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["status"], "complete")
+        data = self.api.get("/api/stories").json()[0]
+        self.assertEqual(data["publication_status"], "pending")
+        self.assertIsNone(data["ghost_post_id"])
+        self.assertIsNone(data["publication_url"])
+        self.assertIsNone(data["publication_error"])
+        self.assertEqual(data["publication_revision"], 1)
+        self.assertEqual(data["published_revision"], 0)
+        self.assertEqual(data["job_id"], story["job_id"])
+        self.assertEqual(self.events(story)[-1]["event"], "publication_retry_requested")
+
+
+@unittest.skipUnless(os.getenv("GHOST_REAL_TEST_STATE"), "Retained newsroom-smoke integration required")
+class RealGhostTests(unittest.TestCase):
+    def setUp(self):
+        self.assertEqual(os.getenv("APP_TOKEN"), "smoke-token")
+        state = json.loads(Path(os.environ["GHOST_REAL_TEST_STATE"]).read_text())
+        self.env = patch.dict(os.environ, {"GHOST_ADMIN_API_KEY": state["key"], "GHOST_PUBLISHING_ENABLED": "true"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.client = REAL_CLIENT(timeout=30, follow_redirects=False)
+        self.addCleanup(self.client.close)
+
+    def remove_post(self, post):
+        # Only this test's new post; never touch retained smoke evidence.
+        response = self.client.delete("http://ghost:2368/ghost/api/admin/posts/" + post["id"] + "/",
+                                      headers={"Authorization": "Ghost " + jwt(os.environ["GHOST_ADMIN_API_KEY"]),
+                                               "Host": "localhost:19080", "X-Forwarded-Proto": "http"})
+        self.assertEqual(response.status_code, 204)
+
+    def test_real_internal_tag_contract(self):
+        identity = "newsroom-" + str(uuid4())
+        revision = identity + "-r1"
+        tags = [{"name": "#" + slug, "slug": slug} for slug in (identity, revision)]
+        supplied_uuid = str(uuid4())
+        post = ghost_request(self.client, "POST", "", params={"source": "html", "include": "tags", "formats": "html"},
+                             json={"posts": [{"title": "Disposable identity protocol check", "uuid": supplied_uuid,
+                                               "html": "<!--kg-card-begin: html--><!-- revision-check --><p>Test</p><!--kg-card-end: html-->",
+                                               "status": "published", "tags": tags}]})[0]
+        self.addCleanup(self.remove_post, post)
+        self.assertNotEqual(post["uuid"], supplied_uuid)
+        self.assertNotIn("<!-- revision-check -->", post["html"])
+        self.assertEqual([(t["name"], t["slug"], t["visibility"]) for t in post["tags"]],
+                         [("#" + s, s, "internal") for s in (identity, revision)])
+        found = ghost_request(self.client, "GET", "", params={"filter": "tag:" + identity, "include": "tags", "formats": "html"})
+        self.assertEqual([p["id"] for p in found], [post["id"]])
+        revision = identity + "-r2"
+        updated = ghost_request(self.client, "PUT", post["id"] + "/", params={"include": "tags", "formats": "html"},
+                                json={"posts": [{"updated_at": post["updated_at"], "tags": [tags[0], {"name": "#" + revision, "slug": revision}]}]})[0]
+        self.assertEqual([t["slug"] for t in updated["tags"]], [identity, revision])
+        self.assertEqual(updated["id"], post["id"])
+
+    def test_real_crash_after_create_and_ghost_edit_reconcile_one_post(self):
+        import ghost_smoke
+        schema = "publication_real_" + uuid4().hex
+        with connect() as db:
+            db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        def drop_schema():
+            with connect() as db:
+                db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+        self.addCleanup(drop_schema)
+        schema_env = patch.dict(os.environ, {"PGOPTIONS": f"-c search_path={schema}"})
+        schema_env.start()
+        self.addCleanup(schema_env.stop)
+        initialize()
+        with connect() as db:
+            source = uuid4()
+            db.execute("INSERT INTO newsletter_sources(id,title,url) VALUES (%s,'Source','https://source.test/')", (source,))
+            db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
+                VALUES (%s,'1','Source','https://source.test/',now(),'Content')""", (source,))
+            column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]
+            topic = db.execute("SELECT name FROM newsletter_columns WHERE id=%s", (column,)).fetchone()["name"]
+        with patch("newsletter.worker.generate_story", return_value=StoryInput(headline="Disposable crash recovery test", body="Real Ghost test", column_id=column)):
+            self.assertTrue(process_one())
+        def row():
+            with connect() as db:
+                return db.execute("SELECT * FROM newsletter_publications").fetchone()
+        def posts():
+            return ghost_request(self.client, "GET", "", params={"filter": "tag:" + identity_tag(row()), "include": "tags", "formats": "html"})
+        crashed = subprocess.run([sys.executable, "-c",
+            "from newsletter import publication as p; import os; "
+            f"p.generate_image=lambda *a: ({PNG!r}, 'image/png'); "
+            "p.finish=lambda *a: os._exit(73); p.process_publication()"],
+            capture_output=True, check=False, timeout=60)
+        self.assertEqual(crashed.returncode, 73)
+        self.assertTrue(row()["mutation_pending"])
+        self.assertIsNone(row()["ghost_id"])
+        accepted = posts()
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual([t["slug"] for t in accepted[0]["tags"][:2]],
+                         [identity_tag(row()), f"{identity_tag(row())}-r1"])
+        self.assertEqual([(t["name"], t["visibility"]) for t in accepted[0]["tags"][2:]], [(topic, "public")])
+        self.addCleanup(self.remove_post, accepted[0])
+        original_id = accepted[0]["id"]
+        api = TestClient(app, headers={"Authorization": "Bearer smoke-token"})
+        self.addCleanup(api.close)
+        def local_api(path, method="GET", data=None, expected=200):
+            response = api.request(method, "/api/" + path, json=data)
+            self.assertEqual(response.status_code, expected)
+            return response.json()
+        api_patch = patch.object(ghost_smoke, "api", side_effect=local_api)
+        api_patch.start()
+        self.addCleanup(api_patch.stop)
+        state = {}
+        ghost_smoke.ghost_edit(row()["story_id"], state, "خبر تجريبي — تحرير قبل تأكيد التسليم")
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET lease_until=now()-interval '1 second'")
+        self.assertTrue(process_publication())
+        self.assertEqual(row()["status"], "published")
+        self.assertEqual(row()["ghost_id"], original_id)
+        ghost_smoke.public_check(row()["story_id"], state["editorial"][str(row()["story_id"])])
+        response = api.patch(f"/api/stories/{row()['story_id']}", json={"headline": "Rejected edit", "body": "Updated body", "column_id": column})
+        self.assertEqual(response.status_code, 409)
+        current = posts()[0]
+        ghost_request(self.client, "PUT", original_id + "/", params={"include": "tags", "formats": "html"},
+                      json={"posts": [{"updated_at": current["updated_at"], "title": "Ghost editorial title", "status": "draft"}]})
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET revision=2,status='pending',
+                sent_revision=2,mutation_pending=true""")
+        with patch("newsletter.publication.request", wraps=ghost_request) as requests:
+            self.assertTrue(process_publication())
+            self.assertEqual([call.args[1] for call in requests.call_args_list], ["GET"])
+        self.assertEqual(row()["published_revision"], 1)
+        self.assertEqual(row()["status"], "published")
+        self.assertFalse(row()["mutation_pending"])
+        self.assertFalse(process_publication())
+        actual = posts()
+        self.assertEqual([post["id"] for post in actual], [original_id])
+        self.assertEqual(actual[0]["title"], "Ghost editorial title")
+        self.assertEqual(actual[0]["status"], "draft")
+        self.assertEqual([t["slug"] for t in actual[0]["tags"]],
+                         [t["slug"] for t in accepted[0]["tags"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

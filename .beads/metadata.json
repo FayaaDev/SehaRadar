@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "SehaRadar",
+  "project_id": "30f824bb-92b9-4b01-a3e3-d3b99d657b41"
+}
