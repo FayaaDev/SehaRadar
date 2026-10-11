@@ -1,6 +1,7 @@
 import hmac
 import os
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Pa
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError, field_validator
+from psycopg.types.json import Jsonb
 
 from newsletter.db import connect, initialize, record_event
 from newsletter.services import (ServiceError, StoryInput, approval_required, cd_request, llm_configured, public_url,
@@ -19,6 +21,7 @@ from newsletter.publication import configuration_error, enabled
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import request_send, social_error, targets
 from newsletter import assessment
+from newsletter.preferences import preference_tier
 
 
 @asynccontextmanager
@@ -89,6 +92,11 @@ class SocialInput(BaseModel):
 class AssessmentRetryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
+
+
+class FeedbackInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: Literal["like", "ignore", "clear"]
 
 
 class SourcePatch(BaseModel):
@@ -231,6 +239,7 @@ def stories(order: Literal["newest", "recommended"] = "newest"):
         if order == "recommended":
             rows.sort(key=lambda row: (
                 not row["assessment"]["eligible"],
+                preference_tier(row["assessment"]["preference"]) if row["assessment"]["eligible"] else 1,
                 -(row["assessment"]["overall_score"] or 0) if row["assessment"]["eligible"] else 0,
                 -(row["assessment"]["evidence_score"] or 0) if row["assessment"]["eligible"] else 0,
                 -(row["assessment"]["significance_score"] or 0) if row["assessment"]["eligible"] else 0,
@@ -239,6 +248,8 @@ def stories(order: Literal["newest", "recommended"] = "newest"):
 
 
 STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,s.review_status,s.reviewed_at,j.source_title,j.source_url,
+    (SELECT json_build_object('event_id',f.id,'label',f.label,'created_at',f.created_at)
+        FROM newsletter_feedback_events f WHERE f.story_id=s.id ORDER BY f.id DESC LIMIT 1) AS feedback,
     s.created_at,j.captured_at,j.source_published_at,p.status AS publication_status,p.ghost_id AS ghost_post_id,p.publication_url,
     p.ghost_status,p.image_url,
     (SELECT COALESCE(json_agg(json_build_object('host',t.host,'status',d.status,'error',d.error,
@@ -251,7 +262,8 @@ STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,
     a.status AS assessment_status,a.eligible AS assessment_eligible,a.fidelity_verdict,a.fidelity_confidence,
     a.evidence_score,a.significance_score,a.updates_score,a.overall_score,
     a.created_at AS assessment_created_at,a.completed_at,a.attempts AS assessment_attempts,
-    a.available_at AS assessment_available_at,a.error AS assessment_error
+    a.available_at AS assessment_available_at,a.error AS assessment_error,
+    a.result->'preference' AS assessment_preference
     FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
     LEFT JOIN newsletter_publications p ON p.story_id=s.id
     LEFT JOIN newsletter_stories d ON d.job_id=j.duplicate_of_job
@@ -287,8 +299,86 @@ def select_stories(db, suffix="", params=()):
             ("available_at", "assessment_available_at"), ("error", "assessment_error"))}
         row.pop("assessment_status")
         row.pop("assessment_eligible")
-        row["assessment"] = {"status": state, "eligible": eligible, **fields}
+        row["assessment"] = {"status": state, "eligible": eligible, **fields,
+                             "preference": row.pop("assessment_preference")}
     return rows
+
+
+@api.post("/stories/{story_id}/feedback")
+def story_feedback(story_id: Annotated[int, Path(gt=0, le=9223372036854775807)], payload: FeedbackInput):
+    with connect() as db, db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        story = require(db.execute("""SELECT s.*,j.source_title,j.source_url,j.captured_at,
+            j.source_published_at FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
+            WHERE s.id=%s FOR UPDATE OF s""", (story_id,)).fetchone())
+        first = db.execute("""SELECT prelabel_assessment_id,prelabel_prediction
+            FROM newsletter_feedback_events WHERE story_id=%s ORDER BY id LIMIT 1""", (story_id,)).fetchone()
+        prediction_id = prediction = None
+        if first:
+            prediction_id, prediction = first["prelabel_assessment_id"], first["prelabel_prediction"]
+        else:
+            # Freeze the current prediction identity before any feedback, even if unfinished.
+            row = db.execute("""SELECT * FROM newsletter_assessments WHERE story_id=%s
+                AND story_revision=%s AND model=%s AND rubric_version=%s
+                ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE""",
+                (story_id, story["revision"], assessment.configured_model(), assessment.RUBRIC_VERSION)).fetchone()
+            if row:
+                prediction_id = row["id"]
+                if row["status"] == "complete" and row["result"].get("preference"):
+                    prediction = {"model": row["model"], "rubric_version": row["rubric_version"],
+                                  "completed_at": row["completed_at"].isoformat(),
+                                  "preference": row["result"]["preference"]}
+        snapshot = {key: story[key] for key in
+                    ("id", "revision", "headline", "body", "column_id", "review_status", "source_title", "source_url")}
+        for key in ("created_at", "captured_at", "source_published_at"):
+            snapshot[key] = story[key].isoformat() if story[key] is not None else None
+        db.execute("""INSERT INTO newsletter_feedback_events
+            (story_id,label,snapshot,prelabel_assessment_id,prelabel_prediction) VALUES (%s,%s,%s,%s,%s)""",
+            (story_id, payload.label, Jsonb(snapshot), prediction_id, Jsonb(prediction) if prediction else None))
+        return select_stories(db, " WHERE s.id=%s", (story_id,))[0]
+
+
+@api.get("/preferences/calibration")
+def preference_calibration():
+    with connect() as db:
+        rows = db.execute("""SELECT * FROM (SELECT DISTINCT ON (story_id)
+            story_id,label,created_at,prelabel_prediction FROM newsletter_feedback_events
+            WHERE label<>'clear' ORDER BY story_id,id) first_labels""").fetchall()
+    def counts():
+        return {"labelled": 0, "predicted": 0, "confident": 0, "agreement": 0,
+                "false_favour": 0, "false_downrank": 0, "neutral": 0}
+    total, breakdown, weekly = counts(), {}, {}
+    timezone = newsroom_timezone()
+    for row in rows:
+        date = row["created_at"].astimezone(timezone).date()
+        week_start = (date - timedelta(days=date.weekday())).isoformat()
+        week = weekly.setdefault(week_start, counts())
+        for bucket in (total, week):
+            bucket["labelled"] += 1
+        prediction = row["prelabel_prediction"]
+        if not prediction:
+            continue
+        key = (prediction["model"], prediction["rubric_version"])
+        group = breakdown.setdefault(key, counts())
+        group["labelled"] += 1
+        preference = prediction["preference"]
+        for bucket in (total, group, week):
+            bucket["predicted"] += 1
+            if preference["choice"] == "neutral":
+                bucket["neutral"] += 1
+                continue
+            if preference["confidence"] < 0.7:
+                continue
+            bucket["confident"] += 1
+            expected = "favour" if row["label"] == "like" else "downrank"
+            bucket["agreement"] += preference["choice"] == expected
+            bucket["false_favour"] += preference["choice"] == "favour" and expected == "downrank"
+            bucket["false_downrank"] += preference["choice"] == "downrank" and expected == "favour"
+    return {**total, "agreement_rate": total["agreement"] / total["confident"] if total["confident"] else None,
+            "timezone": timezone.key,
+            "weekly": [{"week_start": week_start, **value} for week_start, value in sorted(weekly.items())],
+            "breakdown": [{"model": model, "rubric_version": rubric, **value}
+                          for (model, rubric), value in sorted(breakdown.items())]}
 
 
 @api.patch("/stories/{story_id}")

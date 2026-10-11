@@ -14,6 +14,7 @@ import httpx
 import psycopg
 from fastapi.testclient import TestClient
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from newsletter import digest
 from newsletter.app import app
@@ -26,6 +27,62 @@ REAL_CLIENT = httpx.Client
 
 
 class CalendarTests(unittest.TestCase):
+    def test_advisory_context_cannot_supply_story_ids_or_figures(self):
+        story = {"id": 1, "topic": "صحة", "headline": "خبر", "body": "37 حالة",
+                 "prediction": {"preference": {"choice": "downrank"}, "eligible": False}}
+        preferences = {"cutoff": "2026-10-11T00:00:00+00:00", "omitted": 2,
+                       "examples": [{"story_id": 99, "label": "like", "snapshot": {"body": "999 حالة"}}]}
+        supplied = []
+        output = {"intro": "مقدمة", "top_story_ids": [1]}
+
+        def respond(request):
+            supplied.append(json.loads(json.loads(request.content)["messages"][1]["content"]))
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(output)}}]})
+
+        with patch.dict(os.environ, {"LLM_BASE_URL": "http://model.test/v1", "LLM_API_KEY": "fixture",
+                                     "LLM_MODEL": "fixture"}), patch("newsletter.digest.httpx.Client",
+                side_effect=lambda **kwargs: REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)):
+            self.assertEqual(digest.generate_digest([story], preferences).top_story_ids, [1])
+            self.assertEqual(supplied[0]["editorial_preferences"], preferences)
+            self.assertEqual(supplied[0]["stories"][0]["jev_prediction"], story["prediction"])
+            for change in ({"top_story_ids": [99]}, {"number": {"story_id": 1, "figure": "999 حالة", "caption": "عدد"}},
+                           {"intro": "رُصدت 999 حالة"}, {"study": {"story_id": 1, "summary": "رُصدت 999 حالة"}},
+                           {"number": {"story_id": 1, "figure": "37 حالة", "caption": "رُصدت 999 حالة"}}):
+                with self.subTest(change=change):
+                    output = {"intro": "مقدمة", "top_story_ids": [1], **change}
+                    with self.assertRaises(ServiceError):
+                        digest.generate_digest([story], preferences)
+            for figure in ("37", "٣٧", "1,999", "١٬٩٩٩", "١،٩٩٩", "18.5%", "١٨٫٥٪", "18 %"):
+                with self.subTest(valid_figure=figure):
+                    story["body"] = f"رُصدت {figure} حالة"
+                    output = {"intro": story["body"], "top_story_ids": [1],
+                              "study": {"story_id": 1, "summary": story["body"]},
+                              "number": {"story_id": 1, "figure": figure, "caption": story["body"]}}
+                    self.assertEqual(digest.generate_digest([story], preferences).intro, story["body"])
+            story["body"] = "1999 حالة و١٩٩٩ حالة و18 حالة و١٨ حالة"
+            for figure in ("999", "٩٩٩", "18%", "١٨٪"):
+                for field in ("intro", "study", "number"):
+                    with self.subTest(ungrounded_figure=figure, field=field):
+                        change = {"intro": figure} if field == "intro" else {field: (
+                            {"story_id": 1, "summary": figure} if field == "study" else
+                            {"story_id": 1, "figure": "18", "caption": figure})}
+                        output = {"intro": "مقدمة", "top_story_ids": [1], **change}
+                        with self.assertRaises(ServiceError):
+                            digest.generate_digest([story], preferences)
+            story["body"] = "37 حالة"
+            other = {**story, "id": 2, "body": "999 حالة"}
+            for field in ("study", "number"):
+                with self.subTest(reference_scope=field):
+                    change = {field: ({"story_id": 1, "summary": "999 حالة"} if field == "study" else
+                                      {"story_id": 1, "figure": "37", "caption": "999 حالة"})}
+                    output = {"intro": "999 حالة", "top_story_ids": [1], **change}
+                    with self.assertRaises(ServiceError):
+                        digest.generate_digest([story, other], preferences)
+            output = {"intro": "37 حالة و999 حالة", "top_story_ids": [1],
+                      "study": {"story_id": 1, "summary": "37 حالة"},
+                      "number": {"story_id": 1, "figure": "37", "caption": "37 حالة"}}
+            self.assertEqual(digest.generate_digest([story, other], preferences).intro, output["intro"])
+
     def test_awareness_days_and_weekday_configuration(self):
         days = digest.awareness_days(date(2026, 10, 5))
         self.assertEqual(days, [(date(2026, 10, 10), "اليوم العالمي للصحة النفسية")])
@@ -110,6 +167,7 @@ class DigestTests(unittest.TestCase):
         self.remote = None
         self.mode = "ok"
         self.calls = []
+        self.selection_requests = []
         ids = self.stories
         self.model = {"intro": "أسبوع تركّز على الكوليرا واللقاحات.",
                       "top_story_ids": [ids["cholera"], ids["study"], ids["draft"]],
@@ -143,8 +201,15 @@ class DigestTests(unittest.TestCase):
     def respond(self, request):
         self.calls.append(request)
         if request.url.host == "model.test":
-            supplied = json.loads(json.loads(request.content)["messages"][1]["content"])["stories"]
+            context = json.loads(json.loads(request.content)["messages"][1]["content"])
+            self.selection_requests.append(context)
+            supplied = context["stories"]
             self.supplied = {item["id"] for item in supplied}
+            if self.mode == "model-failure":
+                with connect() as db:
+                    self.frozen = db.execute("SELECT selection_inputs FROM newsletter_digests").fetchone()["selection_inputs"]
+                self.assertIsNotNone(self.frozen, "Selection inputs must commit before the provider call")
+                raise httpx.ReadTimeout("lost")
             return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(self.model)}}]})
         self.assertEqual(request.url.host, "ghost")
         if request.method == "GET":
@@ -166,6 +231,83 @@ class DigestTests(unittest.TestCase):
 
     def posts(self):
         return sum(r.method == "POST" and r.url.host == "ghost" for r in self.calls)
+
+    def feedback(self, story_id, label, body="تفضيل محفوظ"):
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_feedback_events(story_id,label,snapshot)
+                VALUES (%s,%s,%s)""", (story_id, label, Jsonb({"headline": "مثال", "body": body})))
+
+    def prediction(self, story_id, *, revision=1, rubric="health-v3", model="jev-1.13.0", future=False):
+        result = {"preference": {"choice": "downrank", "confidence": 0.9},
+                  "fidelity": {"choice": "needs_correction", "confidence": 0.9}, "scores": {}}
+        with connect() as db:
+            return db.execute("""INSERT INTO newsletter_assessments(story_id,story_revision,model,rubric_version,request_id,
+                source,brief,context,input_hash,status,fidelity_verdict,fidelity_confidence,evidence_score,
+                significance_score,updates_score,eligible,result,completed_at)
+                VALUES (%s,%s,%s,%s,%s,'{}','{}','{}',%s,'complete','needs_correction',0.9,1,1,1,false,%s,
+                    clock_timestamp() + %s::interval) RETURNING id""",
+                (story_id, revision, model, rubric, uuid4(), "a" * 64, Jsonb(result),
+                 "1 day" if future else "0 seconds")).fetchone()["id"]
+
+    def test_preferences_are_bounded_and_predictions_are_current_advisory_only(self):
+        for index in range(16):
+            example = self.story(f"مثال {index}", "قديم", self.week[2] - timedelta(days=1))
+            self.feedback(example, "like" if index % 2 else "ignore")
+        self.feedback(self.stories["old"], "like", "ن" * 10000)
+        self.feedback(self.stories["cholera"], "ignore")
+        expected = self.prediction(self.stories["cholera"])
+        self.prediction(self.stories["cholera"], revision=2)
+        self.prediction(self.stories["cholera"], rubric="health-v2")
+        self.prediction(self.stories["cholera"], model="other-model")
+        self.prediction(self.stories["cholera"], future=True)
+        row = digest.build_digest(self.issued)
+        context = self.selection_requests[0]
+        examples = context["editorial_preferences"]
+        self.assertEqual((len(examples["examples"]), examples["omitted"]), (12, 5))
+        self.assertLessEqual(len(json.dumps(examples, ensure_ascii=False).encode()), 8000)
+        self.assertEqual(sum(e["label"] == "like" for e in examples["examples"]), 6)
+        self.assertNotIn(self.stories["cholera"], {e["story_id"] for e in examples["examples"]})
+        predictions = {s["id"]: s["jev_prediction"] for s in context["stories"]}
+        self.assertEqual(predictions[self.stories["cholera"]]["assessment_id"], expected)
+        self.assertIsNone(predictions[self.stories["study"]])
+        self.assertEqual(row["story_count"], 3, "Downrank/ineligible predictions never remove delivered stories")
+        self.assertIn(self.stories["cholera"], self.supplied)
+
+    def test_provider_failure_reuses_committed_selection_inputs(self):
+        self.feedback(self.stories["old"], "like", "نص التفضيل الأصلي")
+        self.prediction(self.stories["cholera"])
+        self.mode = "model-failure"
+        with self.assertRaises(ServiceError):
+            digest.build_digest(self.issued)
+        self.assertEqual(self.posts(), 0)
+        original = self.selection_requests[0]
+        with connect() as db:
+            db.execute("UPDATE newsletter_stories SET body='نص تغير بعد الفشل' WHERE id=%s", (self.stories["cholera"],))
+        self.feedback(self.stories["old"], "clear")
+        self.prediction(self.stories["cholera"])
+        self.story("خبر وصل لاحقًا", "نص جديد", self.week[2])
+        self.mode = "ok"
+        with patch("newsletter.digest.stories_for", side_effect=AssertionError("Frozen stories must be reused")), \
+                patch("newsletter.digest.preference_examples", side_effect=AssertionError("Frozen labels must be reused")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(self.selection_requests[1], original)
+        self.assertEqual(row["selection_inputs"], self.frozen)
+        self.assertIn("37 حالة", row["html"])
+        self.assertNotIn("نص تغير بعد الفشل", row["html"])
+        self.assertEqual(self.posts(), 1)
+
+    def test_legacy_rendered_issue_is_reused_without_selection_or_extra_write(self):
+        self.mode = "timeout-after"
+        row = digest.build_digest(self.issued)
+        with connect() as db:
+            db.execute("UPDATE newsletter_digests SET selection_inputs=NULL WHERE id=%s", (row["id"],))
+        self.mode = "ok"
+        with patch("newsletter.digest.preference_examples", side_effect=AssertionError("Rendered issue is intact")), \
+                patch("newsletter.digest.generate_digest", side_effect=AssertionError("Do not regenerate")):
+            resumed = digest.build_digest(self.issued)
+        self.assertEqual((resumed["title"], resumed["html"]), (row["title"], row["html"]))
+        self.assertEqual(resumed["status"], "delivered")
+        self.assertEqual(self.posts(), 1)
 
     def test_grounded_draft_created_once(self):
         row = digest.build_digest(self.issued)

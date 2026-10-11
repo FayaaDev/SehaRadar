@@ -16,7 +16,7 @@ class FixtureClient:
         pass
 
     def system_one(self, *, state, questions):
-        assert set(questions) == {"fidelity", "evidence", "significance", "updates"}
+        assert set(questions) == {"fidelity", "preference", "evidence", "significance", "updates"}
         mode = request(FIXTURE + "/assessment", "POST", state)["mode"]
         if mode == "fail":
             raise RuntimeError("secret-provider-body smoke-assessment-key")

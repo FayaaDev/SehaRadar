@@ -12,6 +12,7 @@ venv/
 ENV/
 
 # Environment files (secrets - NEVER commit these)
+.ssh
 .env
 .env.local
 .env.*

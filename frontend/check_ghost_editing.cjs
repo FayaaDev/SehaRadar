@@ -4,7 +4,7 @@ const vm = require('node:vm');
 
 function node(tag, text = '', className = '') {
   return {
-    tag, textContent: text, className, children: [],
+    tag, textContent: text, className, children: [], dataset: {},
     classList: { add() {} },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
@@ -48,7 +48,7 @@ const reviewSource = script.slice(script.indexOf('function renderReview('), scri
 assert.equal((script.match(/api\((?:path|`\/stories[^`]*`), 'PATCH'/g) || []).length, 1);
 assert.match(reviewSource, /api\(path, 'PATCH'/);
 assert.ok(reviewSource.indexOf("'PATCH'") > reviewSource.indexOf("if (status === 'pending')"));
-const buttons = (story) => walk(render(story)).filter((node) => node.tag === 'button' && !['تحديث السجل', 'طلب تقييم'].includes(node.textContent)).map((node) => node.textContent);
+const buttons = (story) => walk(render(story)).filter((node) => node.tag === 'button' && !node.dataset.label && !['تحديث السجل', 'طلب تقييم'].includes(node.textContent)).map((node) => node.textContent);
 assert.deepEqual(buttons({ review_status: 'pending' }), ['اعتماد ونشر', 'اعتماد كمسودة', 'تحرير قبل الاعتماد', 'رفض']);
 assert.deepEqual(buttons({ review_status: 'rejected' }), ['اعتماد ونشر', 'اعتماد كمسودة']);
 assert.deepEqual(buttons({ review_status: 'approved', publication_status: 'published' }), []);

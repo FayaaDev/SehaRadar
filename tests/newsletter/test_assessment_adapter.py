@@ -17,6 +17,8 @@ def response(choice="supported", confidence=0.7, scores=(4, 2, 1)):
     answers = {"fidelity": SimpleNamespace(
         type="choice", choice=choice, confidence=confidence,
         probabilities={label: float(label == choice) for label in a.FIDELITY})}
+    answers["preference"] = SimpleNamespace(type="choice", choice="neutral", confidence=0.9,
+        probabilities={"favour": 0.05, "neutral": 0.9, "downrank": 0.05})
     for (name, criteria), score in zip(a.RUBRICS.items(), scores):
         answers[name] = SimpleNamespace(
             type="score", score=score, confidence=0.8, legend=dict(enumerate(criteria)),
@@ -186,7 +188,7 @@ class AssessmentAdapterTests(unittest.TestCase):
         self.assertEqual(kwargs["retry"].max_retries, 0)
         call = client.system_one.call_args.kwargs
         self.assertIs(call["state"], state)
-        self.assertEqual(set(call["questions"]), {"fidelity", "evidence", "significance", "updates"})
+        self.assertEqual(set(call["questions"]), {"fidelity", "preference", "evidence", "significance", "updates"})
         self.assertIsInstance(call["questions"]["fidelity"], Choice)
         for name in a.RUBRICS:
             self.assertIsInstance(call["questions"][name], Score)
@@ -212,6 +214,25 @@ class AssessmentAdapterTests(unittest.TestCase):
                 a.assess({"model": model, "rubric_version": a.RUBRIC_VERSION}, {})
         with self.assertRaises(a.AssessmentError):
             a.assess({"model": a.DEFAULT_MODEL, "rubric_version": "unsupported"}, {})
+
+    @patch.dict("os.environ", {"TYPESAFE_API_KEY": "test-only-key"})
+    @patch("typesafe_sdk.TypeSafeClient")
+    def test_preference_validation_and_application_side_no_examples(self, client_class):
+        provider = response()
+        provider.answers["preference"] = SimpleNamespace(type="choice", choice="favour", confidence=0.8,
+            probabilities={"favour": 0.8, "neutral": 0.1, "downrank": 0.1})
+        client_class.return_value.__enter__.return_value.system_one.return_value = provider
+        config = {"model": a.DEFAULT_MODEL, "rubric_version": a.RUBRIC_VERSION}
+        self.assertEqual(a.assess(config, {})["preference"]["choice"], "neutral")
+        state = {"context": {"preferences": {"examples": [{"label": "like"}]}}}
+        self.assertEqual(a.assess(config, state)["preference"]["choice"], "favour")
+        for field, invalid in (("confidence", True), ("confidence", float("nan")),
+                               ("choice", "like"), ("type", "score"),
+                               ("probabilities", {"favour": 1, "neutral": 0})):
+            malformed = deepcopy(provider)
+            setattr(malformed.answers["preference"], field, invalid)
+            with self.assertRaises(a.AssessmentError):
+                a.validate_assessment(malformed, a.DEFAULT_MODEL)
 
 
 if __name__ == "__main__":

@@ -71,6 +71,15 @@ Never expose `.env`, provider keys, database credentials or ChangeDetection data
 
 Retain `database` and `changedetection`; also preserve `ghost_mysql` and `ghost_content`. Back up PostgreSQL, MySQL and Ghost content coherently with writers stopped. Theme activation/settings live in MySQL. Keep Edition's MIT provenance and checksum pin; update the versioned overlay rather than the managed theme in the running volume. Forward only configured canonical public host/proto to Ghost; never trust arbitrary external forwarding headers. Keep restrictive CSP scoped to `/admin/` and Ghost uploads at the documented size limit.
 
+### Isolated test-server deployment
+
+- The migrated installation lives at `/opt/seharadar-test`, Compose project `seharadar-test`. Use the bundled `paramiko-test-server` SSH helper for every remote command and `/opt/seharadar-test/compose.sh` for Compose operations. Preserve existing server Docker projects; use this installation's unique image tags, network and four named volumes. Recovery instructions and the coherent migration backup are in `OPERATIONS.md` and `backup/` there.
+- SSH-tunnel origins: EpiNews/public/Ghost at `http://localhost:8090` and ChangeDetection at `http://localhost:5090`. Preserve the configured Ghost origin and loopback-bound ports.
+- The user authorized the **remote** worker and Jev (`jev-1.13.0`, `health-v3`); activation is persisted through `compose.activation.yml` and the wrapper's worker profile. Publication is enabled with human approval required. The **local** worker remains held. Embeddings, social sends and functional SMTP remain disabled on the remote installation. Recheck live status before changes; configuration is not proof of successful generation or delivery.
+- Newsletter startup remains blocked by missing generation-model configuration and the Ghost integration key. Track activation in `SehaRadar-jev` and Ghost-key setup in `SehaRadar-d86`. Jev assesses generated articles; `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` configure article/newsletter generation separately.
+- For `GHOST_ADMIN_API_KEY`, use the existing migrated EpiNews/Newsroom custom integration under **Ghost Settings → Advanced → Integrations**. Retrieve its **Admin API Key**, not its Content API Key; preserve integration identity. Store the full `id:secret` privately in `.env.local`, transfer configuration only through the SSH helper, and recreate only the remote backend/worker with the deployment wrapper. Never put the key in Beads, chat, logs or commits.
+- Close `SehaRadar-d86` only after an authenticated read-only Ghost API check succeeds, `publication.configured` is true and the affected services are healthy. Preserve posts and delivery markers; do not publish test articles or drain the outbox to verify credentials. Weekly drafts still require eligible delivered stories; credential setup does not authorize automatic approval or external newsletter email sending.
+
 ## Run and verify
 
 Run from the project root:

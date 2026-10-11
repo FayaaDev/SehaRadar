@@ -277,6 +277,24 @@ def initialize():
             DROP TRIGGER IF EXISTS newsletter_assessment_inputs_frozen ON newsletter_assessments;
             CREATE TRIGGER newsletter_assessment_inputs_frozen BEFORE UPDATE ON newsletter_assessments
                 FOR EACH ROW EXECUTE FUNCTION newsletter_assessment_inputs_frozen();
+            CREATE TABLE IF NOT EXISTS newsletter_feedback_events (
+                id bigserial PRIMARY KEY,
+                story_id bigint NOT NULL REFERENCES newsletter_stories(id),
+                label text NOT NULL CHECK (label IN ('like','ignore','clear')),
+                snapshot jsonb NOT NULL CHECK (jsonb_typeof(snapshot)='object'),
+                prelabel_assessment_id bigint,
+                prelabel_prediction jsonb CHECK (jsonb_typeof(prelabel_prediction)='object'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_feedback_story
+                ON newsletter_feedback_events(story_id,id DESC);
+            CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                RAISE EXCEPTION 'Feedback events are append-only';
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_feedback_append_only ON newsletter_feedback_events;
+            CREATE TRIGGER newsletter_feedback_append_only BEFORE UPDATE OR DELETE ON newsletter_feedback_events
+                FOR EACH ROW EXECUTE FUNCTION newsletter_feedback_append_only();
             CREATE TABLE IF NOT EXISTS newsletter_publications (
                 story_id bigint PRIMARY KEY REFERENCES newsletter_stories(id),
                 integration_id uuid NOT NULL UNIQUE,
@@ -320,6 +338,8 @@ def initialize():
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_year integer;
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_week integer;
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS epi_system text;
+            ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS selection_inputs jsonb
+                CHECK (jsonb_typeof(selection_inputs) = 'object');
             -- Editors choose at approval whether Ghost receives a public post or a draft.
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_status text NOT NULL DEFAULT 'published';
             DO $$ BEGIN

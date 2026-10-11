@@ -482,6 +482,88 @@ const assessmentLabels = {
   complete: 'مكتمل', unavailable: 'غير متاح', outdated: 'قديم — لا يخص النسخة أو إعداد التقييم الحالي',
 };
 const fidelityLabels = { supported: 'مدعوم بالمصدر', needs_correction: 'يحتاج إلى تصحيح', insufficient_evidence: 'الأدلة غير كافية' };
+const preferenceLabels = { favour: 'أقرب إلى تفضيلاتك', neutral: 'لا تفضيل واضح', downrank: 'أقل ملاءمة لتفضيلاتك' };
+
+function renderFeedback(host, story) {
+  host.replaceChildren();
+  host.append(element('p', 'تفضيلات النشرة', 'feedback-title'));
+  const actions = element('div', undefined, 'actions');
+  const error = element('p', '', 'error');
+  error.setAttribute('role', 'alert');
+  for (const [label, text] of [['like', 'أريد أخبارًا كهذا'], ['ignore', 'قلّل أخبارًا كهذا'], ['clear', 'إزالة التفضيل']]) {
+    const control = button(text, async () => {
+      const current = generation;
+      const hadFocus = document.activeElement === control;
+      actions.querySelectorAll('button').forEach((node) => { node.disabled = true; });
+      host.setAttribute('aria-busy', 'true');
+      control.textContent = 'جارٍ الحفظ…';
+      error.textContent = '';
+      try {
+        const updated = await api(`/stories/${encodeURIComponent(story.id)}/feedback`, 'POST', { label });
+        if (current !== generation || !host.isConnected) return;
+        if (updated?.id !== story.id || !Object.hasOwn(updated, 'feedback')) throw new Error('تعذر التحقق من حفظ التفضيل. حدّث الصفحة ثم أعد المحاولة.');
+        story.feedback = updated.feedback;
+        renderFeedback(host, story);
+        announce(label === 'clear' ? 'أُزيل التفضيل من أمثلة التقييم القادمة.' : 'حُفظ تفضيلك لتوجيه التقييمات والنشرات القادمة.');
+        if (hadFocus && [control, document.body].includes(document.activeElement)) (host.querySelector(`[data-label="${label}"]:not([hidden])`) || host.querySelector('button:not([hidden])') || host).focus();
+      } catch (failure) {
+        if (!failure.auth) error.textContent = failure.message;
+      } finally {
+        host.setAttribute('aria-busy', 'false');
+        if (control.isConnected) {
+          actions.querySelectorAll('button').forEach((node) => { node.disabled = false; });
+          control.textContent = text;
+          if (hadFocus && document.activeElement === document.body && !$('#workspace').hidden) control.focus();
+        }
+      }
+    });
+    control.dataset.label = label;
+    control.setAttribute('aria-label', `${text}: ${story.headline}`);
+    if (label === 'clear') control.hidden = !['like', 'ignore'].includes(story.feedback?.label);
+    else control.setAttribute('aria-pressed', String(story.feedback?.label === label));
+    actions.append(control);
+  }
+  host.append(actions, element('p', 'يخص النسخة المحفوظة. يوجّه الأخبار القادمة دون رفض الخبر أو إخفائه؛ يمكنك تغييره أو إزالته.'), error);
+}
+
+function calibrationPanel() {
+  const host = element('details', undefined, 'activity-log');
+  host.append(element('summary', 'متابعة توافق التقييم مع تفضيلاتك'));
+  const content = element('div');
+  const loadStats = async () => {
+    const hadFocus = document.activeElement === content.querySelector('button');
+    content.replaceChildren(element('p', 'جارٍ تحميل نتائج المعايرة…'));
+    content.setAttribute('aria-busy', 'true');
+    try {
+      const stats = await api('/preferences/calibration');
+      if (!host.isConnected) return;
+      content.replaceChildren(element('p', `أخبار صنّفتها: ${stats.labelled} · لها توقع سابق: ${stats.predicted} · توقعات اتجاهية واثقة: ${stats.confident}`));
+      content.append(element('p', stats.agreement_rate == null ? 'سيظهر التوافق بعد تصنيف أخبار لها توقعات اتجاهية سابقة.' : `التوافق: ${Math.round(stats.agreement_rate * 100)}% · تفضيل غير مطابق: ${stats.false_favour} · خفض أولوية غير مطابق: ${stats.false_downrank}`));
+      content.append(element('p', 'نقارن أول تصنيف بتوقع محفوظ قبله فقط. التوقعات المحايدة لا تدخل في نسبة التوافق؛ تغيير التصنيف لا يعيد كتابة النتيجة السابقة.'));
+      for (const group of stats.breakdown || []) {
+        const line = element('p');
+        line.append(element('bdi', `${group.model} / ${group.rubric_version}`), ` · متوافق: ${group.agreement}/${group.confident} · محايد: ${group.neutral}`);
+        content.append(line);
+      }
+      for (const week of stats.weekly || []) content.append(element('p', `أسبوع ${week.week_start}: توقعات سابقة ${week.predicted} · متوافق ${week.agreement}/${week.confident}`));
+    } catch (failure) {
+      if (!failure.auth) {
+        content.replaceChildren(element('p', failure.message, 'error'));
+        content.querySelector('p').setAttribute('role', 'alert');
+      }
+    } finally {
+      content.setAttribute('aria-busy', 'false');
+      if (host.isConnected) {
+        const refresh = button('تحديث نتائج المعايرة', loadStats);
+        content.append(refresh);
+        if (hadFocus && document.activeElement === document.body && !$('#workspace').hidden) refresh.focus();
+      }
+    }
+  };
+  host.append(content);
+  host.addEventListener('toggle', () => { if (host.open && !content.children.length) loadStats(); });
+  return host;
+}
 
 function renderAssessmentSummary() {
   const host = $('#assessment-status');
@@ -518,6 +600,11 @@ function renderAssessment(host, story) {
       : assessment.eligible ? 'مؤهل للترتيب المقترح؛ الاعتماد قرار المحرر.' : 'غير مؤهل للترتيب المقترح؛ يبقى الخبر متاحًا للمراجعة والاعتماد.'));
   }
   if (assessment.completed_at) host.append(element('p', `وقت التقييم: ${date(assessment.completed_at)}`));
+  if (assessment.preference && ['complete', 'outdated'].includes(status)) {
+    const preference = assessment.preference;
+    const uncertain = preference.confidence < 0.7 ? ' · ثقة منخفضة — محايد في الترتيب' : '';
+    host.append(element('p', `ملاءمة التفضيلات: ${preferenceLabels[preference.choice] || 'غير معروفة'} · الثقة: ${Math.round(preference.confidence * 100)}%${uncertain}`));
+  }
   if (assessment.id != null) {
     const details = element('details');
     details.append(element('summary', 'تفاصيل التقييم'));
@@ -727,6 +814,10 @@ function storyCard(story) {
   assessment.tabIndex = -1;
   renderAssessment(assessment, story);
   card.append(assessment);
+  const feedback = element('div', undefined, 'feedback');
+  feedback.tabIndex = -1;
+  renderFeedback(feedback, story);
+  card.append(feedback);
   const review = element('div', undefined, 'review');
   renderReview(review, story);
   if (review.children?.length !== 0) card.append(review);
@@ -824,6 +915,7 @@ function storyOrderControl() {
 }
 
 function renderStories() {
+  view.append(element('p', 'الترتيب المقترح يقدّم الأخبار المؤهلة وفق تفضيلاتك ثم درجاتها الصحية. تبقى كل الأخبار متاحة؛ قرار النشر لك.'), calibrationPanel());
   const stories = reviewFilter === 'all' ? data.stories : data.stories.filter((story) => story.review_status === reviewFilter);
   if (!stories.length) {
     view.append(empty('لا توجد أخبار في هذا العرض', 'اختر عرضًا آخر، أو حدّث الصفحة بعد معالجة أخبار جديدة.'));
@@ -840,7 +932,6 @@ function renderNewsroom() {
     return;
   }
   $('#page-actions').append(reviewFilterControl(), storyOrderControl());
-  view.append(element('p', 'التقييم استشاري ولا يقرر النشر. الترتيب المقترح يقدّم الأخبار المؤهلة حسب درجاتها ويُبقي بقية الأخبار دون استبعاد.'));
   renderStories();
 }
 

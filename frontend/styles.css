@@ -138,6 +138,11 @@ main { min-width: 0; padding: 32px clamp(24px, 4vw, 64px) 64px; margin-inline-st
 .sharing { border-top: 1px solid var(--line); padding-top: 16px; margin-bottom: 16px; }
 .sharing h4 { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
 .social { margin-top: 12px; }
+.feedback { margin-top: 16px; }
+.feedback p { font-size: 14px; color: var(--body); margin: 8px 0; }
+.feedback .feedback-title { color: var(--ink); font-weight: 600; }
+.feedback button[aria-pressed="true"] { background: #e9ebee; border-color: var(--ink); }
+.feedback .error { color: var(--error); }
 .duplicate { margin: 8px 0; padding: 8px 12px; border-inline-start: 3px solid var(--focus); background: var(--surface); }
 .social-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
 .social-list { margin: 0 0 8px; padding-inline-start: 18px; font-size: 13px; }

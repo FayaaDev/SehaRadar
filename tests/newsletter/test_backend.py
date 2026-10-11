@@ -90,6 +90,7 @@ class BackendTests(unittest.TestCase):
             "GHOST_PUBLISHING_ENABLED": "false",
             "GHOST_ADMIN_API_KEY": "",
             "TYPESAFE_ENABLED": "false",
+            "NEWSLETTER_WEEKDAY": "",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
             "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "NEWSROOM_REQUIRE_APPROVAL": "false",
             "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
@@ -200,7 +201,7 @@ class BackendTests(unittest.TestCase):
                                 "counts": {"pending": 0, "processing": 0, "published": 0, "failed": 0, "blocked": 0},
                                 "error": None},
                 "assessment": {"enabled": False, "configured": False, "model": "jev-1.13.0",
-                                "rubric_version": "health-v2", "activated_at": None,
+                                "rubric_version": "health-v3", "activated_at": None,
                                "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
                                           "complete": 0, "unavailable": 0, "outdated": 0}},
                 "review": {"required": False, "counts": {"pending": 0, "approved": 0, "rejected": 0}},
@@ -439,7 +440,7 @@ class BackendTests(unittest.TestCase):
         self.mode = "valid"
         self.assertTrue(process_one())
         story = self.api.get("/api/stories").json()[0]
-        self.assertEqual(set(story), {"id", "job_id", "column_id", "headline", "body", "revision", "assessment", "review_status", "reviewed_at", "source_title", "source_url", "created_at", "captured_at", "source_published_at",
+        self.assertEqual(set(story), {"id", "job_id", "column_id", "headline", "body", "revision", "assessment", "feedback", "review_status", "reviewed_at", "source_title", "source_url", "created_at", "captured_at", "source_published_at",
                                     "publication_status", "ghost_post_id", "publication_url", "publication_error", "publication_revision", "published_revision",
                                 "ghost_status", "image_url", "social",
                             "duplicate_score", "duplicate_story_id", "duplicate_headline"})

@@ -46,6 +46,9 @@ with connect() as db:
         confidence = 0.6 if state == "low" else 0.9
         a.finish_assessment(db, claim, {"fidelity": {"choice": verdict, "confidence": confidence},
             "scores": {name: {"score": score} for name, score in zip(a.WEIGHTS, (0, 3, 4))},
+            "preference": {"choice": "favour" if state == "complete" else "neutral", "confidence": 0.9,
+                           "probabilities": {"favour": 0.9, "neutral": 0.1, "downrank": 0.0}
+                               if state == "complete" else {"favour": 0.0, "neutral": 1.0, "downrank": 0.0}},
             "eligible": verdict == "supported" and confidence >= 0.7})
         if state == "outdated":
             db.execute("UPDATE newsletter_stories SET revision=revision+1 WHERE id=%s", (story["id"],))

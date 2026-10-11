@@ -185,25 +185,26 @@ Cover:
 
 Run the relevant backend tests, isolated Docker smoke procedure, JavaScript checks, and desktop/mobile review-interface checks.
 
-### Editorial calibration
+### Editorial calibration — implemented prospective feedback
 
-Use a small, editor-labelled set of saved health articles covering:
+The approved implementation uses shared editorial labels, not retrospective-only sample scoring:
 
-- Official outbreak updates.
-- Strong and preliminary research.
-- Unsupported or overstated briefs.
-- Repeated coverage.
-- Material corrections and new developments.
+- Authenticated `POST /api/stories/{id}/feedback` appends `like`, `ignore` or `clear` events with the saved article snapshot, revision, attribution and dates. Labels are workspace-wide. Clear/relabel changes the active example without deleting event history or altering stories, existing assessments, publication state or Ghost content.
+- `preferences.py` supplies assessments and digest selection with the latest active label per story at a frozen cutoff. Use frozen event snapshots, exclude assessment targets or all digest candidates, and select newest examples within each label, bounded to **12 examples / 8,000 UTF-8 bytes**. Both labels present means at most six each; one label alone may fill the limit. Omit whole over-budget examples and record omissions. Retries preserve the original examples and cutoff; new reassessments may freeze newer feedback.
+- `assessment.py` uses fixed rubric **health-v3**. Jev makes an independent `favour`/`neutral`/`downrank` preference choice from examples; missing examples mean neutral. Fidelity and the **40/35/25** health weights remain unchanged. Only current completed pending-story assessments with supported fidelity at confidence **≥0.7** are ranking eligible. Within eligible stories, preference confidence **≥0.7** orders favour first, neutral/uncertain/missing next, downrank last, then descending overall/evidence/significance scores and ascending story ID. Keep every story visible and manual approval authoritative.
+- At the **first feedback event**, `app.py` freezes the current prediction identity and saves its preference only if already complete. Metrics compare that saved pre-event prediction with the story's **first non-clear label**, even if a clear event came first. Missing or unfinished predictions never receive hindsight credit after completion; later labels and clears never rewrite the comparison. Authenticated `GET /api/preferences/calibration` reports labelled, predicted, confident directional, agreement, false favour, false downrank and neutral counts. Agreement uses only directional predictions at confidence **≥0.7**; neutral and uncertain results are excluded from its denominator. Include model/rubric breakdowns and Monday-start ISO weekly groups by first-label date in configured `NEWSROOM_TIMEZONE`, independent of digest week numbering.
+- `digest.py` passes the same shared examples and available completed current-revision `health-v3` Jev predictions at the cutoff to its own OpenAI-compatible selection model. Persist stories, predictions, examples, issue date and week system before the provider call; retries reuse frozen selection inputs. Examples are untrusted priority context, never selectable stories or factual sources. Predictions never exclude candidates or override grounding. Existing issues and Ghost drafts are not changed by subsequent feedback.
+- UI controls are **أريد أخبارًا كهذا**, **قلّل أخبارًا كهذا** and **إزالة التفضيل**, with saved-label state and recoverable saves. A native expandable **متابعة توافق التقييم مع تفضيلاتك** summary presents actual calibration counts and breakdowns. Preserve drafts, focus and the full editorial queue.
 
-Compare Jev’s verdicts and ordering with editorial judgment. Treat fixture success and live-provider quality as separate verification.
+**Verification:** 189 backend tests run: 187 passed, two skipped; both real-Ghost tests passed in isolated full smoke. After the grounding review, all 12 digest tests passed, including rejection of example-only figures in generated prose. Real-backend browser checks at desktop/mobile widths verified feedback persistence, relabel/clear, failed-save recovery, reviewed-story controls, calibration after filtering, draft preservation and keyboard focus recovery. No horizontal overflow at 1440/390px. Labels and calibration survived isolated backend recreation. UI finish review shipped after two focus fixes. The normal worker remains held; running-stack rollout and live-provider preference quality are separate from these checks.
 
 ### Release sequence
 
 1. Deploy additive schema and code with assessment disabled.
 2. Verify embeddings are disabled in the effective configuration.
-3. Enable Jev for an agreed calibration sample.
-4. Review results and refine the rubric if needed.
-5. Enable assessment for newly generated pending stories.
+3. Begin collecting editorial labels; examples without a prior prediction train future context but do not validate past predictions.
+4. Authorize Jev activation for newly generated pending stories and confirm pinned-model availability.
+5. Compare subsequent first labels with prior predictions over time; report model/rubric cohorts before refining the rubric.
 6. Backfill existing pending stories only through an explicitly scoped operation.
 
 **Rollback:** disable assessment; normal generation, manual review and Ghost publication continue. Retain assessment records for inspection.
@@ -218,6 +219,6 @@ The initial release is ready when:
 - Embeddings make no requests.
 - Assessments survive retries and become outdated correctly after edits.
 - Editors retain full control over publication.
-- Verification and editorial calibration pass.
+- Verification passes and prospective editorial measurement is available; report observed live-provider agreement separately.
 
 **Scope boundary:** the previously identified digest/Ghost-correction gap should remain a separate follow-up, keeping this release focused on assessment and review.

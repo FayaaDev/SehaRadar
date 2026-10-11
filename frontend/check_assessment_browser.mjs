@@ -33,6 +33,40 @@ export async function verify(task, origin = 'http://127.0.0.1:18087') {
   assert.equal(new Set(result.ids).size, 9);
   assert.equal(result.draft, 'مسودة غير محفوظة <script>');
   assert.equal(result.focus, 'story-order');
+  // Feedback saves in place, remains reversible, and never discards an editor draft.
+  await page.click('#story-1 .feedback [data-label="like"]');
+  await page.waitForFunction(() => document.querySelector('#story-1 .feedback [data-label="like"]').getAttribute('aria-pressed') === 'true');
+  assert.equal((await state()).draft, 'مسودة غير محفوظة <script>');
+  await page.click('form.editor button[type="button"]');
+  await page.reload();
+  await page.waitForSelector('#story-1 .feedback [data-label="like"][aria-pressed="true"]');
+  await page.selectOption('#story-order', 'recommended');
+  await page.waitForFunction(() => document.querySelector('#story-order').disabled === false);
+  // Reload intentionally ends the draft; reopen it for the remaining preservation checks.
+  await page.click('#story-9 .review button[aria-label^="تحرير"]');
+  await page.fill('form.editor input[name=headline]', 'مسودة غير محفوظة <script>');
+  await page.evaluate(() => {
+    window.feedbackFetch = window.fetch;
+    window.fetch = (url, options) => String(url).endsWith('/stories/1/feedback')
+      ? Promise.reject(new Error('fixture disconnected')) : window.feedbackFetch(url, options);
+  });
+  await page.click('#story-1 .feedback [data-label="ignore"]');
+  await page.waitForFunction(() => document.querySelector('#story-1 .feedback .error').textContent.length > 0);
+  assert.equal((await state()).draft, 'مسودة غير محفوظة <script>');
+  assert.equal(await page.evaluate(() => document.querySelector('#story-1 .feedback [data-label="like"]').getAttribute('aria-pressed')), 'true');
+  await page.evaluate(() => { window.fetch = window.feedbackFetch; });
+  await page.click('#story-1 .feedback [data-label="ignore"]');
+  await page.waitForFunction(() => document.querySelector('#story-1 .feedback [data-label="ignore"]').getAttribute('aria-pressed') === 'true');
+  await page.click('#story-1 .feedback [data-label="clear"]');
+  await page.waitForFunction(() => document.querySelector('#story-1 .feedback [data-label="clear"]').hidden);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.label), 'like');
+  await page.click('#view > details.activity-log summary');
+  await page.waitForFunction(() => document.querySelector('#view > details.activity-log').textContent.includes('أخبار صنّفتها: 1'));
+  await page.focus('#view > details.activity-log button');
+  await page.press('#view > details.activity-log button', 'Enter');
+  await page.waitForFunction(() => document.querySelector('#view > details.activity-log [aria-busy]').getAttribute('aria-busy') === 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'تحديث نتائج المعايرة');
+  assert.equal((await state()).draft, 'مسودة غير محفوظة <script>');
   await page.selectOption('#review-filter', 'approved').catch((error) => {
     if (error.name !== 'PageDialogOpenedError') throw error;
   });
@@ -125,9 +159,15 @@ export async function verify(task, origin = 'http://127.0.0.1:18087') {
   await page.waitForFunction(() => document.querySelector('#story-8 .review')?.textContent.includes('المراجعة: معتمد'));
   const published = JSON.parse((await page.fetch('/api/stories', { headers: { Authorization: 'Bearer ui-fixture' } })).body).find((story) => story.id === 8);
   assert.equal(published.ghost_status, 'published');
+  await page.click('#story-8 .feedback [data-label="like"]');
+  await page.waitForFunction(() => document.querySelector('#story-8 .feedback [data-label="like"]').getAttribute('aria-pressed') === 'true');
+  const labelled = JSON.parse((await page.fetch('/api/stories', { headers: { Authorization: 'Bearer ui-fixture' } })).body).find((story) => story.id === 8);
+  assert.equal(labelled.review_status, 'approved');
+  assert.equal(labelled.ghost_status, 'published');
   await page.selectOption('#review-filter', 'rejected');
   assert.deepEqual((await state()).ids, [3]);
   await page.selectOption('#review-filter', 'all');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('#view > details.activity-log').length), 1);
   assert.equal((await state()).ids.length, 9);
   console.log('PASS: all states, safe DOM, ordering/recovery/focus, draft/auth protection, frozen/historical retry, lost-response UUID replay, edit/revision, reject and both persisted approval modes (real backend).');
   return page;
