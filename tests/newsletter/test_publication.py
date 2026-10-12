@@ -12,7 +12,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import httpx
@@ -23,7 +23,7 @@ from psycopg import sql
 from newsletter.app import app
 from newsletter.db import connect, initialize
 from newsletter.images import generate_image
-from newsletter.publication import configuration_error, identity_tag, jwt, process_publication, revision_tag, request as ghost_request
+from newsletter.publication import configuration_error, identity_tag, jwt, prepare_image, process_publication, revision_tag, request as ghost_request
 from newsletter.services import ServiceError, StoryInput, generate_story
 from newsletter.worker import process_one
 
@@ -35,6 +35,27 @@ IMAGE_URL = "https://news.test:8443/content/images/2026/10/illustration.png"
 
 
 class GhostProtocolTests(unittest.TestCase):
+    def test_optional_image_generation_without_usable_credentials(self):
+        for status in (None, 401, 403, 503):
+            with self.subTest(status=status), patch.dict(os.environ, {
+                    "IMAGE_BASE_URL": "https://images.test/v1", "IMAGE_MODEL": "test-image",
+                    "IMAGE_API_KEY": "expired-key" if status else "", "LLM_API_KEY": "",
+                    "IMAGE_OUTPUT_FORMAT": ""}), patch("newsletter.publication.upload_image") as upload:
+                db = MagicMock()
+                db.execute.return_value.fetchone.return_value = {"story_id": 1}
+                row = {"story_id": 1, "headline": "Headline", "body": "Brief",
+                       "generated_image": None, "image_url": None}
+                calls = []
+                def respond(request):
+                    calls.append(request)
+                    return httpx.Response(status, json={"error": "Do not expose provider details"})
+                with REAL_CLIENT(transport=httpx.MockTransport(respond)) as client:
+                    self.assertTrue(prepare_image(db, client, row, uuid4()))
+                self.assertEqual(len(calls), 1 if status else 0)
+                self.assertIsNone(row["generated_image"])
+                self.assertIsNone(row["image_url"])
+                upload.assert_not_called()
+
     def test_generation_brief_boundaries_and_prompt(self):
         def respond(request):
             prompt = json.loads(request.content)["messages"][0]["content"]
@@ -524,13 +545,14 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.row(story)["generated_image"], PNG)
         self.assertEqual(self.row(story)["image_url"], IMAGE_URL)
 
-    def test_image_failure_retries_outbox_without_touching_text_job(self):
+    def test_image_failure_delivers_without_touching_text_job(self):
         self.activate()
         story = self.generate()
         self.image_generator.side_effect = ServiceError("Image generation outcome unavailable; retry may incur another generation charge")
         process_publication()
         row = self.row(story)
-        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["status"], "published")
+        self.assertIsNotNone(row["delivered_at"])
         self.assertFalse(row["mutation_pending"])
         self.assertIsNone(row["generated_image"])
         self.assertEqual(self.upload_calls, [])
@@ -542,21 +564,27 @@ class PublicationTests(unittest.TestCase):
         self.image_generator.side_effect = None
         process_publication()
         self.assertEqual(self.row(story)["status"], "published")
-        self.assertEqual(self.image_generator.call_count, 2)
+        self.assertEqual(self.image_generator.call_count, 1)
+        self.assertEqual([request.method for request in self.calls], ["GET", "POST"])
+        self.assertNotIn("feature_image", json.loads(self.calls[-1].content)["posts"][0])
 
-    def test_missing_image_key_cannot_deliver_without_an_illustration(self):
+    def test_missing_image_key_delivers_without_an_illustration(self):
         self.activate()
         story = self.generate()
         self.image_generator.side_effect = generate_image
         with patch.dict(os.environ, {"IMAGE_API_KEY": "", "LLM_API_KEY": ""}):
             process_publication()
         row = self.row(story)
-        self.assertEqual(row["status"], "failed")
-        self.assertIn("IMAGE_API_KEY", row["error"])
+        self.assertEqual(row["status"], "published")
+        self.assertIsNone(row["error"])
+        self.assertIsNotNone(row["delivered_at"])
         self.assertFalse(row["mutation_pending"])
         self.assertIsNone(row["generated_image"])
         self.assertEqual(self.upload_calls, [])
-        self.assertEqual([request.method for request in self.calls], ["GET"])
+        self.assertEqual([request.method for request in self.calls], ["GET", "POST"])
+        payload = json.loads(self.calls[-1].content)["posts"][0]
+        for field in ("feature_image", "feature_image_alt", "feature_image_caption"):
+            self.assertNotIn(field, payload)
 
     def test_upload_failure_reuses_durable_bytes_on_retry(self):
         for mode in ("rejected", "timeout", "https://evil.test/content/images/leak.png",

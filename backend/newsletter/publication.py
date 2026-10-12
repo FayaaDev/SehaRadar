@@ -158,7 +158,11 @@ def prepare_image(db, client, row, token):
     if not owned:
         return False
     if row["generated_image"] is None:
-        data, mime = generate_image(client, row)
+        try:
+            data, mime = generate_image(client, row)
+        except ServiceError:
+            logging.warning("Optional illustration unavailable; delivering article without an image")
+            return True
         with db.transaction():
             saved = db.execute("""UPDATE newsletter_publications SET generated_image=%s,image_mime=%s
                 WHERE story_id=%s AND claim_token=%s AND status='processing'
@@ -367,10 +371,11 @@ def process_publication():
                 if topic:
                     tags.append({"name": topic})
                 payload = {"title": row["headline"], "html": "<!--kg-card-begin: html-->" + content + "<!--kg-card-end: html-->",
-                           "status": row["ghost_status"], "visibility": "public", "tags": tags,
-                           "feature_image": row["image_url"],
-                           "feature_image_alt": ILLUSTRATION_LABEL + ": " + row["headline"],
-                           "feature_image_caption": ILLUSTRATION_LABEL}
+                           "status": row["ghost_status"], "visibility": "public", "tags": tags}
+                if row["image_url"]:
+                    payload.update(feature_image=row["image_url"],
+                                   feature_image_alt=ILLUSTRATION_LABEL + ": " + row["headline"],
+                                   feature_image_caption=ILLUSTRATION_LABEL)
                 if row.get("source_published_at") is not None:
                     payload["published_at"] = row["source_published_at"].isoformat() + "T00:00:00.000Z"
                 mutation_attempted = True
