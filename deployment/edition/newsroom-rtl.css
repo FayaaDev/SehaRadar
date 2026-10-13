@@ -42,8 +42,17 @@ pre, code, kbd, .pswp { direction: ltr; unicode-bidi: isolate; }
 /* Tiny Slider calculates physical LTR offsets; its text remains Arabic RTL. */
 .featured-wrapper .tns-outer { direction: ltr; }
 .featured-feed article { direction: rtl; }
+.featured-wrapper .tns-visually-hidden {
+    left: 0 !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 .newsroom-pagination { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: center; align-items: center; }
 .newsroom-empty { padding-block: 3rem; }
+.newsletter-archive-links a { display: block; padding-block: 1rem; }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .feed:focus-within { outline: 2px solid currentColor; outline-offset: 4px; }
 .newsroom-skip { position: absolute; inset-inline-start: 1rem; top: -10rem; z-index: 100; background: #fff; color: #15171a; padding: 1rem; }

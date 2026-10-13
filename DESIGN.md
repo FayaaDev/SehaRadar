@@ -1,7 +1,7 @@
 ---
-version: implemented
+version: historical-admin
 name: Ghost-style-EpiNews-admin
-description: User-approved Ghost Admin reference for the Arabic RTL operational workspace, with a white read-only snapshot feed, gray sidebar, Ghost editing links and separate topic settings.
+description: Historical retired EpiNews admin reference; public theme contracts below remain active. Native Ghost Admin is the sole editorial dashboard.
 mode: Operate
 colors:
   canvas: "#fff"
@@ -99,9 +99,9 @@ components:
     padding: 24px 0
 ---
 
-## Editorial workspace — Ghost-style admin
+## Editorial workspace — historical retired EpiNews admin
 
-**Mode: Operate.** `/admin/` follows the user-approved Ghost Admin `/ghost/` reference: white workspace, neutral gray sidebar, compact typography, fine separators and direct editing. Implemented authority is `frontend/index.html`, `frontend/styles.css` and `frontend/app.js`. This replaces the former Wise editorial design. EpiNews retains its own shared-token access; Ghost staff administration remains a separate destination and authentication flow.
+**Historical contract, superseded by SehaRadar-kbs.6.** The frontmatter and editorial sections through Acceptance evidence preserve the retired EpiNews design; they are not current implementation instructions. Ghost `/ghost/` is the sole editorial dashboard. `/admin`, `/admin/` and all admin deep/asset links redirect there; `frontend/` is archival source, not bundled. Story PATCH/approve/reject return HTTP 410 unconditionally in both modes. Authenticated configuration/recovery/feedback/calibration/weekly-draft controls remain in `deployment/OPERATORS.md`. Local retirement runtime verification is pending; final remote rollout requires explicit authorization. Preserve native Ghost Admin and the active public-theme contracts below.
 
 ### Typography and surfaces
 
@@ -141,7 +141,7 @@ Prospective-feedback update evidence reported by the implementation owner: 189 b
 
 ## Public publication — Edition Arabic
 
-The Ghost-style admin reference above governs only the EpiNews workspace at `/admin/`. Public Ghost pages have separate approved visual authorities: the actual upstream **Edition** theme, commit `ea97608b985137e8439e96776a57328702e5b81b`, and the **SehaRadar** brand theme below. Edition stays available as its own installed theme. Do not transfer the admin reference, application controls or dashboard navigation onto either public theme.
+The historical admin reference above does not govern native Ghost Admin or public pages. Public Ghost pages retain separate approved visual authorities: the actual upstream **Edition** theme, commit `ea97608b985137e8439e96776a57328702e5b81b`, and the **SehaRadar** brand theme below. Edition stays available as its own installed theme. Do not transfer the retired admin reference, application controls or dashboard navigation onto either public theme.
 
 **Mode: Read.** Readers browse dated stories, read source-attributed articles and follow adjacent stories/topics. Preserve Edition's white canvas, dark typography, fine gray rules, masthead, optional publication cover and featured strip, chronological feed, and narrow article measure. Default generated-story feed is upstream's Text-only variant because generated stories do not supply images; real editorial cover/feature images remain supported.
 
@@ -160,7 +160,7 @@ Theme contract is embedded in the installed root template. Operator setup, theme
 
 ## Public publication — SehaRadar brand
 
-SehaRadar — Arabic name «رادار صحة» (<https://x.com/SehaRadar>) — is the public-health brand theme, `seharadar-newsroom`, derived from the pinned Arabic Edition adaptation and rebranded from the earlier Manfath theme. Implementation and provenance live in `deployment/seharadar/`. The Ghost-style editorial workspace above has a separate admin reference; Edition remains available. Installing or updating either theme does not choose the active theme: operators explicitly activate it in Ghost Design, with the selection persisted in MySQL.
+SehaRadar — Arabic name «رادار صحة» (<https://x.com/SehaRadar>) — is the public-health brand theme, `seharadar-newsroom`, derived from the pinned Arabic Edition adaptation and rebranded from the earlier Manfath theme. Implementation and provenance live in `deployment/seharadar/`. Native Ghost Admin is separate from the public brand; Edition remains available. Installing or updating either theme does not choose the active theme: operators explicitly activate it in Ghost Design, with the selection persisted in MySQL.
 
 - **Palette — from the رادار صحة logo (night navy and radar cyan):** tokens in `seharadar.css` switch automatically with the reader's `prefers-color-scheme`. Every text pair meets WCAG AA; bright cyan is decorative only on light backgrounds. The light canvas is a soft blue-grey rather than near-white to reduce glare.
 

@@ -13,9 +13,8 @@ check() {
     compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/ghost_smoke.py "$@"
 }
 compose config --quiet
-node --check frontend/app.js
-node frontend/check_ghost_editing.cjs
 compose up -d --build --wait
+compose exec -T ui sh -c 'test ! -e /usr/share/nginx/html/admin'
 # Sync advisory locks are database-wide, including disposable test schemas.
 compose stop worker
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c \

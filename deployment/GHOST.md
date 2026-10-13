@@ -1,5 +1,13 @@
 # Ghost deployment and operator setup
 
+Ghost `/ghost/` is the sole editorial dashboard. Admin retirement is unconditional:
+`/admin`, `/admin/` and every admin deep/asset link redirect to `/ghost/`, and story
+PATCH/approve/reject endpoints return HTTP 410 in both modes. `frontend/` remains
+archival source, not bundled in the UI image. Authenticated pipeline/configuration
+controls remain in the [operator CLI](OPERATORS.md). Local retirement runtime
+verification is pending for SehaRadar-kbs.6; final remote rollout requires explicit
+user authorization. Historical verification below does not establish retirement acceptance.
+
 ## Pins and installation
 
 Ghost `6.67.0-alpine` uses MySQL `8.4.8` (MySQL 8, not MariaDB). Both are exact version tags. Ghost theme support is `>=5.0.0`. Edition commit `ea97608b985137e8439e96776a57328702e5b81b` includes actual compiled CSS/JS; the Docker `edition` stage downloads its SHA-256-verified archive and applies `deployment/edition/adapt.py`. Its original MIT license and Ghost Foundation attribution remain installed. No npm build or untracked manual upload is required.
@@ -15,8 +23,8 @@ Each Ghost startup copies the packaged theme into `ghost_content/themes/edition-
 5. In **Settings → Membership → Access**, set **Nobody** / disable member signup (`members_signup_access=none`). Turn Portal's signup button off, disable comments, and do not configure paid tiers or newsletter sending. The image also disables Portal loading (`portal.url=false`); the theme removes membership forms, account/signin links, paywall upsells and member discussions. Managed posts use public visibility. Custom content/code injection must not reintroduce membership UI.
 6. In theme design settings, use **Modern sans-serif** for title/body, **Text-only** feed for text-only generated stories, Arabic feed title `آخر الأخبار` and featured title `أخبار مختارة`. These are packaged defaults; existing persisted custom values may need changing manually. Edition's other feed/cover options remain available. Thmanyah Sans is copied from the repository's local font assets; no remote Arabic font fetch is needed.
 7. In **Settings → Advanced → Integrations**, add a dedicated custom integration named **EpiNews publisher**. Copy its **Admin API key** (`id:secret`, not Content API key) into private `GHOST_ADMIN_API_KEY`. Do not put it into browser assets, the database URL, screenshots, logs or commits. EpiNews calls `http://ghost:2368`; the external origin remains the public reader URL. Existing integrations retain their identity and key; no recreation is needed for the branding change.
-8. Check `/`, `/ghost/`, `/admin/`, `/assets/fonts/thmanyahsans-Regular.woff2`, `/assets/fonts/thmanyahsans-Bold.woff2`, and `/health`. Public fonts are built directly from `docs/tham/`. An unknown public URL should show the Arabic recovery page. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
-9. Set `GHOST_PUBLISHING_ENABLED=true` and recreate backend/worker to apply environment changes. The first enabled startup records the activation boundary; generation after that boundary becomes eligible. Publishing can remain pending until Ghost/key configuration works.
+8. Check `/`, `/ghost/`, `/assets/fonts/thmanyahsans-Regular.woff2`, `/assets/fonts/thmanyahsans-Bold.woff2`, and `/health`. Verify `/admin`, `/admin/`, deep and asset links redirect to `/ghost/` rather than serving archived files. Public fonts are built directly from `docs/tham/`. An unknown public URL should show the Arabic recovery page. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
+9. During an authorized activation, set `GHOST_PUBLISHING_ENABLED=true` and opt in to `NEWSROOM_GHOST_ONLY=true` for automatic draft intent; retain `NEWSROOM_REQUIRE_APPROVAL=true`. Recreate backend/worker to apply environment changes only when worker startup is authorized. The first enabled startup records the activation boundary; later generation becomes eligible. Delivery can remain pending until Ghost/key configuration works. Mode changes do not reset existing intent or backfill history.
 
 Theme layout intentionally preserves Edition's masthead, restrained rules, chronological feed, cover, featured articles and narrow reading column. RTL adapts navigation, metadata, previous/next controls and mixed-script article links. Native Arabic pagination works without JavaScript; empty lists say `ستظهر الأخبار هنا بعد نشرها.` Upstream Tiny Slider retains physical LTR offsets while article text is RTL.
 
@@ -82,9 +90,9 @@ The sample loopback SMTP host intentionally provides no delivery service. For is
 
 | Path | Target |
 | --- | --- |
-| `/admin` | 308 redirect to `/admin/` |
-| `/admin/…` | EpiNews static files, including absolute `/admin/` asset references; restrictive CSP |
+| `/admin`, `/admin/`, `/admin/…` | Redirect to `/ghost/`, including every legacy deep/asset link; no archived admin files served |
 | `/api/…`, `/health` | Existing backend; bearer auth on API |
+| `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` | Retired unconditionally with HTTP 410 in both modes; no editorial mutation |
 | `/ghost/…` | Ghost dashboard/Admin API; Ghost staff/integration authentication |
 | `/ghost/api/content`, `/ghost/api/content/…`, `/ghost/api/vN/content/…`, `/ghost/api/canary/content/…` | 404 at nginx, including normalized/encoded paths and case variants |
 | `/`, `/assets/…`, `/content/…`, `/tag/…`, `/page/…`, article URLs, RSS | Ghost |
@@ -103,24 +111,28 @@ Backend/worker also receive `GHOST_PUBLIC_URL`: their direct internal Admin API 
 
 PostgreSQL persists `publication_activated_at` once at the first enabled backend/worker initialization. Existing stories are not enqueued. Editing a historical story never enrolls it. After activation, new stories stay eligible even when credentials are missing, Ghost is offline, or publishing is temporarily disabled. Disabling stops synchronization, not eligibility, and does not remove public Ghost posts. Re-enabling resumes queued work; it does not reset the activation boundary or backfill the earlier archive.
 
-Editors approve each story in EpiNews as **publish** (the post is created published) or **draft** (the post is created as a Ghost draft for a final edit; publish it in Ghost). The story's EpiNews topic is added as a public tag, which Ghost uses as the primary tag and topic page; internal `#newsroom-…` identity tags stay hidden.
+With opt-in `NEWSROOM_GHOST_ONLY=true`, every newly activation-eligible story receives explicit `ghost_status='draft'` intent atomically with story/job completion under activation lock and claim fencing, regardless of `NEWSROOM_REQUIRE_APPROVAL`. Local pending review state records the original snapshot, not a Ghost review queue or human approval. Initial Jev context waits at most five minutes from outbox creation; disabled, failed or expired assessment uses an unavailable marker. Deferral releases the claim so other deliveries proceed. Context freezes before the first write and describes only the original snapshot; internal identity/assessment tags must remain absent from public output. The story topic is appended as a public tag. Editors edit, publish, schedule or discard only in Ghost.
 
-Each week EpiNews also creates one newsletter **draft** tagged «النشرة الأسبوعية» (slug `weekly-newsletter`). Complete its editor sections, then publish it; `/tag/weekly-newsletter/rss/` feeds the external email service.
+`NEWSROOM_GHOST_ONLY=false` retains legacy generation policy, not an editorial UI. With `NEWSROOM_REQUIRE_APPROVAL=true`, new snapshots stay pending without automatic delivery intent; retired approval endpoints cannot release them. With approval false, legacy direct-publication intent remains. Do not disable approval as a draft-first shortcut or convert existing intent on a mode change. Historical migration requires a fresh inventory and explicitly approved IDs through the scoped operator procedure.
+
+Each week EpiNews also creates one newsletter **draft** tagged «النشرة الأسبوعية» (slug `weekly-newsletter`), automatically or through operator `digest-prepare`. Only delivered managed identities confirmed currently published in Ghost qualify; draft/scheduled/deleted/unconfirmed posts are excluded and failed reads fail closed. Original source date, otherwise generation date in the configured timezone, determines the news week, not Ghost publication date. Current edited titles, HTML-to-text bodies, canonical URLs and original-snapshot advisory context are frozen before selection; retries reuse them. Existing issues remain unchanged. Complete the manual medical-fact/advice sections in Ghost, then publish; `/tag/weekly-newsletter/rss/` feeds the external email service.
+
+For public newsletter navigation, create and publish a Ghost **Page** with slug `weekly-newsletter` and template **Newsletter**. Add primary navigation labels «النشرة الوبائية الاسبوعية» linking to `/weekly-newsletter/` and «النشرات السابقة» linking to `/tag/weekly-newsletter/`. Both Edition and SehaRadar provide the latest-issue page template and a dedicated native tag archive. The page renders the most recently published tagged issue; the archive lists every published issue by its epidemiological-week title, linking to its individual Ghost article, with native pagination for older weeks. Drafts and scheduled issues remain private; the latest-issue page explains when no issue has been published. Ghost serves the tag archive only once it has published issues. Publication order determines latest and archive order; retain the generated week/year in issue titles. Publishing a new tagged issue updates both views automatically, without editing the page body.
 
 Generation and initial delivery are independent. Do not retry model generation to fix delivery. EpiNews automatically creates newly eligible articles once and never updates existing Ghost articles. After handoff, Ghost is the sole article editor: edit headlines, bodies, tags, source citations, dates and publication state there. Initial attribution and capture time come from captured source records, not model claims. Source citations are ordinary editable Ghost content.
 
 New initial deliveries attempt an optional feature illustration using `IMAGE_MODEL` (default `gpt-image-2`) and `IMAGE_BASE_URL` (default `https://api.openai.com/v1`). An empty `IMAGE_API_KEY` falls back to `LLM_API_KEY` only for the same provider host; both stay server-side. Generation requests one landscape image and accepts bounded inline base64 PNG/JPEG/WebP only, never provider-returned image URLs. Saved image bytes and uploaded URLs live in the PostgreSQL outbox; uploaded files live in Ghost content. Missing or expired credentials and generation failures deliver without a picture; upload errors retry delivery without regenerating article text. Ordinary retries reuse saved images; an ambiguous upload can leave an orphan file. Articles with an illustration include an AI-illustration caption and alt text. After handoff, replace images in Ghost; EpiNews never overwrites them or backfills historical articles.
 
-`/admin/` retains read-only generation snapshots, not the current Ghost article. Ghost edits are not synchronized back. Story PATCH requests return 409. Use **تحرير في Ghost** when the story response supplies `ghost_post_id`; otherwise **فتح مقالات Ghost** opens `/ghost/#/posts/` so staff can locate the article. A confirmed delivery badge records the initial handoff, not whether Ghost still publishes the article or what its current text says. Ghost staff authentication is separate from the EpiNews token.
+Authenticated operator inspection retains read-only generation snapshots, not the current Ghost article. Ghost edits are not synchronized back. Story PATCH/approve/reject return 410 unconditionally in both modes. When the story response supplies `ghost_post_id`, open `/ghost/#/editor/post/{ghost_post_id}`; otherwise locate the article at `/ghost/#/posts/`. Confirmed delivery records initial handoff, not whether Ghost still publishes the article or its current text. Ghost staff authentication is separate from the operator token.
 
-Inspect the authenticated `/api/status` publication configuration, counts and activation timestamp, and each story's status/error/link in `/admin/`. Pending work waits for configuration; failed work retries with backoff. The authenticated `POST /api/stories/{id}/publication/retry` action schedules publication reconciliation without generating another story.
+Use operator `status`, `stories` and `story STORY_ID` to inspect authenticated publication configuration, counts, activation timestamp and per-story status/error/link. Pending work waits for configuration; failed work retries with backoff. Operator `publication-retry STORY_ID` uses authenticated `POST /api/stories/{id}/publication/retry` to schedule reconciliation without generating another story or force-creating a post.
 
 An uncertain remote write is not permission to create another post. PostgreSQL retains `integration_id`, `sent_revision` and the `mutation_pending` barrier. Ghost 6.22 generates its own post UUID and strips imported HTML comments, so reconciliation uses persisted **internal tags**:
 
 - Identity: name `#newsroom-<integration_id>`, slug `newsroom-<integration_id>`.
 - Sent revision: name `#newsroom-<integration_id>-r<sent_revision>`, with the corresponding slug without `#`.
 
-Both tags must have `visibility=internal`. Reconciliation requires exactly one matching post, whose ID must match the stored `ghost_id` when present. An uncertain initial creation can be acknowledged only when the post is published with the expected revision tag and no other revision tag under that identity. Missing proof leaves initial delivery blocked; retry only rechecks and never repeats the create. These markers prove delivery; they do not track later Ghost edits. Do not remove, rename or manually fabricate them.
+Both tags must have `visibility=internal`. Reconciliation requires exactly one matching post, whose ID must match the stored `ghost_id` when present. An uncertain initial creation requires the expected revision tag and no other revision tag under that identity. Draft-origin handoff can be acknowledged when Ghost reports draft, scheduled or published; legacy public intent requires published status. Missing proof leaves initial delivery blocked; retry only rechecks and never repeats the create. These markers prove delivery; they do not track later Ghost edits. Do not remove, rename or manually fabricate them.
 
 Previously confirmed handoff is terminal. Legacy pending or uncertain updates reconcile the existing identity without applying their queued content. A matching post retires that work even if staff changed its content, revision tags or publication state; an unproven newer revision is not recorded as delivered. A missing or mismatched identity cannot trigger a replacement create. Existing Ghost content is never overwritten to repair delivery state. Before intervening:
 
@@ -135,9 +147,9 @@ Rotate compromised integration keys in Ghost and private configuration together,
 
 Follow the coordinated backup/restore commands in the root README. Preserve all four named volumes: PostgreSQL, CD, Ghost MySQL and Ghost content. MySQL contains theme activation, publication settings, accounts and integration records; content contains uploaded media and installed theme files. PostgreSQL contains the activation boundary and outbox identities. Restore them together with writers stopped, then inspect with publishing disabled.
 
-Validate upgrades in a separate Compose project with its own ports and volumes. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin/` assets and authentication; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Never apply smoke overrides or `down -v` to the normal project.
+Validate upgrades in a separate Compose project with its own ports and volumes. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin`, `/admin/` and all deep/asset redirects to `/ghost/`; no bundled frontend assets; authenticated story PATCH/approve/reject HTTP 410 in both modes; retained operator authentication/recovery; Ghost staff login/editing/uploads; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Local retirement runtime verification remains pending, and final remote rollout requires explicit authorization. Never apply smoke overrides or `down -v` to the normal project.
 
-### Deployment verification — 2026-10-04
+### Deployment verification — 2026-10-04 (historical, before admin retirement)
 
 Verified using separate `newsroom-ghost-check` containers, disposable credentials, volumes and loopback port 19681. No normal-stack recreation or deployment secrets were used.
 
@@ -150,7 +162,7 @@ Verified using separate `newsroom-ghost-check` containers, disposable credential
 
 Visual finish review ran inline because this tool session had no subagent facility. Corrected the observed mobile control overlap, seeded signup link, and transparent paginated masthead; targeted confirmation passed. The detector's font/color advisories refer to the editorial palette; public Edition's separate local font and ink are explicitly documented in DESIGN.md. These checks do not verify SMTP delivery, live-provider generation, backend authentication or publication-outbox end-to-end behavior.
 
-### DNS recovery regression — SehaRadar-6ve.7
+### DNS recovery regression — SehaRadar-6ve.7 (historical, before admin retirement)
 
 Targeted check against the retained `newsroom-smoke` stack, with no smoke runner active:
 

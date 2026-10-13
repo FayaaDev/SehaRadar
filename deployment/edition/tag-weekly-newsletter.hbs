@@ -1,0 +1,21 @@
+{{!< default}}
+
+{{! Read: a native chronological list of published epidemiological-week issue titles, each opening its Ghost article; inherit the theme's reading column and focus styles. }}
+<main class="site-main">
+    <article class="single">
+        <header class="single-header gh-canvas">
+            <h1 class="single-title">النشرات الوبائية السابقة</h1>
+        </header>
+        <div class="single-content gh-content gh-canvas">
+            <p><a href="{{@site.url}}/weekly-newsletter/">قراءة أحدث نشرة</a></p>
+            <ul class="newsletter-archive-links">
+                {{#foreach posts}}
+                    <li><a href="{{url}}">{{title}}</a></li>
+                {{else}}
+                    <li>لم تُنشر نشرات بعد. ستظهر الأسابيع هنا بعد نشر نشراتها.</li>
+                {{/foreach}}
+            </ul>
+            {{pagination}}
+        </div>
+    </article>
+</main>

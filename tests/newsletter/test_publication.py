@@ -327,7 +327,7 @@ class PublicationTests(unittest.TestCase):
     def edit(self, story, text="Edited"):
         response = self.api.patch(f"/api/stories/{story['id']}", json={
             "headline": text, "body": text, "column_id": story["column_id"]})
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 410)
         self.assertIn("Ghost", response.json()["detail"])
         return next(item for item in self.api.get("/api/stories").json() if item["id"] == story["id"])
 
@@ -376,11 +376,11 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(self.row(story)["ghost_status"], "draft")
                 self.assertTrue(self.row(story)["ghost_only"])
                 self.assertNotIn("story_approved", [e["event"] for e in self.events(story)])
-                self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={}).status_code, 409)
+                self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={}).status_code, 410)
                 for action in ("approve", "reject"):
-                    self.assertEqual(self.api.post(f"/api/stories/{story['id']}/{action}").status_code, 409)
+                    self.assertEqual(self.api.post(f"/api/stories/{story['id']}/{action}").status_code, 410)
             self.assertIsNone(self.row(historical))
-            self.assertEqual(self.api.post(f"/api/stories/{historical['id']}/approve").status_code, 409)
+            self.assertEqual(self.api.post(f"/api/stories/{historical['id']}/approve").status_code, 410)
             with patch.dict(os.environ, {"GHOST_PUBLISHING_ENABLED": "false"}):
                 paused = self.generate()
                 self.assertEqual(self.row(paused)["ghost_status"], "draft")
@@ -388,8 +388,8 @@ class PublicationTests(unittest.TestCase):
         # Pending outbox-owned snapshots stay immutable even when mode is rolled back.
         os.environ["GHOST_PUBLISHING_ENABLED"] = "true"
         for action in ("approve", "reject"):
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/{action}").status_code, 409)
-        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={}).status_code, 409)
+            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/{action}").status_code, 410)
+        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={}).status_code, 410)
         self.assertTrue(process_publication(story_id=story["id"]))
         self.assertEqual(self.remote["status"], "draft")
         self.assertEqual(self.row(story)["assessment_tags"], ["jev-original-snapshot-unavailable"])
@@ -527,7 +527,7 @@ class PublicationTests(unittest.TestCase):
     def review(self, story):
         return next(item for item in self.api.get("/api/stories").json() if item["id"] == story["id"])
 
-    def test_editorial_approval_gates_publication_intent(self):
+    def test_legacy_approval_required_never_creates_automatic_intent(self):
         with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
             historical = self.generate()
             self.activate()
@@ -538,55 +538,37 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(self.api.get("/api/status").json()["review"],
                              {"required": True, "counts": {"pending": 2, "approved": 0, "rejected": 0}})
             self.assertNotIn("publication_queued", [event["event"] for event in self.events(story)])
-            # Rejection is reversible; approval is final.
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 200)
-            self.assertEqual(self.review(story)["review_status"], "rejected")
-            self.assertIsNotNone(self.review(story)["reviewed_at"])
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 409)
-            self.assertIsNone(self.row(story))
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve").status_code, 200)
-            self.assertEqual((self.row(story)["status"], self.row(story)["revision"]), ("pending", 1))
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve").status_code, 409)
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/reject").status_code, 409)
-            events = [event["event"] for event in self.events(story)]
-            self.assertEqual(events[-3:], ["story_rejected", "story_approved", "publication_queued"])
-            self.assertTrue(process_publication())
-            self.assertEqual(self.row(story)["status"], "published")
-            # Approving a story generated before activation never enqueues history.
-            self.assertEqual(self.api.post(f"/api/stories/{historical['id']}/approve").status_code, 200)
-            self.assertEqual(self.review(historical)["review_status"], "approved")
-            self.assertIsNone(self.row(historical))
-            for action in ("approve", "reject"):
-                self.assertEqual(self.api.post(f"/api/stories/999999/{action}").status_code, 404)
-            # Concurrent approvals create exactly one publication intent.
-            racing = self.generate()
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                codes = sorted(pool.map(lambda _: self.api.post(f"/api/stories/{racing['id']}/approve").status_code, range(4)))
-            self.assertEqual(codes, [200, 409, 409, 409])
-            with connect() as db:
-                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications WHERE story_id=%s",
-                                            (racing["id"],)).fetchone()["n"], 1)
-            self.assertEqual([event["event"] for event in self.events(racing)].count("publication_queued"), 1)
+            before = self.events(story)
+            for saved in (historical, story):
+                for action in ("approve", "reject"):
+                    self.assertEqual(self.api.post(f"/api/stories/{saved['id']}/{action}").status_code, 410)
+                self.assertEqual(self.review(saved)["review_status"], "pending")
+                self.assertIsNone(self.review(saved)["reviewed_at"])
+                self.assertIsNone(self.row(saved))
+            initialize()
+            self.assertFalse(process_publication())
+            self.assertEqual(self.events(story), before)
 
-    def test_pending_story_edits_and_draft_approval(self):
+    def historical_intent(self, story, status="draft"):
+        # Saved pre-retirement approval/outbox fixture; never use retired mutations.
+        with connect() as db:
+            db.execute("UPDATE newsletter_stories SET review_status='approved',reviewed_at=now() WHERE id=%s",
+                       (story["id"],))
+            db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,revision,ghost_status)
+                VALUES (%s,%s,1,%s)""", (story["id"], uuid4(), status))
+
+    def test_historical_draft_intent_preserves_content_and_reconciles_published_handoff(self):
         with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
             self.activate()
             story = self.generate()
             with connect() as db:
                 other = db.execute("INSERT INTO newsletter_columns(name) VALUES ('#الأوبئة') RETURNING id").fetchone()["id"]
             edit = {"headline": "عنوان محرر", "body": "فقرة أولى.\n\nفقرة ثانية.", "column_id": other}
-            response = self.api.patch(f"/api/stories/{story['id']}", json=edit)
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual({key: response.json()[key] for key in edit}, edit)
-            self.assertEqual(self.events(story)[-1]["event"], "story_edited")
-            for invalid in ({**edit, "column_id": 999999}, {**edit, "headline": " "}, {**edit, "extra": 1}, None):
-                with self.subTest(invalid=invalid):
-                    self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=invalid).status_code, 422)
-            self.assertEqual(self.review(story)["headline"], "عنوان محرر")
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve", json={"mode": "later"}).status_code, 422)
-            self.assertEqual(self.review(story)["review_status"], "pending")
-            self.assertEqual(self.api.post(f"/api/stories/{story['id']}/approve", json={"mode": "draft"}).status_code, 200)
-            self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edit).status_code, 409)
+            with connect() as db:
+                db.execute("UPDATE newsletter_stories SET headline=%s,body=%s,column_id=%s WHERE id=%s",
+                           (edit["headline"], edit["body"], other, story["id"]))
+            self.historical_intent(story)
+            self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edit).status_code, 410)
             self.assertEqual(self.row(story)["ghost_status"], "draft")
             self.assertTrue(process_publication())
             # Ghost receives the edited text as a draft; the topic loses its '#' to stay public.
@@ -597,7 +579,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(self.review(story)["ghost_status"], "draft")
             # An editor may publish the draft before EpiNews confirms the handoff.
             later = self.generate()
-            self.assertEqual(self.api.post(f"/api/stories/{later['id']}/approve", json={"mode": "draft"}).status_code, 200)
+            self.historical_intent(later)
             self.remote = None
             self.mode = "timeout-after"
             process_publication()
@@ -609,11 +591,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(sum(r.method == "POST" for r in self.calls), 2)
             # Publish-mode stories still require a published post to acknowledge.
             direct = self.generate()
-            self.assertEqual(self.api.post(f"/api/stories/{direct['id']}/approve").status_code, 200)
+            self.historical_intent(direct, "published")
             self.assertEqual(self.row(direct)["ghost_status"], "published")
-            rejected = self.generate()
-            self.assertEqual(self.api.post(f"/api/stories/{rejected['id']}/reject").status_code, 200)
-            self.assertEqual(self.api.patch(f"/api/stories/{rejected['id']}", json=edit).status_code, 409)
 
     def test_create_and_handoff_without_llm_configuration(self):
         self.activate()
@@ -1012,7 +991,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.api.get("/api/stories").json()[0]["headline"], headline)
         response = self.api.patch(f"/api/stories/{story['id']}", json={
             "headline": "ع" * 256, "body": "Body", "column_id": story["column_id"]})
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 410)
         self.edit(story, "ع" * 255)
         self.assertEqual(self.api.get("/api/stories").json()[0]["headline"], headline)
         self.assertIsNone(self.remote)
@@ -1391,7 +1370,7 @@ class PublicationTests(unittest.TestCase):
         try:
             response = self.api.patch(f"/api/stories/{story['id']}", json={
                 "headline": "Must roll back", "body": "Edit", "column_id": story["column_id"]})
-            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.status_code, 410)
             with connect() as db:
                 self.assertEqual(db.execute("SELECT headline FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone()["headline"], "Headline")
         finally:
@@ -1409,7 +1388,7 @@ class PublicationTests(unittest.TestCase):
             edit_path = f"/api/stories/{story['id']}"
             self.assertEqual(self.api.patch(edit_path).status_code, 401)
             rejected = self.api.patch(edit_path, headers={"Authorization": "Bearer test-token"})
-            self.assertEqual(rejected.status_code, 409)
+            self.assertEqual(rejected.status_code, 410)
             self.assertIn("Ghost", rejected.json()["detail"])
         with connect() as db:
             self.assertEqual(db.execute("SELECT status FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["status"], "complete")
@@ -1524,7 +1503,7 @@ class RealGhostTests(unittest.TestCase):
         self.assertEqual(row()["ghost_id"], original_id)
         ghost_smoke.public_check(row()["story_id"], state["editorial"][str(row()["story_id"])])
         response = api.patch(f"/api/stories/{row()['story_id']}", json={"headline": "Rejected edit", "body": "Updated body", "column_id": column})
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 410)
         current = posts()[0]
         ghost_request(self.client, "PUT", original_id + "/", params={"include": "tags", "formats": "html"},
                       json={"posts": [{"updated_at": current["updated_at"], "title": "Ghost editorial title", "status": "draft"}]})

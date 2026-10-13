@@ -102,7 +102,12 @@ def run():
                  request(FIXTURE + "/health")["assessment_requests"] > count)
             story = next(s for s in api("stories") if s["id"] == ids[1])
             api(f"stories/{ids[1]}", "PATCH", {"headline": story["headline"],
-                "column_id": story["column_id"], "body": "SYNTHETIC editorial correction"})
+                "column_id": story["column_id"], "body": "SYNTHETIC editorial correction"}, expected=410)
+            # Saved pre-retirement revision fixture exercises stale assessment fencing.
+            with connect() as db:
+                db.execute("UPDATE newsletter_stories SET body='SYNTHETIC historical correction',revision=revision+1 WHERE id=%s",
+                           (ids[1],))
+                a.freeze_assessment(db, ids[1])
             assert thread.is_alive()
             with connect() as db:
                 jobs.append(saved_job(db, source, saved))
@@ -127,7 +132,7 @@ def run():
              "activation": activation, "assessment_requests": request(FIXTURE + "/health")["assessment_requests"]}
     STATE.write_text(json.dumps(state))
     verify(state)
-    print("PASS: actual generation with Jev down; SDK malformed/error recovery; API retry/edit in flight; Jev remains down during Ghost smoke", flush=True)
+    print("PASS: actual generation with Jev down; SDK malformed/error recovery; API retry/retired edit in flight; historical stale-revision fencing; Jev remains down during Ghost smoke", flush=True)
 
 
 if __name__ == "__main__":

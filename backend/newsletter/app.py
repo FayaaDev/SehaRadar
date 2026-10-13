@@ -3,21 +3,21 @@ import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Path
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
 from psycopg.types.json import Jsonb
 
 from newsletter.db import connect, initialize, record_event
-from newsletter.services import (ServiceError, StoryInput, approval_required, cd_request, llm_configured, public_url,
+from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
-from newsletter.publication import configuration_error, enabled, ghost_only
+from newsletter.publication import configuration_error, enabled
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import request_send, social_error, targets
 from newsletter import assessment
@@ -77,11 +77,6 @@ class SourceInput(BaseModel):
     @classmethod
     def validate_url(cls, value):
         return public_url(value)
-
-
-class ApprovalInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: Literal["publish", "draft"] = "publish"
 
 
 class SocialInput(BaseModel):
@@ -381,40 +376,11 @@ def preference_calibration():
                           for (model, rubric), value in sorted(breakdown.items())]}
 
 
-def guard_snapshot_action(db, story):
-    if ghost_only() or (story["review_status"] == "pending" and db.execute(
-            "SELECT story_id FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()):
-        raise HTTPException(409, "Article editing and review belong to Ghost. The original generation snapshot is immutable.")
-
-
 @api.patch("/stories/{story_id}")
-def edit_story(story_id: int, payload: Annotated[dict | None, Body()] = None):
-    """Editors may correct a story only while it awaits review; afterwards Ghost owns edits."""
-    with connect() as db, db.transaction():
-        db.execute("SELECT pg_advisory_xact_lock(710301)")
-        story = require(db.execute("SELECT * FROM newsletter_stories WHERE id=%s FOR UPDATE",
-                                   (story_id,)).fetchone())
-        guard_snapshot_action(db, story)
-        # Review state decides first: delivered or decided stories are never edited here.
-        if story["review_status"] != "pending":
-            raise HTTPException(409, "Article editing belongs to Ghost. EpiNews retains the generation snapshot.")
-        try:
-            payload = StoryInput.model_validate(payload)
-        except ValidationError:
-            raise HTTPException(422, "Invalid request payload or identifier") from None
-        if not db.execute("SELECT id FROM newsletter_columns WHERE id=%s", (payload.column_id,)).fetchone():
-            raise HTTPException(422, "Invalid request payload or identifier")
-        if (story["headline"], story["body"], story["column_id"]) != (payload.headline, payload.body, payload.column_id):
-            db.execute("UPDATE newsletter_stories SET headline=%s,body=%s,column_id=%s,revision=revision+1 WHERE id=%s",
-                       (payload.headline, payload.body, payload.column_id, story_id))
-            if assessment.enabled() and assessment.configured_model() is not None:
-                queued = assessment.freeze_assessment(db, story_id)
-                if queued is None and db.execute("SELECT id FROM newsletter_assessments WHERE story_id=%s LIMIT 1",
-                                                  (story_id,)).fetchone():
-                    # Historical stories explicitly opted into assessment keep that intent after edits.
-                    assessment.freeze_assessment(db, story_id, request_id=uuid4())
-            record_event(db, story["job_id"], "story_edited")
-        return select_stories(db, " WHERE s.id=%s", (story_id,))[0]
+@api.post("/stories/{story_id}/approve")
+@api.post("/stories/{story_id}/reject")
+def retired_story_action():
+    raise HTTPException(410, "Article editing and review belong to Ghost. The original generation snapshot is immutable.")
 
 
 @api.post("/stories/{story_id}/assessment/retry")
@@ -438,48 +404,6 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
             if current["status"] != "failed" or assessment.retry_assessment(db, current["id"]) is None:
                 raise HTTPException(409, "Retry requires a failed current assessment; use a new request_id to reassess")
         return select_stories(db, " WHERE s.id=%s", (story_id,))[0]
-
-
-@api.post("/stories/{story_id}/approve")
-def approve_story(story_id: int, payload: ApprovalInput | None = None):
-    """Approval creates initial-delivery intent, once, for stories generated after activation.
-
-    `publish` makes the Ghost post public on delivery; `draft` hands Ghost a draft
-    for a final edit, published by an editor in Ghost.
-    """
-    ghost_status = "draft" if payload and payload.mode == "draft" else "published"
-    with connect() as db, db.transaction():
-        # Serialize with the publication activation boundary, as story completion does.
-        db.execute("SELECT pg_advisory_xact_lock(710301)")
-        story = require(db.execute("""SELECT id,job_id,review_status,created_at FROM newsletter_stories
-            WHERE id=%s FOR UPDATE""", (story_id,)).fetchone())
-        guard_snapshot_action(db, story)
-        if story["review_status"] == "approved":
-            raise HTTPException(409, "Story already approved")
-        db.execute("""UPDATE newsletter_stories SET review_status='approved',reviewed_at=clock_timestamp()
-            WHERE id=%s""", (story_id,))
-        record_event(db, story["job_id"], "story_approved")
-        queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status)
-            SELECT %s,%s,%s FROM newsletter_state WHERE id=1 AND publication_activated_at <= %s
-            ON CONFLICT (story_id) DO NOTHING RETURNING revision""",
-                            (story_id, uuid4(), ghost_status, story["created_at"])).fetchone()
-        if queued:
-            record_event(db, story["job_id"], "publication_queued", revision=queued["revision"])
-    return {"message": "Story approved"}
-
-
-@api.post("/stories/{story_id}/reject")
-def reject_story(story_id: int):
-    with connect() as db, db.transaction():
-        story = require(db.execute("SELECT id,job_id,review_status FROM newsletter_stories WHERE id=%s FOR UPDATE",
-                                   (story_id,)).fetchone())
-        guard_snapshot_action(db, story)
-        if story["review_status"] != "pending":
-            raise HTTPException(409, "Only stories awaiting review can be rejected")
-        db.execute("""UPDATE newsletter_stories SET review_status='rejected',reviewed_at=clock_timestamp()
-            WHERE id=%s""", (story_id,))
-        record_event(db, story["job_id"], "story_rejected")
-    return {"message": "Story rejected"}
 
 
 @api.post("/stories/{story_id}/publication/retry")

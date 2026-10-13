@@ -34,6 +34,26 @@ REAL_CLIENT = httpx.Client
 
 
 class ValidationTests(unittest.TestCase):
+    def test_retired_story_mutations_authenticate_without_payload_validation_or_database(self):
+        with patch.dict(os.environ, {"APP_TOKEN": "retirement-test"}), patch("newsletter.app.initialize"), patch(
+                "newsletter.app.connect", side_effect=AssertionError("Retired route touched database")), TestClient(app) as api:
+            for mode in ("false", "true"):
+                with patch.dict(os.environ, {"APP_TOKEN": "retirement-test", "NEWSROOM_GHOST_ONLY": mode}):
+                    for method, suffix in (("PATCH", ""), ("POST", "/approve"), ("POST", "/reject")):
+                        for body in (None, b"{}", b"[]", b"true", b'{"mode":"later","column_id":-1}', b"{invalid-json"):
+                            path = "/api/stories/99999999" + suffix
+                            for token, status in ((None, 401), ("wrong", 401), ("retirement-test", 410)):
+                                with self.subTest(mode=mode, method=method, suffix=suffix, body=body, token=token):
+                                    headers = {"Content-Type": "application/json"}
+                                    if token:
+                                        headers["Authorization"] = "Bearer " + token
+                                    response = api.request(method, path, content=body, headers=headers)
+                                    self.assertEqual(response.status_code, status, response.text)
+                                    if status == 401:
+                                        self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+                                    else:
+                                        self.assertIn("Ghost", response.json()["detail"])
+
     def test_event_fields_reject_untrusted_text_and_invalid_types(self):
         from unittest.mock import Mock
         db = Mock()
@@ -280,7 +300,7 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(process_one())
         story = self.api.get("/api/stories").json()[0]
         edited = {"headline": "Editorial headline", "body": "Preserved editorial body", "column_id": 2}
-        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edited).status_code, 409)
+        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edited).status_code, 410)
         watch = self.watches.pop(WATCH)
         self.assertEqual(self.api.post("/api/sync").status_code, 200)
         self.assertEqual([row["id"] for row in self.api.get("/api/sources").json()], [other_watch])
@@ -449,12 +469,12 @@ class BackendTests(unittest.TestCase):
         self.assertNotEqual(story["captured_at"], story["created_at"])
         edited = {"headline": "Editor headline", "body": "Editor body", "column_id": 2}
         response = self.api.patch(f"/api/stories/{story['id']}", json=edited)
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 410)
         self.assertIn("Ghost", response.json()["detail"])
         self.assertEqual(self.api.get("/api/stories").json()[0], story)
         self.assertEqual(self.api.post(f"/api/jobs/{job['id']}/retry").status_code, 409)
-        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={**edited, "column_id": 999}).status_code, 409)
-        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={**edited, "headline": " "}).status_code, 409)
+        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={**edited, "column_id": 999}).status_code, 410)
+        self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={**edited, "headline": " "}).status_code, 410)
         # Even an administratively requeued completed job must retain its snapshot.
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET status='pending',available_at=now()")
@@ -596,7 +616,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(len(self.api.get("/api/columns").json()), 1)
         self.assertEqual(self.api.delete("/api/columns/999").status_code, 404)
         self.assertEqual(self.api.patch("/api/columns/999", json={"name": "Missing"}).status_code, 404)
-        self.assertEqual(self.api.patch("/api/stories/999", json={"headline": "Missing", "body": "Body", "column_id": 1}).status_code, 404)
+        self.assertEqual(self.api.patch("/api/stories/999", json={"headline": "Missing", "body": "Body", "column_id": 1}).status_code, 410)
 
     def test_real_entrypoints_and_restart_persistence(self):
         self.client_patch.stop()
@@ -675,7 +695,7 @@ class BackendTests(unittest.TestCase):
                              {f"https://example.com/news/article-{i}" for i in range(3)})
             story = stories[0]
             edit = {"headline": "Persisted editor headline", "body": "Persisted body", "column_id": 2}
-            self.assertEqual(client.patch(f"/api/stories/{story['id']}", json=edit).status_code, 409)
+            self.assertEqual(client.patch(f"/api/stories/{story['id']}", json=edit).status_code, 410)
             stop(worker)
             stop(backend)
             start(backend_command)

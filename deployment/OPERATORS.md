@@ -5,6 +5,21 @@ Ghost-only rollout. Ghost `/ghost/` owns daily editing, publication, scheduling
 and discard. Commands below operate saved snapshots and independent pipeline
 queues; they never edit Ghost posts.
 
+`/admin`, `/admin/` and every legacy admin deep/asset link redirect to `/ghost/`;
+`frontend/` is archival and not bundled. Story PATCH/approve/reject are retired
+unconditionally with HTTP 410 in both modes. The authenticated commands below
+remain available; the CLI has no story-edit/approve/reject command. Local retirement
+runtime verification is pending for SehaRadar-kbs.6, and final remote rollout
+requires explicit user authorization.
+
+`NEWSROOM_GHOST_ONLY=true` remains an opt-in generation policy: newly
+activation-eligible stories receive automatic draft intent regardless of
+`NEWSROOM_REQUIRE_APPROVAL`. Legacy false has no editorial UI; approval-required
+snapshots stay pending without automatic intent or an approval endpoint, while
+approval-disabled generation retains direct-publication intent. Mode changes never
+reset existing intent or authorize historical backfill; use the scoped migration
+procedure only for explicitly approved IDs.
+
 ## Authenticated HTTP CLI
 
 Run from repository root with Python 3.10+; this CLI uses only the standard library.
@@ -104,9 +119,10 @@ uses first non-clear labels and predictions saved before first feedback; agreeme
 counts only confident directional predictions, with model/rubric and weekly cohorts.
 
 Manual digest preparation builds/resumes one draft for the completed news week.
-After the published-only digest integration is installed, only confirmed currently
-published Ghost posts qualify; failed Ghost reads fail closed. Verify that integration
-before Ghost-only rollout. Scheduled/draft/deleted posts must not qualify merely
+Only delivered managed identities confirmed currently published in Ghost qualify;
+failed Ghost reads fail closed. Freeze current edited content and canonical URLs
+before selection, using source date (otherwise generation date) for the news week,
+not Ghost publication date. Scheduled/draft/deleted posts must not qualify merely
 because handoff completed. Retry keeps frozen inputs and existing issue identity.
 Medical-fact/advice sections remain manual; no external email is sent.
 

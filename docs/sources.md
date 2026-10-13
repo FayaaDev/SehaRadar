@@ -1,6 +1,6 @@
 # Sources to test
 
-A clickable list of every suggested source, so you can test them one by one before adding them in **EpiNews → المصادر**. The list was compiled without live access, so some addresses may have moved.
+A clickable list of suggested sources to test before adding them through the authenticated [operator CLI](../deployment/OPERATORS.md#sources-watches-and-topics) (`source-add`) or ChangeDetection. The EpiNews source UI is retired; Ghost is the sole editorial dashboard. The list was compiled without live access, so some addresses may have moved.
 
 **How to test each source**
 
@@ -8,7 +8,7 @@ A clickable list of every suggested source, so you can test them one by one befo
 2. For feeds, click **Check** to run the W3C feed validator. "This is a valid RSS feed" (or Atom) means EpiNews can read it; warnings are usually harmless.
 3. Look at the newest date. If nothing is newer than about two weeks, the feed is stale: skip it.
 4. Open one article from the list. If it asks you to log in, pay or prove you are human, EpiNews will fail on it too.
-5. Tick the box in the **Result** column of your copy (or note it in the review checklist), then add the working ones in EpiNews. Remember that a new source's first check only records the existing articles; stories appear from the next new article onwards.
+5. Tick the box in the **Result** column of your copy (or note it in the review checklist), then add working sources with operator `source-add` or ChangeDetection import. Run operator `sync` after import. With `DISCOVERY_NEW_ONLY=true`, first discovery only records existing articles; later new articles are generated. Automatic Ghost draft intent additionally requires opt-in `NEWSROOM_GHOST_ONLY=true` and activation eligibility.
 
 ## Official health agencies
 
@@ -48,7 +48,7 @@ A clickable list of every suggested source, so you can test them one by one befo
 
 ## Adding many at once
 
-ChangeDetection's **Import** page (`http://your-server:5000` → Import) accepts one address per line. After importing, press **Sync sources** in EpiNews. Copy only the addresses that passed your test:
+ChangeDetection's **Import** page (default local `http://localhost:5000` → Import) accepts one address per line. After importing, run authenticated operator `sync`; it forces discovery and can enqueue generation, so it is not a read-only health check. Copy only addresses that passed your test:
 
 ```text
 https://www.who.int/rss-feeds/news-english.xml

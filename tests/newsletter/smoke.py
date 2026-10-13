@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+import httpx
 import psycopg
 from psycopg.rows import dict_row
 
@@ -100,18 +101,29 @@ def main():
     request(CD, headers={"x-api-key": "wrong"}, expected=(401, 403))
     print("PASS: backend/UI proxy auth and ChangeDetection API auth", flush=True)
 
-    page = request(UI + "/admin/")
+    with httpx.Client(follow_redirects=False, timeout=35) as client:
+        for path in ("/admin", "/admin/", "/admin/stories/999", "/admin/app.js", "/admin/styles.css",
+                     "/admin/assets/missing.js", "/admin/index.html?legacy=1"):
+            response = client.get(UI + path)
+            assert response.status_code == 308, (path, response.status_code)
+            assert response.headers["Location"] == "/ghost/", (path, response.headers.get("Location"))
+        response = client.get(UI + "/ghost/")
+        assert response.status_code == 200, response.status_code
+        assert "Content-Security-Policy" not in response.headers, "Retired admin CSP must not reach Ghost"
+    page = request(UI + "/ghost/")
     assert isinstance(page, str) and "<html" in page.lower()
     assets = Assets()
     assets.feed(page)
     assert any(urlsplit(url).path.endswith(".js") for url in assets.urls), assets.urls
     assert any(urlsplit(url).path.endswith(".css") for url in assets.urls), assets.urls
     for asset in assets.urls:
-        url = urljoin(UI + "/admin/", asset)
+        url = urljoin(UI + "/ghost/", asset)
         assert urlsplit(url).netloc == urlsplit(UI).netloc, f"Unexpected external asset: {url}"
-        content = request(url)
-        assert isinstance(content, str) and content.strip() and "<html" not in content.lower(), url
-    print("PASS: UI HTML, JavaScript and CSS assets", flush=True)
+        response = httpx.get(url, timeout=35)
+        assert response.status_code == 200 and response.text.strip(), url
+        expected_type = "javascript" if urlsplit(url).path.endswith(".js") else "text/css"
+        assert expected_type in response.headers.get("Content-Type", ""), url
+    print("PASS: direct admin/deep/asset 308 redirects; Ghost HTML, JavaScript and CSS; no retired admin CSP", flush=True)
 
     run = uuid4().hex
     source_url = SOURCE + "/source?run=" + run
@@ -171,8 +183,15 @@ def main():
         assert next(j for j in jobs(watch) if j["id"] == failed["id"])["attempts"] > failed["attempts"]
 
         edit = {"headline": "SYNTHETIC edited headline", "body": "SYNTHETIC editorial revision", "column_id": 2}
-        rejected = api(f"stories/{story['id']}", "PATCH", edit, expected=409)
+        rejected = api(f"stories/{story['id']}", "PATCH", edit, expected=410)
         assert "Ghost" in rejected["detail"]
+        for base in (BACKEND, UI):
+            for identifier in (story["id"], 99999999):
+                for method, suffix in (("PATCH", ""), ("POST", "/approve"), ("POST", "/reject")):
+                    path = base + f"/api/stories/{identifier}" + suffix
+                    request(path, method, {"mode": "invalid"}, expected=401)
+                    request(path, method, {"mode": "invalid"}, {"Authorization": "Bearer wrong"}, expected=401)
+                    request(path, method, {"mode": "invalid"}, AUTH, expected=410)
         api(f"jobs/{first_job['id']}/retry", "POST", expected=409)
         before = [(j["id"], j["snapshot_id"], j["raw_content"], j["attempts"]) for j in jobs(watch)]
         for _ in range(3):
@@ -187,7 +206,7 @@ def main():
         assert generated["column_id"] == 1 and failed["raw_content"].strip() in generated["body"]
         source = next(s for s in api("sources") if s["id"] == watch)
         assert source["last_capture"] and source["error"] is None
-        print("PASS: listing archive, two distinct article captures, synthetic classification, failure/retry, dedup, Ghost-only edit rejection and unchanged snapshot", flush=True)
+        print("PASS: listing archive, two distinct article captures, synthetic classification, failure/retry, dedup, authenticated retired mutations and unchanged snapshot", flush=True)
     finally:
         # Pause this run's watch even if an earlier assertion fails.
         request(FIXTURE + "/control", "POST", {"fail": False})

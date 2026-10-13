@@ -79,7 +79,7 @@ def publish(story_id):
 def reject_edit(story_id):
     before = next(s for s in api("stories") if s["id"] == story_id)
     rejected = api(f"stories/{story_id}", "PATCH", {"headline": "Rejected edit",
-                   "body": "Rejected body", "column_id": 2}, expected=409)
+                   "body": "Rejected body", "column_id": 2}, expected=410)
     assert "Ghost" in rejected["detail"]
     after = next(s for s in api("stories") if s["id"] == story_id)
     for key in ("headline", "body", "column_id", "source_title", "source_url", "captured_at", "source_published_at"):
@@ -248,8 +248,8 @@ def verify(state, *, retained=False):
         assert str(db.execute("SELECT publication_activated_at FROM newsletter_state").fetchone()["publication_activated_at"]) == state["activation"]
         actual = db.execute("SELECT id,attempts,status FROM newsletter_jobs ORDER BY id").fetchall()
     assert actual == state["jobs"], "Publication/recreation must not regenerate completed jobs"
-    for job_id, retained in state["events"].items():
-        assert api(f"jobs/{job_id}/events")[:len(retained)] == retained, "Pipeline events must survive publication/recreation"
+    for job_id, retained_events in state["events"].items():
+        assert api(f"jobs/{job_id}/events")[:len(retained_events)] == retained_events, "Pipeline events must survive publication/recreation"
     with connect() as db:
         for story_id in state["published"]:
             job = db.execute("SELECT j.id,j.xmin::text AS transaction FROM newsletter_jobs j JOIN newsletter_stories s ON s.job_id=j.id WHERE s.id=%s", (int(story_id),)).fetchone()

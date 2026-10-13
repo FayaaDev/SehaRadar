@@ -22,7 +22,6 @@ CMD ["python", "/app/newsroom-bootstrap.py"]
 FROM nginxinc/nginx-unprivileged:1.28.0-alpine AS ui
 COPY deployment/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chmod=755 deployment/19-ghost-origin.envsh /docker-entrypoint.d/19-ghost-origin.envsh
-COPY frontend/ /usr/share/nginx/html/admin/
 EXPOSE 8080
 
 # Edition ships compiled CSS/JS in this immutable upstream source archive.

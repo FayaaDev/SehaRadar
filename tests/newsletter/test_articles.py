@@ -347,7 +347,7 @@ class ArticleTests(unittest.TestCase):
             self.assertEqual(story["source_published_at"], "2024-02-29")
             edited = api.patch(f"/api/stories/{story['id']}", json={
                 "headline": "Editorial", "body": "Edited", "column_id": story["column_id"]})
-            self.assertEqual(edited.status_code, 409)
+            self.assertEqual(edited.status_code, 410)
             self.assertIn("Ghost", edited.json()["detail"])
             self.assertEqual(api.get("/api/stories").json()[0], story)
 

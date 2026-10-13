@@ -221,6 +221,33 @@ with client.open(ORIGIN + "/assets/images/seharadar-logo.png", timeout=15) as re
     assert response.status == 200 and response.headers["Content-Type"].startswith("image/png")
 with client.open(ORIGIN + "/assets/fonts/noto-naskh-arabic-arabic-400-normal.woff2", timeout=15) as response:
     assert response.status == 200 and len(response.read()) > 10000
+admin("pages/?source=html", "POST", {"pages": [{"title": "النشرة الوبائية الاسبوعية",
+      "slug": "weekly-newsletter", "custom_template": "custom-newsletter", "status": "published",
+      "html": "<p>تُعرض النشرة من المقالات المنشورة.</p>"}]}, 201)
+assert "لم تُنشر نشرة بعد" in request("/weekly-newsletter/")
+newsletter_posts = []
+for week in range(1, 14):
+    post = {"title": f"نشرة الاختبار | الأسبوع الوبائي {week} لعام 2026",
+            "slug": f"newsletter-week-{week}", "html": f"<p>newsletter-body-{week}</p>",
+            "tags": [{"name": "النشرة الأسبوعية", "slug": "weekly-newsletter"}],
+            "status": "published" if week <= 11 else "draft" if week == 12 else "scheduled",
+            "published_at": f"2026-09-{week:02d}T12:00:00.000Z" if week <= 11 else "2099-01-01T12:00:00.000Z"}
+    newsletter_posts.append(admin("posts/?source=html", "POST", {"posts": [post]}, 201)["posts"][0])
+for theme in ("edition-newsroom-ea97608", "seharadar-newsroom"):
+    admin("themes/" + theme + "/activate/", "PUT")
+    latest = request("/weekly-newsletter/")
+    assert "newsletter-body-11" in latest and "newsletter-body-10" not in latest, theme
+    archive = request("/tag/weekly-newsletter/")
+    assert "النشرات الوبائية السابقة" in archive, theme
+    assert "/newsletter-week-11/" in archive and "/tag/weekly-newsletter/page/2/" in archive, theme
+    assert "/newsletter-week-1/" in request("/tag/weekly-newsletter/page/2/"), theme
+    for private_week in (12, 13):
+        assert f"newsletter-body-{private_week}" not in latest, theme
+        assert f"/newsletter-week-{private_week}/" not in archive, theme
+    assert "newsletter-body-1" in request("/newsletter-week-1/"), theme
+for post in newsletter_posts:
+    admin("posts/" + post["id"] + "/", "DELETE", expected=204)
+assert "لم تُنشر نشرة بعد" in request("/weekly-newsletter/")
 docker("exec", GHOST, "sh", "-c", "touch /var/lib/ghost/content/images/seharadar-persistence-check")
 docker("rm", "-f", GHOST)
 start_ghost()
@@ -230,7 +257,9 @@ assert len(admin("posts/?limit=all")["posts"]) == 12
 assert next(item for item in admin("settings/")["settings"] if item["key"] == "locale")["value"] == "ar"
 docker("exec", GHOST, "test", "-f", "/var/lib/ghost/content/images/seharadar-persistence-check")
 assert "theme-story-1" in request("/page/2/")
+assert "لم تُنشر نشرة بعد" in request("/weekly-newsletter/")
 print("PASS: real Ghost/MySQL, both installed themes, ZIP upload, SehaRadar activation, empty feed, logo override,")
 print("single newest-featured/latest fallback lead, no first-page duplication, complete pagination, legacy/real media,")
 print("home/article/tag/static/pagination/404, local logo/fonts, and recreation persistence")
+print("newsletter latest/empty states, epiweek archive pagination, individual issues, draft/scheduled exclusion in both themes")
 print("Browser fixtures: " + ORIGIN + " (12 clearly labeled synthetic articles)")

@@ -110,7 +110,7 @@ def run(state):
                     (f'/api/stories/{story_id}/approve', 'POST', {'mode': 'draft'}),
                     (f'/api/stories/{story_id}/reject', 'POST', None)):
                 response = api.request(method, path, json=payload, headers={'Authorization': 'Bearer smoke-token'})
-                assert response.status_code == 409, (path, response.status_code)
+                assert response.status_code == 410, (path, response.status_code)
         with connect() as db:
             assert db.execute('SELECT * FROM newsletter_stories WHERE id=%s', (story_id,)).fetchone() == story
     print('PASS: atomic opt-in draft intent; pending/unreviewed immutable snapshots; real Admin unavailable/completed original-snapshot tags; no-image delivery', flush=True)

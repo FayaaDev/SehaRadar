@@ -87,6 +87,8 @@ shutil.copyfile(overlay / "public-post-class.hbs", theme / "partials/public-post
 # Keep Ghost's home/paged/private/font classes in a tag-free context; add public route classes.
 shutil.copyfile(overlay / "public-body-class.hbs", theme / "partials/public-body-class.hbs")
 shutil.copyfile(overlay / "error-404.hbs", theme / "error-404.hbs")
+for name in ("custom-newsletter.hbs", "tag-weekly-newsletter.hbs"):
+    shutil.copyfile(overlay / name, theme / name)
 shutil.copyfile(overlay / "newsroom-rtl.css", theme / "assets/css/newsroom-rtl.css")
 (theme / "assets/js").mkdir(exist_ok=True)
 shutil.copyfile(overlay / "PROVENANCE.md", theme / "NEWSROOM-PROVENANCE.md")

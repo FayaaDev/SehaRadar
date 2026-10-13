@@ -11,15 +11,22 @@ in Ghost → published-content weekly newsletter draft.**
 
 ### Authorization and ownership
 
-- Add an explicit opt-in `NEWSROOM_GHOST_ONLY=true` mode; keep existing installations
-  in their current mode until authorized rollout. In Ghost-only mode every new
+- Keep explicit opt-in `NEWSROOM_GHOST_ONLY=true` mode; keep existing installations
+  in their current generation mode until authorized rollout. In Ghost-only mode every new
   activation-eligible outbox row explicitly requests `ghost_status='draft'`,
   regardless of `NEWSROOM_REQUIRE_APPROVAL`. Never use disabling approval as a
   draft-first shortcut, never set a synthetic human approval timestamp.
 - Local `review_status='pending'` means an original generated snapshot, not a
   live Ghost review queue. Jev assesses this saved snapshot independently.
-  Disable legacy snapshot edits/approval/rejection in Ghost-only mode; additionally
-  guard any pending snapshot already owned by the delivery outbox in either mode.
+  Retire legacy story PATCH/approve/reject endpoints unconditionally with HTTP 410
+  in both modes. Saved snapshots remain immutable, including pending draft-origin
+  snapshots after a mode rollback; Ghost owns all article editing.
+- Admin retirement is independent of draft-mode opt-in: `/admin`, `/admin/` and
+  every admin deep/asset link redirect to `/ghost/`. `frontend/` remains archival
+  source and is not bundled in the UI image. Legacy `NEWSROOM_GHOST_ONLY=false`
+  has no editorial UI: approval-required generation leaves pending snapshots with
+  no automatic intent or approval endpoint; approval-disabled generation retains
+  legacy direct-publication intent. Neither mode change authorizes historical migration.
 - Persist story, completed job and draft intent atomically with current activation
   lock and claim fencing. No historical automatic backfill. Disabled publishing
   pauses delivery, not eligibility. Existing Ghost posts remain editor-owned;
@@ -82,15 +89,20 @@ in Ghost → published-content weekly newsletter draft.**
    take coherent PostgreSQL/MySQL/content backup with writers stopped, retain old
    images/routing and use the mandated SSH helper/deployment wrapper. Keep local
    worker held. Execute only approved migration IDs; record results and health.
-4. Retire `/admin` and all `/admin/` deep/asset links only after replacement and
-   rollback readiness are verified. Redirect to `/ghost/`, remove admin assets,
-   preserve authenticated operator APIs, canonical Ghost proxy and upload limits.
-   Do not apply the former admin CSP to Ghost. Update operational documentation.
+4. Verify retirement of `/admin` and all `/admin/` deep/asset links to `/ghost/`,
+   absence of bundled admin assets and unconditional HTTP 410 for story
+   PATCH/approve/reject in both modes. Preserve authenticated operator APIs,
+   canonical Ghost proxy and upload limits; never apply former admin CSP to Ghost.
+   Local retirement runtime verification is pending. Final remote rollout requires
+   explicit user authorization after replacement and rollback readiness checks.
+   Documentation changes alone do not establish deployed retirement.
 
 Rollback restores previous images/routing/configuration with writers held. Retain
 all added rows, snapshots and delivery markers; never resend an uncertain write,
 regenerate delivered snapshots or overwrite Ghost edits. Reverting mode must not
-make a draft-origin pending snapshot editable or approvable in EpiNews.
+make a draft-origin pending snapshot editable or approvable in EpiNews. Mode rollback
+does not restore the retired UI or endpoints; prior image/routing rollback is a
+separate explicitly authorized operation.
 
 ## Historical implementation record (superseded workflow)
 

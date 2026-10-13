@@ -1,5 +1,59 @@
 # Newsletter verification — 2026-10-03
 
+## Admin-retirement verification status — SehaRadar-kbs.6
+
+Local API/routing and isolated integration verification passed on **2026-10-13**.
+Ghost staff/editor and public-article browser checks passed; the homepage overflow
+was corrected and verified locally under `SehaRadar-kgx` below. Final remote rollout requires
+explicit user authorization. Records below preserve historical evidence; earlier
+admin UI, asset, editing and HTTP 409 checks do not establish retirement acceptance.
+
+Acceptance must verify `/admin`, `/admin/` and all admin deep/asset redirects to
+`/ghost/`, no bundled frontend assets, authenticated HTTP 410 for story
+PATCH/approve/reject in both modes, retained operator authentication/recovery, and
+Ghost staff login/editing/public pages/uploads at desktop/mobile widths. Draft-mode
+opt-in remains separate from unconditional UI/API retirement.
+
+- PostgreSQL-backed suite: 224 tests run, 222 passed and two opt-in real-Ghost tests
+  skipped. Both real-Ghost tests subsequently passed in the isolated smoke stack.
+- Isolated project `newsroom-smoke`, volume prefix
+  `newsroom-smoke-retirement-20261013`: direct 308 admin/deep/asset redirects,
+  absent bundled admin directory, Ghost HTML/JS/CSS, no inherited admin CSP,
+  operator authentication, retired mutation 410s, ingestion/retry/dedup,
+  fetch/article/browser/kernel boundaries, assessment, real Ghost image uploads,
+  editor ownership, outage/reconciliation and full store/service recreation passed.
+- Browser continuation: `/admin/` reached Ghost sign-in, the isolated smoke owner
+  signed in successfully, and a disposable draft accepted mixed Arabic/English
+  title/body edits and a feature-image upload. Reload preserved content and image;
+  a subsequent mobile title edit also persisted. Native editor controls remained
+  visible with no horizontal overflow at 1440×1000 and 390×844.
+- Existing synthetic published article title/date/body/citation-area rendering
+  inspected at both widths with no horizontal overflow. Its synthetic fixture
+  feature image did not decode in the browser; the separately uploaded real PNG
+  decoded and persisted in the native Ghost editor.
+- Edition smoke homepage rendered blank at both widths: Tiny Slider's hidden live
+  region uses `left:-160000px`, expanding RTL document width to 161312/160355px.
+  Temporarily removing that node from layout in browser memory restored the
+  visible mobile homepage and reduced width to 375px. No theme files changed;
+  accessible persistent correction and acceptance tracked as `SehaRadar-kgx`.
+- Browser screenshots: `retirement-editor-{desktop,mobile}.png`,
+  `retirement-article-{desktop,mobile}.png`, `retirement-public-{desktop,mobile}.png`
+  and `retirement-home-diagnostic-mobile.png` in the approved session temp directory.
+  Disposable browser draft ID: `6ace0cfad9823200011ba619`, retained only in smoke
+  Ghost as an unpublished verification artifact.
+- Normal backend recreation failed closed because local `APP_TOKEN` is empty;
+  normal-stack health acceptance remains blocked on private operator configuration.
+  Both normal and smoke workers are stopped. No remote rollout or commits.
+
+## Weekly newsletter navigation — 2026-10-13
+
+- `SehaRadar-a6d`: added native Ghost latest-issue page `/weekly-newsletter/` and dedicated tag archive `/tag/weekly-newsletter/`, with primary labels «النشرة الوبائية الاسبوعية» and «Prevoius NewsLetter». Archive links retain each issue's epidemiological week/year and use native pagination. Both themes inherit the templates; future published tagged issues update the views automatically.
+- User explicitly authorized publishing the existing synthetic week-41 issue (`6ace17d7d9823200011ba622`) only on `localhost:19080`. Its test notice now describes local publication; no email was sent. The sample week remains incomplete and the content synthetic.
+- Real Ghost/MySQL theme fixture passed latest/empty views, 11-week archive pagination, individual issues, draft/scheduled exclusion in both themes, and page persistence after recreation. Both themes compiled and passed all 160 GScan rules.
+- `SehaRadar-kgx`: the versioned RTL overlay now clips Tiny Slider's live region within a 1px box instead of placing it 160000px offscreen. `aria-live="polite"` remains. Desktop/mobile home, latest and archive have no horizontal overflow; mobile menu and latest/archive/individual links work.
+- Six screenshots inspected at 1440px/390px: `.uizze/review/newsletter-{home,latest,archive}-{1440,390}.png`. Independent read-only finish review: **SHIP** for the authorized local navigation scope. Detector returned no findings. Existing public theme identity remains unchanged.
+- Smoke Ghost recreation retained page, navigation and published test issue. Both normal and smoke workers remained stopped. No remote rollout or commit.
+
 ## Generated illustrations and Manfath lead — 2026-10-06
 
 - Backend/ghost images built; Edition and Manfath templates compiled and passed 160 GScan rules each. Compose configuration and whitespace checks passed.

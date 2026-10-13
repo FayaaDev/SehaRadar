@@ -1,9 +1,7 @@
 """Authenticated advisory API checks against disposable PostgreSQL schemas."""
 import os
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -45,10 +43,6 @@ class AssessmentApiTests(unittest.TestCase):
     def retry(self, story, **kwargs):
         return self.api.post(f'/api/stories/{story["id"]}/assessment/retry', **kwargs)
 
-    def edit(self, story, **changes):
-        return self.api.patch(f'/api/stories/{story["id"]}', json={
-            **{name: story[name] for name in ("headline", "body", "column_id")}, **changes})
-
     def complete(self, db, scores=(3, 3, 3), *, verdict="supported", confidence=0.9):
         claim = a.claim_assessment(db)
         self.assertIsNotNone(claim)
@@ -78,45 +72,47 @@ class AssessmentApiTests(unittest.TestCase):
         with connect() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 1)
 
-    def test_noop_actual_edits_and_atomic_enqueue(self):
+    def test_retired_mutations_preserve_all_review_states_and_downstream_rows(self):
+        with connect() as db:
+            stories = [self.story(db, review=review) for review in ("pending", "approved", "rejected")]
+            a.freeze_assessment(db, stories[0]["id"])
+            db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status)
+                VALUES (%s,%s,'draft')""", (stories[1]["id"], uuid4()))
+            tables = ("newsletter_stories", "newsletter_jobs", "newsletter_assessments",
+                      "newsletter_publications", "newsletter_events")
+            before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+        for mode in ("false", "true"):
+            for approval in ("false", "true"):
+                with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": mode, "NEWSROOM_REQUIRE_APPROVAL": approval}), \
+                        patch("newsletter.app.connect", side_effect=AssertionError("Retired route touched database")):
+                    for story_id in [story["id"] for story in stories] + [99999999]:
+                        for method, suffix in (("PATCH", ""), ("POST", "/approve"), ("POST", "/reject")):
+                            with self.subTest(mode=mode, approval=approval, story_id=story_id, method=method, suffix=suffix):
+                                response = self.api.request(method, f"/api/stories/{story_id}{suffix}", json={"mode": "invalid", "column_id": -1})
+                                self.assertEqual(response.status_code, 410, response.text)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before[table])
+
+    def test_historical_revision_fences_in_flight_assessment_and_keeps_frozen_brief(self):
         with connect() as db:
             story, row = self.queued(db)
-        response = self.edit(story)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["revision"], 1)
-        self.assertEqual(self.edit(story, column_id=99999).status_code, 422)
-        with patch.object(a, "freeze_assessment", side_effect=RuntimeError("enqueue failed")):
-            with self.assertRaises(RuntimeError):
-                self.edit(story, headline="Must roll back")
-        with connect() as db:
-            self.assertEqual(db.execute("SELECT * FROM newsletter_stories").fetchone(), story)
-            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_events").fetchone()["n"], 0)
-            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 1)
             claim = a.claim_assessment(db)
-        response = self.edit(story, headline="Corrected headline")
-        self.assertEqual(response.status_code, 200, response.text)
-        corrected = response.json()
-        self.assertEqual(corrected["revision"], 2)
-        self.assertEqual(corrected["assessment"]["story_revision"], 2)
-        self.assertEqual(corrected["assessment"]["status"], "pending")
-        with connect() as db:
+            # Historical pre-retirement revision, not an editor operation.
+            db.execute("UPDATE newsletter_stories SET headline='Historical correction',revision=2 WHERE id=%s",
+                       (story["id"],))
+            a.freeze_assessment(db, story["id"])
             a.finish_assessment(db, claim, {"fidelity": {"choice": "supported", "confidence": 0.9},
                 "scores": {name: {"score": 4} for name in a.WEIGHTS}, "eligible": True})
             old = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone()
             self.assertFalse(old["eligible"])
             self.assertEqual(old["brief"]["headline"], "Headline")
             self.complete(db)
-            other_column = db.execute("SELECT id FROM newsletter_columns WHERE id<>%s LIMIT 1",
-                                      (story["column_id"],)).fetchone()["id"]
-        self.assertTrue(self.listed(story)["assessment"]["eligible"])
-        for changes in ({"body": "Corrected brief"}, {"column_id": other_column}):
-            response = self.edit(corrected, **changes)
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["revision"], corrected["revision"] + 1)
-            corrected = response.json()
-        with connect() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications").fetchone()["n"], 0)
             self.assertEqual(db.execute("SELECT status FROM newsletter_jobs").fetchone()["status"], "complete")
+        current = self.listed(story)
+        self.assertEqual((current["revision"], current["assessment"]["story_revision"]), (2, 2))
+        self.assertTrue(current["assessment"]["eligible"])
 
     def test_status_scores_and_outdated_projection(self):
         with connect() as db:
@@ -148,8 +144,10 @@ class AssessmentApiTests(unittest.TestCase):
         with patch.dict(os.environ, {"TYPESAFE_MODEL": "jev-1.14.0"}):
             self.assertEqual(self.listed(story)["assessment"]["status"], "outdated")
             self.assertFalse(self.listed(story)["assessment"]["eligible"])
-        with patch.dict(os.environ, {"TYPESAFE_ENABLED": "false"}):
-            edited = self.edit(story, body="New brief").json()
+        with connect() as db:
+            db.execute("UPDATE newsletter_stories SET body='Historical revised brief',revision=2 WHERE id=%s",
+                       (story["id"],))
+        edited = self.listed(story)
         self.assertEqual(edited["assessment"]["status"], "outdated")
         self.assertFalse(edited["assessment"]["eligible"])
 
@@ -183,7 +181,9 @@ class AssessmentApiTests(unittest.TestCase):
         self.assertEqual(self.retry(other).status_code, 409)
         self.assertEqual(self.retry(other, json=request).status_code, 409)
         self.assertEqual(self.retry(other, json={"request_id": str(uuid4())}).status_code, 200)
-        self.assertEqual(self.edit(story, body="Edited brief").status_code, 200)
+        with connect() as db:
+            db.execute("UPDATE newsletter_stories SET body='Historical revision',revision=2 WHERE id=%s",
+                       (story["id"],))
         self.assertEqual(self.retry(story, json=request).status_code, 409)
         with patch.dict(os.environ, {"TYPESAFE_ENABLED": "false"}):
             self.assertEqual(self.retry(story, json={"request_id": str(uuid4())}).status_code, 409)
@@ -212,75 +212,43 @@ class AssessmentApiTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in self.api.get("/api/stories").json()],
                          sorted([r["id"] for r in response.json()], reverse=True))
 
-    def test_manual_review_independent_and_reviewed_retry_blocked(self):
+    def test_historical_review_states_block_assessment_retry(self):
         with connect() as db:
             missing = self.story(db)
             failed, row = self.queued(db)
             a.fail_assessment(db, a.claim_assessment(db))
-            db.execute("UPDATE newsletter_state SET publication_activated_at=now()-interval '1 day'")
+            db.execute("UPDATE newsletter_stories SET review_status='approved',reviewed_at=now()")
         for story in (missing, failed):
-            response = self.api.post(f'/api/stories/{story["id"]}/approve', json={"mode": "draft"})
-            self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(self.retry(story, json={"request_id": str(uuid4())}).status_code, 409)
-            self.assertEqual(self.edit(story).status_code, 409)
             self.assertFalse(self.listed(story)["assessment"]["eligible"])
         with connect() as db:
-            rejected = self.story(db)
-        self.assertEqual(self.api.post(f'/api/stories/{rejected["id"]}/reject').status_code, 200)
+            rejected = self.story(db, review="rejected")
         self.assertEqual(self.retry(rejected, json={"request_id": str(uuid4())}).status_code, 409)
         with connect() as db:
-            self.assertEqual(db.execute("SELECT ghost_status FROM newsletter_publications").fetchall(),
-                             [{"ghost_status": "draft"}, {"ghost_status": "draft"}])
+            self.assertEqual(db.execute("SELECT ghost_status FROM newsletter_publications").fetchall(), [])
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 1)
 
-    def test_concurrent_edits_queue_once_and_historical_requires_opt_in(self):
+    def test_concurrent_historical_reassessment_queues_once_with_explicit_opt_in(self):
         with connect() as db:
-            story, row = self.queued(db)
             historical = self.story(db)
             db.execute("UPDATE newsletter_stories SET created_at=now()-interval '1 year' WHERE id=%s",
                        (historical["id"],))
-        barrier = Barrier(2)
+        request_id = str(uuid4())
 
-        def edit(_):
-            barrier.wait(timeout=10)
+        def retry(_):
             with TestClient(app, headers={"Authorization": "Bearer api-test"}) as client:
-                return client.patch(f'/api/stories/{story["id"]}', json={
-                    "headline": "Concurrent correction", "body": story["body"], "column_id": story["column_id"]})
+                return client.post(f'/api/stories/{historical["id"]}/assessment/retry', json={"request_id": request_id})
 
+        self.assertEqual(self.retry(historical).status_code, 409)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            responses = list(pool.map(edit, range(2)))
+            responses = list(pool.map(retry, range(2)))
         for response in responses:
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["revision"], 2)
+            self.assertEqual(response.json()["revision"], 1)
+        self.assertEqual(responses[0].json()["assessment"]["id"], responses[1].json()["assessment"]["id"])
         with connect() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments WHERE story_id=%s",
-                                       (story["id"],)).fetchone()["n"], 2)
-        edited = self.edit(historical, body="Historical correction")
-        self.assertEqual(edited.status_code, 200, edited.text)
-        self.assertEqual(edited.json()["assessment"]["status"], "not_assessed")
-        self.assertEqual(self.retry(historical, json={"request_id": str(uuid4())}).status_code, 200)
-        edited = self.edit(edited.json(), body="Second historical correction")
-        self.assertEqual(edited.status_code, 200, edited.text)
-        self.assertEqual((edited.json()["revision"], edited.json()["assessment"]["story_revision"]), (3, 3))
-        self.assertEqual(edited.json()["assessment"]["status"], "pending")
-
-    def test_edit_acquires_activation_lock_before_story_lock(self):
-        with connect() as db:
-            story, row = self.queued(db)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            with connect() as db, db.transaction():
-                db.execute("SELECT pg_advisory_xact_lock(710301)")
-                future = pool.submit(self.edit, story, body="Lock-order correction")
-                deadline = time.monotonic() + 5
-                while not db.execute("""SELECT pid FROM pg_locks WHERE locktype='advisory'
-                        AND classid=0 AND objid=710301 AND NOT granted""").fetchone():
-                    self.assertLess(time.monotonic(), deadline, "API did not wait for activation lock")
-                    time.sleep(0.01)
-                # A story-first edit would hold this lock while waiting for the advisory lock.
-                db.execute("SELECT id FROM newsletter_stories WHERE id=%s FOR UPDATE NOWAIT", (story["id"],))
-            response = future.result(timeout=10)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["assessment"]["story_revision"], 2)
+                                       (historical["id"],)).fetchone()["n"], 1)
 
 
 if __name__ == "__main__":
