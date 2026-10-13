@@ -39,7 +39,7 @@ class CalendarTests(unittest.TestCase):
             self.assertEqual(content["headline"], post["title"])
             for change in ({"title": " "}, {"title": "x" * 256}, {"title": None},
                            {"html": "<script>37 حالة</script>"}, {"html": "x" * (digest.MAX_HTML + 1)},
-                           {"html": "<p>" + "x" * (digest.MAX_BODY + 1) + "</p>"}, {"html": None},
+                           {"html": None},
                            *({"url": url} for url in ("https://other.test/a/", "http://news.test/a/",
                                "https://news.test/p/preview/", "https://news.test/a/?token=secret",
                                "https://news.test/a/#fragment", "https://user@news.test/a/",
@@ -48,10 +48,10 @@ class CalendarTests(unittest.TestCase):
                 with self.subTest(change=change), self.assertRaises(ServiceError):
                     digest.current_content({**post, **change})
 
-    def test_publication_filter_precedes_candidate_cap_and_reads_fail_closed(self):
+    def test_publication_filter_reads_all_candidates_and_fails_closed(self):
         rows = [{"id": i, "topic": "صحة", "source_title": "WHO", "source_url": "https://who.test/a/",
                  "source_published_at": None, "news_date": date(2026, 10, 4), "prediction": None,
-                 "integration_id": uuid4(), "ghost_id": None} for i in range(5)]
+                  "integration_id": uuid4(), "ghost_id": None} for i in range(4)]
         posts = [None, {"status": "draft"}, {"status": "scheduled"},
                  {"status": "published", "title": "محرر", "html": "<p>42 حالة</p>",
                   "url": "https://news.test/edited/"}]
@@ -59,7 +59,7 @@ class CalendarTests(unittest.TestCase):
         db = MagicMock()
         db.execute.return_value = iter(rows)
         with patch.dict(os.environ, {"GHOST_API_URL": "http://ghost:2368", "GHOST_PUBLIC_URL": "https://news.test",
-                                     "GHOST_ADMIN_API_KEY": KEY}), patch.object(digest, "MAX_STORIES", 1), \
+                                     "GHOST_ADMIN_API_KEY": KEY}), \
                 patch.object(digest, "lookup", side_effect=posts) as lookup:
             selected = digest.stories_for(db, date(2026, 10, 4), date(2026, 10, 10))
             self.assertEqual([s["id"] for s in selected], [3])
@@ -173,6 +173,15 @@ class CalendarTests(unittest.TestCase):
         with patch.dict(os.environ, {"NEWSLETTER_WEEKDAY": "khamis"}), self.assertRaises(ServiceError):
             digest.scheduled_weekday()
 
+    def test_source_links_never_fall_back_to_canonical_or_unsafe_urls(self):
+        for url in ("", "javascript:alert(1)", "https://user:secret@who.test/a", "http://localhost/a",
+                    "http://127.0.0.1/a", "http://10.0.0.1/a", "http://[::1]/a", "http://ghost/a",
+                    "https://who.test/a%0a", "https://who.test/a%5cb", "https://who.test:0/a"):
+            with self.subTest(url=url):
+                self.assertEqual(digest.link({"source_url": url, "publication_url": "http://private/p/secret/"}, "Title"), "Title")
+        self.assertEqual(digest.link({"source_url": "https://who.test/a?x=1&y=2"}, "Title"),
+                         '<a href="https://who.test/a?x=1&amp;y=2">Title</a>')
+
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required for PostgreSQL integration")
 class DigestTests(unittest.TestCase):
@@ -246,8 +255,8 @@ class DigestTests(unittest.TestCase):
             story = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,created_at)
                 VALUES (%s,%s,%s,%s,%s) RETURNING id""", (job, column, headline, body, generated)).fetchone()["id"]
             identity = uuid4()
-            db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,status,ghost_status,publication_url,published_revision)
-                VALUES (%s,%s,'published',%s,%s,1)""", (story, identity, ghost_status, f"https://news.test/s{story}/"))
+            db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,status,ghost_status,publication_url,published_revision,delivered_at)
+                VALUES (%s,%s,'published',%s,%s,1,now())""", (story, identity, ghost_status, f"https://news.test/s{story}/"))
             slug = "newsroom-" + str(identity)
             self.managed[slug] = {"id": uuid4().hex[:24], "title": headline,
                 "html": "".join("<p>" + html.escape(p) + "</p>" for p in body.split("\n\n")),
@@ -273,17 +282,59 @@ class DigestTests(unittest.TestCase):
         if request.method == "GET":
             if self.mode == "ghost-read-failure":
                 return httpx.Response(503)
+            if "filter" not in request.url.params:
+                self.assertEqual(request.url.params["formats"], "html,lexical")
+                document = {"root": {"type": "root", "children": [
+                    {"type": "html", "version": 1, "html": self.remote["html"]},
+                    {"type": "paragraph", "version": 1, "children": [
+                        {"type": "text", "text": "Native editor text", "format": 1, "version": 1}]}]}}
+                self.editor_document = document
+                date_header = "Tue, 13 Oct 2026 00:00:00 GMT"
+                if self.mode == "same-second":
+                    self.native_reads = getattr(self, "native_reads", 0) + 1
+                    if self.native_reads == 1:
+                        self.remote["html"] += "<p>Same-second native note</p>"
+                    else:
+                        date_header = "Tue, 13 Oct 2026 00:00:01 GMT"
+                return httpx.Response(200, headers={"Date": date_header},
+                    json={"posts": [{**self.remote, "html": document["root"]["children"][0]["html"],
+                                     "lexical": json.dumps(document)}]})
             slug = request.url.params["filter"].removeprefix("tag:")
             if slug in self.managed:
                 return httpx.Response(200, json={"posts": [self.managed[slug]]})
             found = self.remote and any(t["slug"] == slug for t in self.remote["tags"])
             return httpx.Response(200, json={"posts": [self.remote] if found else []})
-        self.assertEqual(request.method, "POST", "Newsletter drafts are never updated")
+        if request.method == "PUT":
+            data = json.loads(request.content)["posts"][0]
+            self.assertEqual(request.url.path, "/ghost/api/admin/posts/" + self.remote["id"] + "/")
+            self.assertEqual(set(data), {"lexical", "updated_at"})
+            document = json.loads(data["lexical"])
+            self.assertEqual(document["root"]["children"][1], self.editor_document["root"]["children"][1])
+            if self.mode == "conflict":
+                self.remote["html"] += "<p>Concurrent editor note</p>"
+                self.remote["updated_at"] = "2026-10-09T00:00:00.000Z"
+                return httpx.Response(409)
+            self.assertEqual(data["updated_at"], self.remote["updated_at"])
+            with connect() as db:
+                frozen = db.execute("SELECT * FROM newsletter_digests").fetchone()
+            self.assertTrue(frozen["mutation_pending"])
+            self.assertEqual(frozen["pending_update"]["payload"], data)
+            with self.assertRaisesRegex(ServiceError, "already running"):
+                digest.build_digest(self.issued)
+            if self.mode == "put-timeout-before":
+                raise httpx.ReadTimeout("lost")
+            self.remote.update(html=document["root"]["children"][0]["html"], updated_at="2026-10-10T00:00:00.000Z")
+            if self.mode == "put-timeout-after":
+                raise httpx.ReadTimeout("lost")
+            return httpx.Response(200, json={"posts": [self.remote]})
+        self.assertEqual(request.method, "POST")
         if self.mode == "timeout-before":
             raise httpx.ReadTimeout("lost")
         data = json.loads(request.content)["posts"][0]
         self.assertIsNone(self.remote, "Duplicate POST")
-        self.remote = {**data, "id": uuid4().hex[:24], "url": "https://news.test/p/preview/",
+        markup = json.loads(data["lexical"])["root"]["children"][0]["html"]
+        self.remote = {**data, "html": "<!--kg-card-begin: html-->" + markup + "<!--kg-card-end: html-->",
+                       "id": uuid4().hex[:24], "url": "https://news.test/p/preview/",
                        "updated_at": "2026-10-08T00:00:00.000Z",
                        "tags": [{"id": uuid4().hex[:24], **t, "visibility": "internal" if t["name"].startswith("#") else "public"}
                                 for t in data["tags"]]}
@@ -335,10 +386,9 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(selected["headline"], "عنوان بعد التحرير")
         self.assertEqual(selected["body"], "42 حالة مؤكدة.")
         self.assertEqual(selected["ghost_status"], "published")
-        self.assertIn('href="https://news.test/now-public/"', row["html"])
-        self.managed.clear()
-        with patch("newsletter.digest.lookup", side_effect=AssertionError("Delivered issues remain unchanged")):
-            self.assertEqual(digest.build_digest(self.issued), row)
+        self.assertIn('href="https://who.test/a"', row["html"])
+        self.assertNotIn("https://news.test/now-public/", row["html"])
+        self.assertEqual(digest.build_digest(self.issued)["revision"], row["revision"])
         self.assertEqual(self.posts(), 1)
 
     def test_ghost_read_errors_fail_without_freezing_or_generating(self):
@@ -547,13 +597,189 @@ class DigestTests(unittest.TestCase):
         self.assertEqual("تقويم التوعية الصحية" in body, bool(digest.awareness_days(self.issued)))
         self.assertIn("&lt;script&gt;", body)
         self.assertNotIn("<script>", body)
-        self.assertIn(f'href="https://news.test/s{self.stories["cholera"]}/"', body)
+        self.assertIn('href="https://who.test/a"', body)
         self.assertNotIn(f'https://news.test/s{self.stories["draft"]}/', body)
         self.assertTrue(body.startswith(f"<!--kg-card-begin: html--><p><strong>الأسبوع الوبائي {self.week[1]} لعام {self.week[0]}</strong>"))
         self.assertEqual(self.remote["title"], f"نشرة رادار صحة | الأسبوع الوبائي {self.week[1]} لعام {self.week[0]}")
         later = min(self.issued + timedelta(days=1), self.week[3] + timedelta(days=7))
         self.assertEqual(digest.build_digest(later)["status"], "delivered")
         self.assertEqual(self.posts(), 1)
+
+    def approve_late(self):
+        post = next(p for p in self.managed.values() if p["title"] == "مسودة لم تُنشر")
+        post.update(status="published", title="Late edited title", html="<p>Full first paragraph.</p><p>Full second paragraph.</p>",
+                    published_at=self.issued.isoformat())
+        return post
+
+    def puts(self):
+        return sum(r.method == "PUT" for r in self.calls)
+
+    def test_all_articles_over_forty_include_full_text_without_model(self):
+        body = "Complete text " * 1000 + "\n\nFinal paragraph."
+        for index in range(45):
+            self.story(f"Edited title {index}", body + str(index), self.week[2])
+        with patch.dict(os.environ, {"LLM_API_KEY": ""}):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["story_count"], 47)
+        self.assertEqual(self.selection_requests, [])
+        for index in range(45):
+            self.assertIn(f"Edited title {index}", row["managed_html"])
+            self.assertIn("<p>Final paragraph." + str(index) + "</p>", row["managed_html"])
+        self.assertNotIn("https://news.test/", row["html"])
+        self.assertEqual(row["managed_html"].count(digest.SECTION_BEGIN), 1)
+
+    def test_bounded_highlights_do_not_bound_complete_articles(self):
+        ids = [self.story(f"Extra {i}", f"Full article {i}.", self.week[2]) for i in range(45)]
+        self.model = {"intro": "مقدمة", "top_story_ids": [ids[-1]]}
+        row = digest.build_digest(self.issued)
+        self.assertEqual(len(self.supplied), digest.MAX_HIGHLIGHTS)
+        self.assertEqual(row["story_count"], 47)
+        self.assertIn("Full article 0.", row["managed_html"])
+        self.assertIn("37 حالة", row["managed_html"])
+
+    def test_late_approval_updates_same_published_issue_preserving_editor_content(self):
+        original = digest.build_digest(self.issued)
+        self.remote.update(status="published", url="https://news.test/weekly-issue/", title="Human issue title")
+        self.remote["html"] = "<p>Human introduction</p>" + self.remote["html"] + "<p>Human advice</p>"
+        self.approve_late()
+        updated = digest.build_digest(self.issued)
+        self.assertEqual((updated["story_count"], updated["revision"], self.posts(), self.puts()), (3, 2, 1, 1))
+        self.assertEqual(updated["ghost_id"], original["ghost_id"])
+        self.assertEqual(updated["integration_id"], original["integration_id"])
+        self.assertEqual(self.remote["status"], "published")
+        self.assertEqual(self.remote["url"], "https://news.test/weekly-issue/")
+        self.assertEqual(self.remote["title"], "Human issue title")
+        for text in ("Human introduction", "Human advice", "Full first paragraph.", "Full second paragraph."):
+            self.assertIn(text, self.remote["html"])
+        self.assertEqual(self.remote["html"].count(digest.SECTION_BEGIN), 1)
+        digest.build_digest(self.issued)
+        self.assertEqual(self.puts(), 1)
+
+    def test_uncertain_update_reconciles_frozen_revision_without_second_write(self):
+        digest.build_digest(self.issued)
+        post = self.approve_late()
+        self.mode = "put-timeout-after"
+        failed = digest.build_digest(self.issued)
+        self.assertTrue(failed["mutation_pending"])
+        self.assertIsNotNone(failed["pending_update"])
+        post["html"] = "<p>Subsequent article edit</p>"
+        self.remote["html"] += "<p>Subsequent issue edit</p>"
+        self.mode = "ok"
+        with patch.object(digest, "stories_for", side_effect=AssertionError("Reconcile before refreezing")):
+            resumed = digest.build_digest(self.issued)
+        self.assertEqual((resumed["status"], resumed["story_count"], resumed["revision"]), ("delivered", 3, 2))
+        self.assertFalse(resumed["mutation_pending"])
+        self.assertIsNone(resumed["pending_update"])
+        self.assertIn("Full second paragraph.", resumed["managed_html"])
+        self.assertIn("Subsequent issue edit", self.remote["html"])
+        self.assertEqual((self.posts(), self.puts()), (1, 1))
+
+    def test_uncertain_unconfirmed_update_never_resends_or_recreates(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        self.mode = "put-timeout-before"
+        failed = digest.build_digest(self.issued)
+        self.mode = "ok"
+        for _ in range(2):
+            row = digest.build_digest(self.issued)
+            self.assertEqual(row["status"], "blocked")
+            self.assertTrue(row["mutation_pending"])
+            self.assertEqual(row["pending_update"], failed["pending_update"])
+        self.assertEqual((self.posts(), self.puts()), (1, 1))
+
+    def test_ghost_conflict_rebases_frozen_inputs_without_losing_concurrent_edit(self):
+        digest.build_digest(self.issued)
+        post = self.approve_late()
+        self.mode = "conflict"
+        rejected = digest.build_digest(self.issued)
+        self.assertFalse(rejected["mutation_pending"])
+        self.assertIsNotNone(rejected["pending_update"])
+        post["html"] = "<p>Later source edit</p>"
+        self.mode = "ok"
+        row = digest.build_digest(self.issued)
+        self.assertEqual(row["status"], "delivered")
+        self.assertIn("Concurrent editor note", self.remote["html"])
+        self.assertIn("Full second paragraph.", row["managed_html"])
+        self.assertNotIn("Later source edit", row["managed_html"])
+        self.assertEqual((self.posts(), self.puts()), (1, 2))
+
+    def test_same_second_version_refetch_preserves_edits_before_put(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        self.remote["updated_at"] = "2026-10-13T00:00:00.000Z"
+        self.mode = "same-second"
+        with patch.object(digest.time, "sleep") as wait:
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["status"], "delivered")
+        wait.assert_called_once_with(1.05)
+        self.assertEqual(self.native_reads, 2)
+        self.assertIn("Same-second native note", self.remote["html"])
+        self.assertEqual(self.puts(), 1)
+
+    def test_human_edits_inside_managed_section_and_duplicate_markers_block_updates(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        original = self.remote["html"]
+        for markup in (original.replace("جميع أخبار الأسبوع", "Human edited heading"),
+                       original + digest.SECTION_BEGIN + digest.SECTION_END):
+            self.remote["html"] = markup
+            row = digest.build_digest(self.issued)
+            self.assertEqual(row["status"], "blocked")
+            self.assertEqual(self.remote["html"], markup)
+        self.assertEqual(self.puts(), 0)
+
+    def test_worker_hook_refreshes_historical_issues_with_creation_disabled(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        with connect() as db:
+            db.execute("UPDATE newsletter_digests SET updated_at=now()-interval '2 hours'")
+        with patch.dict(os.environ, {"NEWSLETTER_WEEKDAY": "", "NEWSLETTER_EPI_WEEK": "iso"}), \
+                patch.object(digest, "local_today", return_value=self.issued + timedelta(days=21)):
+            digest.scheduled_digest()
+        self.assertEqual((self.posts(), self.puts()), (1, 1))
+        with connect() as db:
+            row = db.execute("SELECT * FROM newsletter_digests").fetchone()
+        self.assertEqual(row["story_count"], 3)
+        self.assertEqual(row["epi_system"], "mmwr")
+
+    def test_additive_migration_does_not_adopt_or_overwrite_existing_issue(self):
+        original = digest.build_digest(self.issued)
+        self.remote["html"] = "<p>Entirely human-managed legacy issue</p>"
+        with connect() as db:
+            db.execute("""ALTER TABLE newsletter_digests DROP COLUMN managed_html,
+                DROP COLUMN revision,DROP COLUMN pending_update""")
+        initialize()
+        self.approve_late()
+        with patch.object(digest, "lookup", side_effect=AssertionError("Legacy issue must not be adopted")):
+            migrated = digest.build_digest(self.issued)
+        self.assertEqual(migrated["ghost_id"], original["ghost_id"])
+        self.assertEqual(migrated["integration_id"], original["integration_id"])
+        self.assertIsNone(migrated["managed_html"])
+        self.assertIsNone(migrated["pending_update"])
+        self.assertEqual(self.remote["html"], "<p>Entirely human-managed legacy issue</p>")
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+
+    def test_deleted_issue_never_recreated_on_late_approval(self):
+        original = digest.build_digest(self.issued)
+        self.approve_late()
+        self.remote = None
+        row = digest.build_digest(self.issued)
+        self.assertEqual(row["status"], "blocked")
+        self.assertEqual(row["ghost_id"], original["ghost_id"])
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+
+    def test_current_source_edits_refresh_full_text_without_changing_snapshots(self):
+        digest.build_digest(self.issued)
+        with connect() as db:
+            original = db.execute("SELECT id,headline,body FROM newsletter_stories ORDER BY id").fetchall()
+        post = next(p for p in self.managed.values() if p["title"].startswith("الكوليرا"))
+        post.update(title="Current corrected title", html="<p>Corrected first paragraph.</p><p>Corrected final paragraph.</p>")
+        row = digest.build_digest(self.issued)
+        self.assertIn("Current corrected title", row["managed_html"])
+        self.assertIn("Corrected final paragraph.", row["managed_html"])
+        self.assertNotIn("37 حالة", row["managed_html"])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT id,headline,body FROM newsletter_stories ORDER BY id").fetchall(), original)
 
     def test_ungrounded_model_output_never_reaches_ghost(self):
         ids = self.stories
@@ -593,8 +819,9 @@ class DigestTests(unittest.TestCase):
     def test_preconditions_and_api(self):
         with patch.dict(os.environ, {"GHOST_PUBLISHING_ENABLED": "false"}), self.assertRaises(ServiceError):
             digest.build_digest()
-        with patch.dict(os.environ, {"LLM_API_KEY": ""}), self.assertRaises(ServiceError):
-            digest.build_digest()
+        with patch.dict(os.environ, {"LLM_API_KEY": ""}):
+            self.assertEqual(digest.build_digest()["status"], "delivered")
+        self.remote = None
         with connect() as db:
             db.execute("TRUNCATE newsletter_digests")
             db.execute("UPDATE newsletter_publications SET status='pending'")

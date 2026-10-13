@@ -45,6 +45,7 @@ RUN node /tmp/check-edition.cjs && rm /tmp/check-edition.cjs
 COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/epinews-ghost
 COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
+COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/staff-weekly-v1.html deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-navigation-v1.hbs /opt/
 COPY docs/brand/seharadar-logo-circle.png /opt/epiweeks-logo.png
 ENTRYPOINT ["epinews-ghost"]
 CMD ["node", "current/index.js"]

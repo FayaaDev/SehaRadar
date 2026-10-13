@@ -1,20 +1,24 @@
 # Implementation plan: Ghost-only SehaRadar with Jev
 
-## Current implementation authority — SehaRadar-kbs
+## Current implementation authority — newsletter-only workflow (2026-10-14)
 
-This section supersedes the EpiNews-first review/release requirements in the
-historical implementation record below. Ghost is the sole daily editorial UI.
+This section is the source of truth for the implemented user-approved workflow,
+superseding individual-news publication and EpiNews-first review requirements in
+the historical record below. Ghost is the sole editor; staff review approved news
+in the native-session weekly workspace. Local backend/Ghost/UI are deployed with
+the worker held. Remote is unchanged; full migration/acceptance is not claimed.
 
 **Discovery → saved capture → health filter → immutable Arabic brief + initial
-Jev assessment → automatic Ghost draft → human edit/publish/schedule/discard
-in Ghost → published-content weekly newsletter draft.**
+Jev assessment → automatic Ghost draft → human edit/approve by publishing
+in Ghost (individual news remains staff-only) → complete weekly newsletter
+draft → human publish issue → latest issue and archive for readers.**
 
 ### Authorization and ownership
 
-- Keep explicit opt-in `NEWSROOM_GHOST_ONLY=true` mode; keep existing installations
+- Keep explicit opt-in `EPINEWS_GHOST_ONLY=true` mode; keep existing installations
   in their current generation mode until authorized rollout. In Ghost-only mode every new
   activation-eligible outbox row explicitly requests `ghost_status='draft'`,
-  regardless of `NEWSROOM_REQUIRE_APPROVAL`. Never use disabling approval as a
+  regardless of `EPINEWS_REQUIRE_APPROVAL`. Never use disabling approval as a
   draft-first shortcut, never set a synthetic human approval timestamp.
 - Local `review_status='pending'` means an original generated snapshot, not a
   live Ghost review queue. Jev assesses this saved snapshot independently.
@@ -23,13 +27,13 @@ in Ghost → published-content weekly newsletter draft.**
   snapshots after a mode rollback; Ghost owns all article editing.
 - Admin retirement is independent of draft-mode opt-in: `/admin`, `/admin/` and
   every admin deep/asset link redirect to `/ghost/`. `frontend/` remains archival
-  source and is not bundled in the UI image. Legacy `NEWSROOM_GHOST_ONLY=false`
+  source and is not bundled in the UI image. Legacy `EPINEWS_GHOST_ONLY=false`
   has no editorial UI: approval-required generation leaves pending snapshots with
   no automatic intent or approval endpoint; approval-disabled generation retains
   legacy direct-publication intent. Neither mode change authorizes historical migration.
 - Persist story, completed job and draft intent atomically with current activation
   lock and claim fencing. No historical automatic backfill. Disabled publishing
-  pauses delivery, not eligibility. Existing Ghost posts remain editor-owned;
+  pauses delivery, not eligibility. Existing individual Ghost posts remain editor-owned;
   retries reconcile identities/revisions and never update, delete or force-create.
 - Images remain optional. Preserve evidence, attribution, source dates, identities,
   volumes, assessment history, feedback examples and uncertain-write barriers.
@@ -53,15 +57,52 @@ in Ghost → published-content weekly newsletter draft.**
   unconfirmed posts do not. A failed Ghost read fails preparation closed, without
   falling back to saved pre-edit text or handoff-complete status.
 - Retain the news-week policy: original source date, otherwise generation date in
-  `NEWSROOM_TIMEZONE`, using configured MMWR/ISO week system. Ghost publication
-  date does not move a story to another news week. Filter publication eligibility
-  before applying the final candidate limit.
+  `EPINEWS_TIMEZONE`, using configured MMWR/ISO week system. Ghost publication
+  date does not move a story to another news week; refresh uses its stored week/system.
 - Bound and validate current edited title, HTML-to-text body and canonical public
   URL. Freeze current content, source/news date, URLs, advisory *original-snapshot*
   Jev context, preference examples and issue cutoff before generation. Retries
   reuse frozen inputs even if Ghost changes. Ground all IDs/figures in those inputs.
-  Keep manual medical/advice placeholders, one draft per week and reconciliation
-  barriers. Existing delivered issues remain unchanged.
+  Keep manual medical/advice placeholders, fixed awareness calendar, one initial
+  draft per completed week and reconciliation barriers.
+- Include every qualifying current edited full article text deterministically in
+  the marked owned section; no 40-article inclusion cap. The model sees at most 40
+  candidates for highlights. Without LLM configuration, use the deterministic
+  generic intro and first five highlights, never fake facts. A configured provider
+  error/invalid output fails preparation. Render links to original source articles.
+- Refresh owned article sections hourly when the worker runs and publishing is
+  enabled/configured, including older published issues; new-issue weekday can be
+  empty without disabling refresh. Preserve title, URL, native publication status,
+  surrounding human content and native editor nodes outside the section. Do not
+  regenerate model highlights or rewrite issues for advisory-only changes.
+- Freeze inputs and pending revision before PUT. Confirmed inputs/revision remain
+  authoritative until acknowledgement. Uncertain writes only reconcile the pending
+  section, never resend. Guard updates with Ghost `updated_at`; definitive 409 allows
+  a later rebase of the same frozen section onto current human edits. Edited/missing
+  ownership markers block recovery. Preexisting delivered legacy unmarked issues
+  are not automatically overwritten.
+
+### Public and staff access
+
+- Root `/` renders latest published `weekly-newsletter` by `published_at desc`,
+  not necessarily the current news week. Only two public tabs: latest at `/` and
+  archive at `/tag/weekly-newsletter/`, including the latest and native pagination.
+  `/weekly-newsletter/` redirects to root (302); no landing Page is required.
+- Individual news marked `published` is approval for inclusion, not public exposure.
+  Only published public-tagged weekly issues have public post URLs. Deny individual
+  news, other listing routes, Content API, search, sitemaps, preview tokens, short
+  URLs, AMP and native feeds, including newsletter RSS. External RSS campaigns are
+  not presently supported. Keep shared images/media/files and theme assets public;
+  page privacy is not media privacy. Email/subscriber delivery remains outside scope.
+- `/ghost/staff-weekly/` requires a verified native Ghost staff session, as do its
+  data and `/ghost/staff-preview/{slug}/` previews; no member/operator-token access.
+  Set staff responses private/no-store and noindex/nofollow. Group approved news by
+  source-news week, separating unmanaged posts. Link private previews and native
+  editor. Show confirmed inclusion/revision, pending inclusion/update and title
+  differences. Inclusion does not prove issue publication or body equality. Only
+  delivered managed identities qualify for automatic issues.
+- Individual social sends/resends return HTTP 410. The worker social hook is a
+  no-op; retain historical delivery/target rows and inventory configuration only.
 
 ### Operators and scoped migration
 
@@ -81,10 +122,16 @@ in Ghost → published-content weekly newsletter draft.**
 
 1. Verify additive draft mode, stale claims, concurrency, assessment fallback,
    immutable snapshots, operator auth/retries, exact migration scope and frozen
-   published-only newsletter inputs with PostgreSQL-backed tests.
+   published-only newsletter inputs, uncapped full text, missing-LLM fallback,
+   staff inclusion provenance and frozen pending revisions with PostgreSQL-backed
+   `test_digest.py`/`test_staff.py` tests (README commands).
 2. Run isolated Docker smoke with actual Ghost: draft → edit → publish → weekly
    draft, no duplicate creation across restarts, private metadata absent from
-   public outputs, optional-image fallback. Inspect Ghost desktop/mobile editing.
+   public outputs, optional-image fallback. Run `check_weekly_access.cjs` and the
+   read-only `check_weekly_http.py`; inspect authenticated staff groups/private
+   previews/native editing at desktop/mobile. In isolated smoke only, run
+   `check_digest_revision.py run`, recreate retained databases/Ghost, then `verify`
+   for real PUT, uncertain acknowledgement, native-node preservation and 409 guards.
 3. Remote rollout requires explicit user authorization. Recheck live configuration,
    take coherent PostgreSQL/MySQL/content backup with writers stopped, retain old
    images/routing and use the mandated SSH helper/deployment wrapper. Keep local

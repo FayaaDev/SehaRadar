@@ -237,7 +237,6 @@ class AssessmentWorkerTests(unittest.TestCase):
                 with patch.dict(os.environ, {"SOCIAL_WEBHOOK_URLS": "", "GHOST_PUBLISHING_ENABLED": "true"}), \
                         patch.object(publication, "configuration_error", return_value=None), \
                         patch.object(publication, "request", side_effect=publication.GhostError("Ghost fixture unavailable")) as ghost:
-                    self.assertFalse(worker.process_social())
                     self.assertTrue(publication.process_publication())
                     ghost.assert_called_once()
                 self.assertTrue(thread.is_alive())
@@ -260,7 +259,7 @@ class AssessmentWorkerTests(unittest.TestCase):
             pass
         with patch.object(worker, "Thread") as threads, patch.object(worker, "sync_sources"), \
                 patch.object(worker, "process_one", return_value=False), \
-                patch.object(worker, "scheduled_digest"), patch.object(worker, "process_social", return_value=False), \
+                patch.object(worker, "scheduled_digest"), \
                 patch.object(worker.time, "sleep", side_effect=StopMain):
             with self.assertRaises(StopMain):
                 worker.main()

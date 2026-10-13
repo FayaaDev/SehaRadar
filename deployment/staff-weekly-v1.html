@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>مسودة الاسبوع — EpiWeeks</title>
+    <link rel="stylesheet" href="/assets/built/screen.css">
+    <link rel="stylesheet" href="/assets/css/newsroom-rtl.css">
+    <link rel="stylesheet" href="/assets/css/manfath.css">
+    <style>
+        main {max-width: 1000px; margin: auto; padding: 32px 20px 64px;}
+        h1 {font-size: 32px; margin-block: 32px 16px;}
+        h2 {font-size: 24px; line-height: 1.6;}
+        h3 {font-size: 20px; line-height: 1.6;}
+        .week-group {margin-block-start: 40px;}
+        p {line-height: 1.9;}
+        nav, .actions {display: flex; flex-wrap: wrap; gap: 12px 24px;}
+        nav a, .actions a, button {display: inline-flex; align-items: center; min-height: 44px;}
+        article {padding-block: 24px; border-bottom: 1px solid #d5dcd7; overflow-wrap: anywhere;}
+        a:focus-visible, button:focus-visible {outline: 3px solid #276c60; outline-offset: 3px;}
+        button {background: transparent; color: inherit; border: 1px solid currentColor; padding: 8px 16px; cursor: pointer;}
+        button:disabled {opacity: .6; cursor: wait;}
+        [hidden] {display: none !important;}
+    </style>
+</head>
+<body>
+<!-- THESIS: verified staff review real Ghost approvals; preserve Manfath's flat dated feed.
+OWN-WORLD: existing Manfath fonts, teal ink and fine rules, wrapping native links.
+STORY: inspect assigned news week, preview privately, edit only in native Ghost.
+FIRST VIEWPORT: public/admin links, workspace title, source-week explanation, dated rows.
+FORM: existing publication extension, single column at desktop/mobile; no invented metrics. -->
+<a class="newsroom-skip" href="#workspace">انتقل إلى المحتوى</a>
+<main id="workspace" tabindex="-1">
+    <nav aria-label="مساحة التحرير"><a href="/ghost/staff-weekly/" aria-current="page">مسودة الاسبوع</a><a href="/">النشرة الوبائية الاسبوعية</a><a href="/tag/weekly-newsletter/">النشرات السابقة</a><a href="/ghost/#/posts/">تحرير في Ghost</a></nav>
+    <h1>مسودة الاسبوع</h1>
+    <p>الأخبار المعتمدة والمنشورة في Ghost متاحة للموظفين فقط. يُحدد أسبوع الخبر من تاريخ المصدر، وإلا من تاريخ توليده؛ وليس من تاريخ نشره في Ghost. النشرات الأسبوعية تظهر في الموقع العام.</p>
+    <p>حالة الإدراج تشير إلى آخر نسخة مؤكدة في سجل النشرة، ولا تؤكد نشر النشرة للعامة. تُعالج التحريرات الأحدث عند المزامنة؛ يُقارن العنوان فقط هنا، ولا يُستنتج تطابق المتن.</p>
+    <div id="status" role="status" aria-live="polite">جارٍ تحميل الأخبار…</div>
+    <section id="stories" aria-label="الأخبار المعتمدة" aria-busy="true"></section>
+    <button id="more" hidden>عرض المزيد</button>
+</main>
+<script>
+    const stories = document.getElementById('stories');
+    const status = document.getElementById('status');
+    const more = document.getElementById('more');
+    let page = 1;
+    const groups = new Map();
+    const seen = new Set();
+    function element(tag, text) {const node = document.createElement(tag); node.textContent = text; return node;}
+    function groupFor(post) {
+        const key = post.week ? `${post.week.system}:${post.week.start}` : 'unmanaged';
+        if (!groups.has(key)) {
+            const group = document.createElement('section'); group.className = 'week-group';
+            group.dataset.weekStart = post.week?.start || '';
+            group.append(element('h2', post.week ? `أسبوع الخبر ${post.week.year} / ${post.week.week} (${post.week.system.toUpperCase()})` : 'أخبار غير مرتبطة بسجل مُدار'));
+            if (post.week) group.append(element('p', `${post.week.start} — ${post.week.end}`));
+            const next = [...stories.children].find(item => item.dataset.weekStart < group.dataset.weekStart);
+            stories.insertBefore(group, next || null);
+            groups.set(key, group);
+        }
+        return groups.get(key);
+    }
+    async function load() {
+        more.disabled = true;
+        stories.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(`/ghost/staff-weekly/data?page=${page}`, {credentials: 'same-origin', cache: 'no-store'});
+            if (response.status === 401) {status.replaceChildren(element('p', 'انتهت جلسة الموظف. سجل الدخول في Ghost ثم أعد تحميل الصفحة.')); const login = element('a', 'تسجيل الدخول'); login.href = '/ghost/'; status.append(login); more.hidden = true; return;}
+            if (!response.ok) throw new Error();
+            const data = await response.json();
+            for (const post of data.posts) {
+                if (seen.has(post.id)) continue;
+                const row = document.createElement('article');
+                row.append(element('h3', post.title));
+                row.append(element('p', post.news_date ? `تاريخ الخبر: ${post.news_date}` : `تاريخ النشر في Ghost (UTC): ${(post.published_at || '').slice(0, 10)}`));
+                row.append(element('p', 'معتمد — منشور في Ghost'));
+                const inclusion = post.inclusion;
+                row.append(element('p', inclusion.state === 'included' ? `مُدرج في آخر نسخة مؤكدة للنشرة — النسخة ${inclusion.confirmed_revision}` : inclusion.state === 'pending' ? 'بانتظار إدراج مؤكد في النشرة' : 'لا يمكن تأكيد الإدراج دون سجل خبر مُدار'));
+                if (inclusion.title_changed) row.append(element('p', 'العنوان الحالي مختلف عن آخر نسخة مؤكدة؛ تنتظر التحريرات الأحدث المزامنة.'));
+                if (inclusion.updating_revision) row.append(element('p', `تحديث الأسبوع إلى النسخة ${inclusion.updating_revision} قيد التأكيد؛ لا يُعد إدراجًا مؤكدًا جديدًا.`));
+                if (post.excerpt) row.append(element('p', post.excerpt));
+                const actions = document.createElement('div'); actions.className = 'actions';
+                const edit = element('a', 'تحرير في Ghost'); edit.href = `/ghost/#/editor/post/${encodeURIComponent(post.id)}`;
+                const preview = element('a', 'معاينة خاصة'); preview.href = `/ghost/staff-preview/${encodeURIComponent(post.slug)}/`;
+                actions.append(edit, preview); row.append(actions); groupFor(post).append(row); seen.add(post.id);
+            }
+            status.textContent = stories.children.length ? '' : 'لا توجد أخبار معتمدة بعد. حرّر المسودات وانشر الأخبار المعتمدة في Ghost.';
+            more.hidden = !data.pagination.next;
+            more.textContent = 'عرض المزيد';
+            page = data.pagination.next || page;
+        } catch {status.textContent = 'تعذّر تحميل الأخبار. أعد المحاولة.'; more.hidden = false; more.textContent = 'إعادة المحاولة';}
+        finally {stories.setAttribute('aria-busy', 'false'); more.disabled = false;}
+    }
+    more.addEventListener('click', load);
+    load();
+</script>
+</body>
+</html>

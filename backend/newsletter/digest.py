@@ -1,9 +1,9 @@
-"""Weekly newsletter: a grounded Ghost draft for the last completed epidemiological week.
+"""Weekly newsletter: complete edited articles for each completed epidemiological week.
 
 The model only selects and summarizes supplied stories; every quoted figure must
 appear verbatim in its story. Sections that need verified outside knowledge
 (medical fact, seasonal advice) are left as editor placeholders, never generated.
-Ghost receives one draft per epidemiological week, created once and reconciled by identity tag.
+Ghost receives one draft per week; owned article sections refresh without replacing editorial content.
 
 Epidemiological weeks follow MMWR (US CDC: Sunday-Saturday, the default) or ISO 8601
 (WHO/ECDC: Monday-Sunday). In both, week 1 is the week containing 4 January, so a week
@@ -11,10 +11,13 @@ belongs to the year holding most of its days and some years have week 53.
 """
 
 import html
+import ipaddress
 import json
 import logging
 import os
 import re
+import time
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -33,10 +36,11 @@ from newsletter.publication import GhostError, configuration, configuration_erro
 from newsletter.services import ServiceError, llm_configured
 
 NEWSLETTER_TAG = {"name": "النشرة الأسبوعية", "slug": "weekly-newsletter"}
-MAX_STORIES = 40
-MAX_BODY = 10000
+MAX_HIGHLIGHTS = 40
 MAX_HTML = 100000
-SELECTION_POLICY = "published-current-ghost-v1"
+SELECTION_POLICY = "published-current-ghost-full-v2"
+SECTION_BEGIN = "<!--epinews-articles-begin-->"
+SECTION_END = "<!--epinews-articles-end-->"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ARABIC_MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
                  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
@@ -157,7 +161,7 @@ def awareness_days(start, days=14):
 
 
 class GhostText(HTMLParser):
-    """Extract bounded article text, preserving paragraphs and excluding executable content."""
+    """Extract complete article text, preserving paragraphs and excluding executable content."""
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts = []
@@ -209,7 +213,7 @@ def current_content(post):
         parser.close()
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(
             re.sub(r"[^\S\n]+", " ", line).strip() for line in "".join(parser.parts).splitlines())).strip()
-        if not text or len(text) > MAX_BODY or any(ord(c) < 32 and c not in "\n\t" for c in title + text):
+        if not text or any(ord(c) < 32 and c not in "\n\t" for c in title + text):
             raise ValueError
     except (ValueError, TypeError):
         raise GhostError("Ghost newsletter content or canonical public URL is invalid; inspect the managed post") from None
@@ -233,7 +237,7 @@ def stories_for(db, start, end, cutoff=None):
             WHERE story_id=s.id AND story_revision=p.published_revision AND status='complete'
             AND rubric_version='health-v3' AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
             AND completed_at<=%s ORDER BY completed_at DESC,id DESC LIMIT 1) a ON true
-        WHERE p.status='published'
+        WHERE p.status='published' AND p.delivered_at IS NOT NULL
         AND COALESCE(j.source_published_at, (s.created_at AT TIME ZONE %s)::date) BETWEEN %s AND %s
         ORDER BY s.created_at DESC,s.id DESC""", (newsroom_timezone().key, cutoff,
             newsroom_timezone().key, start, end))
@@ -251,8 +255,6 @@ def stories_for(db, start, end, cutoff=None):
                 "source_title": row["source_title"], "source_url": row["source_url"],
                 "source_published_at": row["source_published_at"].isoformat() if row["source_published_at"] else None,
                 "news_date": row["news_date"].isoformat(), "prediction": prediction})
-            if len(stories) == MAX_STORIES:
-                break
     return stories
 
 
@@ -317,14 +319,43 @@ def generate_digest(stories, preferences=None):
 
 
 def link(story, text):
-    url = story["publication_url"]
+    url = story.get("source_url", "")
     try:
         parsed = urlsplit(url or "")
-        safe = (story["ghost_status"] != "draft" and parsed.scheme in ("http", "https") and parsed.hostname
-                and not parsed.username and not parsed.password)
+        safe = (parsed.scheme in ("http", "https") and parsed.hostname
+                and not parsed.username and not parsed.password and parsed.port != 0
+                and len(url) <= 2048 and "\\" not in unquote(url)
+                and not any(ord(c) <= 32 or ord(c) == 127 for c in unquote(url)))
+        if safe:
+            host = parsed.hostname.lower().rstrip(".")
+            safe = "." in host and host != "localhost" and not host.endswith((".localhost", ".local", ".internal"))
+            try:
+                safe = ipaddress.ip_address(host).is_global
+            except ValueError:
+                pass
     except ValueError:
         safe = False
     return f'<a href="{html.escape(url, quote=True)}">{text}</a>' if safe else text
+
+
+def article_section(stories, revision=1):
+    """Complete edited text, deterministically rendered; model selection never limits inclusion."""
+    parts = [SECTION_BEGIN, f"<!--epinews-revision:{revision}-->", "<h2>جميع أخبار الأسبوع</h2>"]
+    for story in stories:
+        parts.append(f"<h3>{link(story, html.escape(story['headline']))}</h3>")
+        parts.extend("<p>" + html.escape(p).replace("\n", "<br>") + "</p>"
+                     for p in story["body"].split("\n\n"))
+    return "".join(parts) + SECTION_END
+
+
+def managed_section(markup):
+    if markup.count(SECTION_BEGIN) != 1 or markup.count(SECTION_END) != 1:
+        raise GhostError("Newsletter managed section missing or duplicated; inspect Ghost before recovery")
+    start = markup.index(SECTION_BEGIN)
+    end = markup.index(SECTION_END) + len(SECTION_END)
+    if end <= start:
+        raise GhostError("Newsletter managed section is invalid; inspect Ghost before recovery")
+    return markup[start:end]
 
 
 def render_digest(stories, digest, issued, week, system="mmwr"):
@@ -352,7 +383,7 @@ def render_digest(stories, digest, issued, week, system="mmwr"):
                   f"<p><strong>{e(digest.number.figure)}</strong> — {link(by_id[digest.number.story_id], e(digest.number.caption))}</p>"]
     if digest.study:
         parts += ["<h2>دراسة الأسبوع مبسّطة</h2>", f"<p>{link(by_id[digest.study.story_id], e(digest.study.summary))}</p>"]
-    parts += ["<h2>معلومة طبية</h2>",
+    parts += [article_section(stories), "<h2>معلومة طبية</h2>",
               f"<p>{e(PLACEHOLDER.format('أضف معلومة طبية أو تصحيحًا لشائعة من مصدر رسمي (منظمة الصحة العالمية، مراكز CDC، وزارة الصحة) مع رابطه.'))}</p>",
               "<h2>نصيحة موسمية</h2>",
               f"<p>{e(PLACEHOLDER.format('أضف نصيحة موسمية من جهة صحية رسمية مع رابطها.'))}</p>"]
@@ -388,10 +419,14 @@ def create_draft(db, row):
                 db.execute("UPDATE newsletter_digests SET mutation_pending=true WHERE id=%s", (row["id"],))
                 mutation_attempted = True
                 slug = "newsroom-" + str(row["integration_id"])
+                # Ghost's HTML importer strips markers and reformats text; native cards retain ownership bytes.
+                document = {"root": {"type": "root", "version": 1, "direction": None,
+                            "format": "", "indent": 0, "children": [
+                                {"type": "html", "version": 1, "html": row["html"]}]}}
                 payload = {"title": row["title"], "status": "draft", "visibility": "public",
-                           "html": "<!--kg-card-begin: html-->" + row["html"] + "<!--kg-card-end: html-->",
+                           "lexical": json.dumps(document, ensure_ascii=False),
                            "tags": [{"name": "#" + slug, "slug": slug}, NEWSLETTER_TAG]}
-                posts = request(client, "POST", "", params={"source": "html", "formats": "html", "include": "tags"},
+                posts = request(client, "POST", "", params={"formats": "html", "include": "tags"},
                                 json={"posts": [payload]})
                 if len(posts) != 1:
                     raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
@@ -405,12 +440,127 @@ def create_draft(db, row):
                    (str(exc), definitive, row["id"]))
 
 
-def build_digest(issued=None):
+def finish_update(db, row, pending, post):
+    db.execute("""UPDATE newsletter_digests SET status='delivered',selection_inputs=%s,
+        managed_html=%s,html=%s,story_count=%s,revision=%s,ghost_url=%s,
+        pending_update=NULL,mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""",
+               (Jsonb(pending["inputs"]), pending["section"], post["html"],
+                len(pending["inputs"]["stories"]), pending["revision"], post["url"], row["id"]))
+
+
+def update_payload(post, previous, section):
+    """Update only the owned HTML card, retaining all other native Ghost editor nodes."""
+    try:
+        document = json.loads(post["lexical"])
+        cards = []
+
+        def visit(node):
+            if node.get("type") == "html" and SECTION_BEGIN in node.get("html", ""):
+                cards.append(node)
+            for child in node.get("children", []):
+                visit(child)
+
+        visit(document["root"])
+        if len(cards) != 1 or managed_section(cards[0]["html"]) != previous:
+            raise ValueError
+        cards[0]["html"] = cards[0]["html"].replace(previous, section, 1)
+        return {"lexical": json.dumps(document, ensure_ascii=False), "updated_at": post["updated_at"]}
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise GhostError("Newsletter editor document or managed card changed; inspect Ghost before recovery") from None
+
+
+def refresh_digest(db, row):
+    """Freeze each revision before PUT; uncertain updates only reconcile, never resend."""
+    attempted = False
+    try:
+        with httpx.Client(timeout=30, follow_redirects=False) as client:
+            server_clock = {}
+
+            def clock(response):
+                server_clock["date"] = response.headers.get("date")
+
+            client.event_hooks["response"].append(clock)
+            post = lookup(client, row)
+            if post is None:
+                raise GhostError("Ghost newsletter identity not found; inspect Ghost before explicit recovery")
+            if post.get("status") not in ("draft", "scheduled", "published"):
+                raise GhostError("Ghost newsletter status is invalid; inspect Ghost before recovery")
+            current = managed_section(post["html"])
+            pending = row["pending_update"]
+            if pending and current == pending["section"]:
+                finish_update(db, row, pending, post)
+                return
+            if row["mutation_pending"]:
+                raise GhostError("Uncertain Ghost update: revision not confirmed; retry only rechecks identity")
+            if current != row["managed_html"]:
+                raise GhostError("Newsletter managed section was edited; inspect Ghost before explicit recovery")
+            if pending is None:
+                start = row["week_start"]
+                stories = stories_for(db, start, start + timedelta(days=6))
+                previous = (row["selection_inputs"] or {}).get("stories", [])
+                # Advisory changes alone do not rewrite an issue.
+                fields = ("id", "headline", "body", "source_url", "news_date")
+                if ([tuple(s.get(k) for k in fields) for s in stories]
+                        == [tuple(s.get(k) for k in fields) for s in previous]):
+                    db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_url=%s,
+                        updated_at=now(),error=NULL WHERE id=%s""", (post["url"], row["id"]))
+                    return
+                inputs = {**row["selection_inputs"], "stories": stories,
+                          "cutoff": datetime.now(timezone.utc).isoformat()}
+                revision = row["revision"] + 1
+                pending = {"inputs": inputs, "revision": revision,
+                           "section": article_section(stories, revision)}
+                db.execute("UPDATE newsletter_digests SET pending_update=%s WHERE id=%s",
+                           (Jsonb(pending), row["id"]))
+            # Rebase only after a proven non-write, retaining frozen article inputs.
+            for attempt in range(3):
+                posts = request(client, "GET", post["id"] + "/",
+                                params={"formats": "html,lexical", "include": "tags"})
+                if len(posts) != 1:
+                    raise GhostError("Ghost newsletter editor document not found; inspect Ghost before recovery")
+                document = validate_post(posts[0], row)
+                if document["id"] != post["id"] or managed_section(document["html"]) != current:
+                    raise GhostError("Newsletter managed section changed concurrently; retry after inspecting Ghost")
+                try:
+                    version = datetime.fromisoformat(document["updated_at"].replace("Z", "+00:00"))
+                    server_time = parsedate_to_datetime(server_clock.get("date"))
+                    if version.tzinfo is None or server_time.tzinfo is None:
+                        raise ValueError
+                except (ValueError, TypeError, AttributeError):
+                    raise GhostError("Ghost concurrency clock is invalid; retry before updating the newsletter") from None
+                # Ghost/MySQL versions have second precision. Refetch after that second so
+                # every edit after our final read must have a different updated_at guard.
+                if version < server_time:
+                    break
+                if attempt == 2:
+                    raise GhostError("Ghost newsletter is being edited; retry after its version clock advances")
+                time.sleep(1.05)
+            payload = update_payload(document, current, pending["section"])
+            pending = {**pending, "payload": payload}
+            db.execute("""UPDATE newsletter_digests SET pending_update=%s,mutation_pending=true,
+                status='pending',attempts=attempts+1,updated_at=now() WHERE id=%s""", (Jsonb(pending), row["id"]))
+            attempted = True
+            posts = request(client, "PUT", post["id"] + "/",
+                            params={"formats": "html", "include": "tags"}, json={"posts": [payload]})
+            if len(posts) != 1:
+                raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
+            updated = validate_post(posts[0], row)
+            if updated["id"] != post["id"] or managed_section(updated["html"]) != pending["section"]:
+                raise GhostError("Ghost update revision not confirmed; retry reconciles before any further write")
+            finish_update(db, row, pending, updated)
+    except ServiceError as exc:
+        definitive = attempted and isinstance(exc, GhostError) and exc.definitive
+        db.execute("""UPDATE newsletter_digests SET status=%s,error=%s,updated_at=now(),
+            mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END WHERE id=%s""",
+                   ("failed" if attempted else "blocked", str(exc), definitive, row["id"]))
+
+
+def build_digest(issued=None, *, system=None):
     """Prepare (or resume) the current week's newsletter draft. Returns the digest row."""
     if not enabled() or configuration_error():
         raise ServiceError("Ghost publishing must be enabled and configured to create the newsletter draft")
     issued = issued or local_today()
-    system = epi_system()
+    system = system or epi_system()
     week = reporting_week(issued, system)
     year, number, start, end = week
     with connect() as db:
@@ -420,6 +570,10 @@ def build_digest(issued=None):
             db.execute("""INSERT INTO newsletter_digests(week_start,epi_year,epi_week,epi_system,integration_id)
                 VALUES (%s,%s,%s,%s,%s) ON CONFLICT (week_start) DO NOTHING""", (start, year, number, system, uuid4()))
             row = db.execute("SELECT * FROM newsletter_digests WHERE week_start=%s", (start,)).fetchone()
+            if row["pending_update"] is not None or (row["ghost_id"] and row["managed_html"] is not None
+                    and (row["selection_inputs"] or {}).get("policy_version") == SELECTION_POLICY):
+                refresh_digest(db, row)
+                return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             if row["status"] == "delivered":
                 return row
             legacy = ((row["selection_inputs"] is not None or row["html"] is not None)
@@ -449,15 +603,19 @@ def build_digest(issued=None):
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
-                    title, body = render_digest(stories, generate_digest(stories, inputs["preferences"]),
+                    highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"]) if llm_configured()
+                                  else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
+                                                   top_story_ids=[s["id"] for s in stories[:5]]))
+                    title, body = render_digest(stories, highlights,
                                                 frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system)
                 except ServiceError as exc:
                     db.execute("UPDATE newsletter_digests SET status='failed',error=%s,updated_at=now() WHERE id=%s",
                                (str(exc), row["id"]))
                     raise
                 # Persist the issue before crossing the Ghost boundary; retries reuse it.
-                db.execute("""UPDATE newsletter_digests SET title=%s,html=%s,story_count=%s,status='pending',error=NULL
-                    WHERE id=%s""", (title, body, len(stories), row["id"]))
+                db.execute("""UPDATE newsletter_digests SET title=%s,html=%s,managed_html=%s,
+                    story_count=%s,status='pending',error=NULL WHERE id=%s""",
+                           (title, body, article_section(stories), len(stories), row["id"]))
                 row = db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             create_draft(db, row)
             return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
@@ -466,14 +624,26 @@ def build_digest(issued=None):
 
 
 def scheduled_digest():
-    """Worker hook: on the configured weekday, prepare this week's draft, retrying hourly."""
+    """Worker hook: refresh owned issues hourly; create new issues on the configured weekday."""
     weekday = scheduled_weekday()
     today = local_today()
-    if weekday is None or today.weekday() != weekday or not enabled() or configuration_error():
+    if not enabled() or configuration_error():
         return
     with connect() as db:
+        existing = db.execute("""SELECT week_start,epi_system FROM newsletter_digests
+            WHERE managed_html IS NOT NULL AND ghost_id IS NOT NULL
+            AND (updated_at IS NULL OR updated_at<=now()-interval '1 hour')
+            ORDER BY week_start""").fetchall()
         row = db.execute("""SELECT status,updated_at FROM newsletter_digests WHERE week_start=%s""",
                          (reporting_week(today, epi_system())[2],)).fetchone()
+    for issue in existing:
+        try:
+            # Use the stored week system even if the operator changed the default.
+            build_digest(issue["week_start"] + timedelta(days=7), system=issue["epi_system"])
+        except (ServiceError, psycopg.Error):
+            logging.warning("Weekly newsletter update not prepared; will retry")
+    if weekday is None or today.weekday() != weekday:
+        return
     if row and (row["status"] in ("delivered", "blocked")
                 or (row["updated_at"] and row["updated_at"] > datetime.now(timezone.utc) - timedelta(hours=1))):
         return

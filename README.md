@@ -1,6 +1,8 @@
 # EpiNews
 
-EpiNews is an Arabic public-health news publication. It discovers articles from ChangeDetection.io sources (RSS/Atom feeds or landing pages), captures each article separately, and retains immutable model-generated snapshots in PostgreSQL. Ghost at `/ghost/` is the sole editorial dashboard: editors edit, publish, schedule or discard articles there, including source citations. Opt-in `EPINEWS_GHOST_ONLY=true` delivers newly activation-eligible stories once as Ghost drafts through the durable outbox. The public site uses the EpiNews theme or the retained Arabic Edition adaptation. Active application code lives in `backend/` and `deployment/`; `frontend/` is archival source and is not bundled in the UI image. Newsletter delivery and subscriber management remain outside scope; Ghost staff-account transactional email is configured separately.
+EpiNews is an Arabic public-health newsletter publication. It discovers articles from ChangeDetection.io sources (RSS/Atom feeds or landing pages), captures each article separately, and retains immutable model-generated snapshots in PostgreSQL. Ghost at `/ghost/` is the sole editor: opt-in `EPINEWS_GHOST_ONLY=true` delivers newly activation-eligible stories once as drafts through the durable outbox. Publishing an individual article in Ghost approves it for newsletter inclusion; it does not expose that article publicly. Readers see only published weekly issues. Staff review approved articles at `/ghost/staff-weekly/`, preview them privately and edit them in native Ghost. Active application code lives in `backend/` and `deployment/`; `frontend/` is archival source and is not bundled in the UI image. Newsletter email delivery and subscriber management remain outside scope; Ghost staff-account transactional email is configured separately.
+
+**Deployment checkpoint — 2026-10-14:** the newsletter-only implementation is deployed locally to backend/Ghost/UI, with the worker held. Automatic processing and hourly refreshes require an explicitly authorized worker resume. The remote installation is unchanged; this is not a claim of completed remote migration or full runtime acceptance.
 
 **Admin retirement — SehaRadar-kbs.6:** `/admin`, `/admin/` and every admin deep/asset link redirect to `/ghost/`. Story PATCH, approve and reject endpoints are retired unconditionally with HTTP 410, in both modes. Authenticated [operator CLI controls](deployment/OPERATORS.md) remain available. Local runtime verification is pending; final remote rollout requires explicit user authorization. This documentation update does not establish deployed retirement.
 
@@ -9,11 +11,11 @@ EpiNews is an Arabic public-health news publication. It discovers articles from 
 
 ![SehaRadar workflow: sources are checked daily, screened, written by AI, reviewed by you, illustrated and published in Ghost, then shared to social media and summarised in a weekly email](docs/workflow/seharadar-workflow.png)
 
-The diagram is a historical workflow illustration: its separate EpiNews review step is superseded by editing and publishing Ghost drafts. Solid arrows denote built steps at the time, dashed arrows planned steps, and cyan arrows user actions. The diagram is drawn with [Diagrams](https://diagrams.mingrammer.com/); edit `docs/workflow/workflow.py` and run `python docs/workflow/workflow.py` (needs Graphviz) to redraw it. [`Planv1.md`](Planv1.md) is the sole source of truth for implementation planning.
+The diagram is a historical workflow illustration: its separate EpiNews review, public individual articles, social sends and weekly email arrows are superseded by the newsletter-only workflow below. Solid arrows denote built steps at the time, dashed arrows planned steps, and cyan arrows user actions. The diagram is drawn with [Diagrams](https://diagrams.mingrammer.com/); edit `docs/workflow/workflow.py` and run `python docs/workflow/workflow.py` (needs Graphviz) to redraw it. [`Planv1.md`](Planv1.md) is the sole source of truth for implementation planning.
 
 ## Current appearance
 
-Screenshots of the current build, using sample stories marked «مثال». The public site uses Noto Naskh Arabic and the circular radar logo; light and dark modes follow each reader's device setting. The implementation plan is in [`Planv1.md`](Planv1.md).
+Historical screenshots of the individual-news build, using sample stories marked «مثال». They do not show the current newsletter-only routes. The implementation plan is in [`Planv1.md`](Planv1.md).
 
 ### Public site «رادار صحة»
 
@@ -27,7 +29,7 @@ Screenshots of the current build, using sample stories marked «مثال». The 
 
 ### Editorial dashboard (`/ghost/`)
 
-Review and edit generated drafts in Ghost, then publish, schedule or discard them. Weekly newsletter drafts are also edited in Ghost. The retained `docs/screenshots/newsroom-*.png` images show the retired EpiNews UI and are historical evidence, not current instructions.
+Review and edit generated drafts in Ghost, then publish approved individual articles for staff-only newsletter preparation. `/ghost/staff-weekly/` groups those articles by source-news week and links to private previews and native editing. Publish weekly issues to make them public. The retained `docs/screenshots/newsroom-*.png` images show the retired EpiNews UI and are historical evidence, not current instructions.
 
 ### Brand kit
 
@@ -46,7 +48,7 @@ The site theme already bundles the circle version. Fonts: Noto Naskh Arabic (SIL
 
 ```text
 backend/
-  newsletter/{__init__,app,articles,db,digest,images,publication,screening,services,social,worker}.py
+  newsletter/{__init__,app,articles,db,digest,images,publication,screening,services,social,staff,worker}.py
   requirements.txt
 frontend/{index.html,app.js,styles.css}  # archival admin source; not bundled
 deployment/{nginx.conf,changedetection_bootstrap.py,epinews_render.py,fetch_guard.py,browser-entrypoint.py,browser-chrome.py}
@@ -89,9 +91,9 @@ Edit `.env` before starting and set `APP_TOKEN` privately in `.env.local`, which
 | `DISCOVERY_INTERVAL_HOURS` | `24` — automatic article discovery per source (0–720); operator `sync` checks immediately; failed discoveries retry hourly |
 | `DISCOVERY_NEW_ONLY` | `true` — a source's first successful discovery records the articles already listed without generating them |
 | `NEWSLETTER_EPI_WEEK` | `mmwr` — epidemiological week numbering: `mmwr` (US CDC, Sunday–Saturday) or `iso` (WHO/ECDC, Monday–Sunday) |
-| `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `EPINEWS_TIMEZONE`) on which the worker prepares the draft for the week that just ended (use `monday` with `iso`); empty means manual only |
+| `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `EPINEWS_TIMEZONE`) for a new draft covering the week that just ended (use `monday` with `iso`); empty disables automatic creation, not hourly owned-section refresh |
 | `EPINEWS_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
-| `SOCIAL_WEBHOOK_URLS` | Empty — HTTPS webhook addresses (IFTTT, Make…) that receive each published story, separated by spaces; see [Automatic posting](#automatic-posting-to-x-and-instagram-webhooks) |
+| `SOCIAL_WEBHOOK_URLS` | Empty — retained configuration inventory only; individual-article sends are retired and the worker never sends them |
 | `IMAGE_OUTPUT_FORMAT` | Empty (provider default, PNG for OpenAI) — `jpeg` makes new illustrations JPEG, which Instagram publishing requires |
 | `RELEVANCE_FILTER_URL` | `https://classifier.dev` — health-relevance filter before generation; empty switches it off ([Screening](#screening-health-relevance-and-duplicates)). `RELEVANCE_FILTER_API_KEY` (optional), `RELEVANCE_SKIP_CONFIDENCE` (0.85) |
 | `ASSESSMENT_ENABLED` | `false` — opt-in advisory health assessment; set `true` to enable or `false` to roll back ([Assessment](#advisory-health-assessment-typesafejev)); takes precedence over legacy `TYPESAFE_ENABLED` |
@@ -131,12 +133,14 @@ Keep OpenAI for illustrations unless your image provider offers `POST /images/ge
 `.env.example` contains only the settings listed above. Keep `.env` private and uncommitted.
 
 ```sh
-docker compose up -d --build --wait
+docker compose up -d --build --wait database ghost-db browser changedetection backend ghost ui
 docker compose ps
+docker compose ps -a worker
 ```
 
-- Public Edition site: <http://localhost:8080/>
+- Latest published weekly issue: <http://localhost:8080/>
 - Sole editorial dashboard: <http://localhost:8080/ghost/> (legacy `/admin` and all deep/asset links redirect here)
+- Private approved-news workspace (after native Ghost login): <http://localhost:8080/ghost/staff-weekly/>
 - ChangeDetection (CD): <http://localhost:5000>
 
 Both published ports bind to loopback. PostgreSQL (`database:5432`) and MySQL (`ghost-db:3306`) have no host ports. Ghost listens internally at `ghost:2368`. Compose supplies `DATABASE_URL`, `CHANGEDETECTION_URL`, and `GHOST_API_URL=http://ghost:2368`; backend/worker also receive the trusted `GHOST_PUBLIC_URL` for canonical headers on internal Ghost requests. Backend and worker initialize PostgreSQL on startup; Ghost initializes MySQL after its authenticated readiness check passes. The eight-service stack retains the original PostgreSQL/CD volumes and adds `ghost_mysql` and `ghost_content`.
@@ -161,7 +165,7 @@ Compose interpolates `POSTGRES_PASSWORD` directly into `DATABASE_URL`. Special c
 
 Changing `POSTGRES_PASSWORD` after the database volume exists does **not** change the stored PostgreSQL role password. Update the `newsroom` role password in PostgreSQL as well (for example, interactively using `docker compose exec database psql -U newsroom -d newsroom`, then `\password newsroom`), align `.env`, and recreate the services. Do not delete the data volume to rotate a password.
 
-After changing environment settings, apply them with `docker compose up -d --build --wait`; a plain restart does not reload `.env` into existing containers.
+After changing environment settings, recreate only affected services, for example `docker compose up -d --build --wait backend ghost ui`; a plain restart does not reload `.env` into existing containers. Keep the local worker held and verify with `docker compose ps -a worker`; resume only when explicitly requested.
 
 ## Editorial workflow
 
@@ -169,12 +173,14 @@ After changing environment settings, apply them with `docker compose up -d --bui
 2. **Sources:** Use operator `source-add` for a public HTTP(S) RSS/Atom feed URL (preferred) or discovery landing-page URL and title. This creates a CD watch using HTML requests, checking daily. Its first discovery records listed articles; only later articles are generated (`DISCOVERY_NEW_ONLY`). See [Sources](#sources). Direct article URLs are not standalone sources. Operator `source-set` pauses/resumes sources; existing stories remain.
 3. **Manage/import:** CD owns watches. Use its UI for bulk import, settings, check frequency and manual rechecks, then operator `sync`. Automatic discovery runs per source once per `DISCOVERY_INTERVAL_HOURS` (daily by default; hourly after failure); manual `sync` discovers for every active source immediately. Sync imports watches and listing snapshots. Feeds use CD's guarded HTTP client and supply item links (including sibling hosts, such as `tools.cdc.gov` to `www.cdc.gov`); other pages use the guarded browser for same-host discovery, bounded to 100 candidates and 25 unseen URLs per source per sync. No recursive archive crawl or forced CD recheck occurs. Deleted watches disappear after synchronization and stop receiving new claims; captured history and Ghost edits remain. Operator inspection reads saved data without rechecking websites.
 4. **Processing:** Listing capture/discovery continue without model configuration; article fetching waits for `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`. Each article is loaded separately through the guarded browser; extracted text/capture time are persisted before generation. Retries reuse that text. Inspect source errors and pending/failed jobs through the operator CLI. Invalid/inaccessible content produces retryable errors, never landing-page text substitution; empty discovery queues nothing.
-5. **Review/edit/publish in Ghost:** With `NEWSROOM_GHOST_ONLY=true`, each newly activation-eligible Arabic brief receives automatic draft intent regardless of `NEWSROOM_REQUIRE_APPROVAL`. Story, job completion and intent commit atomically under activation locking and claim fencing. Initial Jev assessment may defer delivery for at most five minutes from outbox creation; disabled, failed or expired assessment hands off with an unavailable marker. Jev context describes only the original snapshot, never later Ghost edits. Editors finish drafts, citations, tags and optional images in Ghost, then publish, schedule or discard. Local `review_status='pending'` is a snapshot marker, not a live review queue or synthetic human approval. Topic is appended as a public Ghost tag. Locate an article by `ghost_post_id` at `/ghost/#/editor/post/{ghost_post_id}`, otherwise use `/ghost/#/posts/`.
+5. **Review/edit/approve in Ghost:** With `EPINEWS_GHOST_ONLY=true`, each newly activation-eligible Arabic brief receives automatic draft intent regardless of `EPINEWS_REQUIRE_APPROVAL`. Story, job completion and intent commit atomically under activation locking and claim fencing. Initial Jev assessment may defer delivery for at most five minutes from outbox creation; disabled, failed or expired assessment hands off with an unavailable marker. Jev context describes only the original snapshot, never later Ghost edits. Editors finish drafts, citations, tags and optional images in Ghost. Publishing an individual article approves it for newsletter inclusion but keeps its reader URL private; scheduled/draft articles do not qualify. Local `review_status='pending'` is a snapshot marker, not a live review queue or synthetic human approval. Topic is appended as a public Ghost tag. Locate an article by `ghost_post_id` at `/ghost/#/editor/post/{ghost_post_id}`, otherwise use `/ghost/#/posts/`.
 6. **Initial delivery/recovery:** Activation is persisted once; no automatic historical backfill. Disabled publishing or missing credentials pause delivery without removing eligibility. Delivery retries reconcile identities and uncertainty barriers, never overwrite Ghost edits or force-create after ambiguity. Generation and delivery status/retry are independent. Confirmed handoff is not current public status; snapshots do not mirror Ghost edits.
 
-**Legacy mode is not an editorial fallback.** `NEWSROOM_GHOST_ONLY=false` preserves legacy generation policy but has no editorial UI. With `NEWSROOM_REQUIRE_APPROVAL=true`, new snapshots remain pending without automatic delivery intent and cannot be approved through the retired endpoints. With approval false, newly activation-eligible stories retain legacy direct-publication intent, not draft-first behavior. Do not disable approval to emulate Ghost-only drafts. Existing queued intent is preserved; historical migration requires a fresh inventory and explicitly approved IDs through the [scoped operator procedure](deployment/OPERATORS.md#scoped-pending-migration--preparation-only-until-authorized-rollout).
+**Legacy mode is not an editorial fallback.** `EPINEWS_GHOST_ONLY=false` preserves legacy generation policy but has no editorial UI. With `EPINEWS_REQUIRE_APPROVAL=true`, new snapshots remain pending without automatic delivery intent and cannot be approved through the retired endpoints. With approval false, newly activation-eligible stories retain legacy direct-publication intent, not draft-first behavior; the newsletter-only access boundary still keeps individual news private. Do not disable approval to emulate Ghost-only drafts. Existing queued intent is preserved; historical migration requires a fresh inventory and explicitly approved IDs through the [scoped operator procedure](deployment/OPERATORS.md#scoped-pending-migration--preparation-only-until-authorized-rollout).
 
-**Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve` and `POST /api/stories/{id}/reject` return 410 regardless of mode. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Share published Ghost links and images manually using the social apps; former EpiNews share buttons are retired. For optional automated sends, see [webhooks](#automatic-posting-to-x-and-instagram-webhooks).
+**Staff workspace:** sign into native Ghost, then open `/ghost/staff-weekly/` («مسودة الاسبوع»). Approved non-newsletter posts are paginated and grouped by original source date, otherwise local generation date. Delivered managed posts show confirmed inclusion revision, pending inclusion, an updating revision when present, and title differences from the confirmed issue. Unmanaged posts have a separate group and do not qualify for automatic inclusion. Inclusion is not proof of public issue publication or body equality. Private preview links use `/ghost/staff-preview/{slug}/`; edit links open native Ghost. The workspace and previews require a verified Ghost staff session, not an operator token or member login, and are `private, no-store` and `noindex, nofollow`.
+
+**Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` and individual-article `POST /api/stories/{id}/social` return 410. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Individual social sends/resends are retired; no worker sends occur.
 
 ### Screening: health relevance and duplicates
 
@@ -234,56 +240,30 @@ Only the isolated smoke-test override disables CD's **requests** guard (`NEWSROO
 EpiNews prepares one newsletter draft per **epidemiological week** in Ghost, automatically on `NEWSLETTER_WEEKDAY` or through operator `digest-prepare`. Ghost publishing must be enabled and configured. Each issue covers the last *completed* epidemiological week and opens with its number and dates, for example «الأسبوع الوبائي 39 لعام 2026 · 27 سبتمبر 2026 – 3 أكتوبر 2026», followed by the numbering standard.
 
 - **Numbering:** `NEWSLETTER_EPI_WEEK=mmwr` (default) follows US CDC MMWR weeks: Sunday–Saturday, so a Sunday issue reports the week that ended on Saturday. `iso` follows ISO 8601 as used by WHO and ECDC: Monday–Sunday. In both, week 1 is the week containing 4 January, so each week belongs to the year that holds most of its days; some years have week 53 (for example 1 January 2026 is ISO week 1 of 2026 but MMWR week 53 of 2025). The calculation is standard-library only and was checked against the `epiweeks` reference implementation for every day from 1990 to 2059.
-- **Which stories:** delivered managed identities confirmed currently **published** in Ghost whose news date falls inside the week — the source's publication date, or, when absent, the generation date in `NEWSROOM_TIMEZONE`. Draft, scheduled, deleted/unpublished and unconfirmed posts are excluded; a failed Ghost read fails preparation closed. Publish the week's articles in Ghost before preparing its issue. Ghost publication date does not move the news week, and later arrivals or edits do not change a frozen issue.
+- **Which stories:** delivered managed identities confirmed currently **published** in Ghost whose news date falls inside the week — the source's publication date, or, when absent, the generation date in `EPINEWS_TIMEZONE`. Draft, scheduled, deleted/unpublished, unmanaged and unconfirmed posts are excluded; a failed Ghost read fails preparation closed. Publish the week's articles in Ghost to approve them before preparing its issue. Ghost publication date does not move the news week. All qualifying current edited full article text is deterministically included; there is no 40-article inclusion cap. Links in generated sections point to the original source, not private individual reader URLs.
 
-**Selection context:** the newsletter's own OpenAI-compatible `LLM_MODEL` selects and summarizes; Jev remains advisory. Before the selection call, the issue persists current edited Ghost titles, HTML-to-text bodies and canonical public URLs, source/news dates, available original-snapshot `health-v3` Jev predictions as of the cutoff, issue date, week system and the same bounded shared feedback examples, excluding all supplied candidate story IDs. Retries reuse these frozen inputs even if Ghost changes. Examples and predictions are untrusted context: examples are neither selectable stories nor factual sources, and Jev does not validate later Ghost edits or override grounding. Later feedback does not change an existing issue or its Ghost draft.
+**Selection context:** the newsletter's own OpenAI-compatible `LLM_MODEL` selects highlights from at most the first 40 qualifying stories; Jev remains advisory. Before the selection call, the issue persists all current edited Ghost titles, complete HTML-to-text bodies and canonical Ghost URLs, source/news dates, available original-snapshot `health-v3` Jev predictions as of the cutoff, issue date, week system and bounded shared feedback examples, excluding all candidate story IDs. Retries reuse frozen inputs even if Ghost changes. Examples and predictions are untrusted context, never factual sources; Jev does not validate later Ghost edits or override grounding. Without complete LLM configuration, preparation uses the deterministic intro «أخبار الصحة العامة خلال الأسبوع.» and the first five stories as highlights, while retaining all articles. It invents no facts. A configured provider failure or invalid output fails preparation instead of silently substituting content. Later feedback alone does not rewrite an issue.
 
 The draft's sections:
 
 - **أبرز أخبار الأسبوع**, **رصد الأوبئة**, **رقم الأسبوع** and **دراسة الأسبوع مبسّطة** come from the model, which may only select and summarize supplied stories. Unknown story IDs, duplicates, or figures that do not appear verbatim in the cited story reject the whole issue before anything reaches Ghost.
+- **جميع أخبار الأسبوع** contains every qualifying edited article's complete extracted text, escaped and rendered deterministically, independently of model highlight selection.
 - **معلومة طبية** and **نصيحة موسمية** are editor placeholders: add a verified fact or seasonal advice with its official source, or delete them. They are never generated.
 - **تقويم التوعية الصحية** lists WHO-recognized health days in the next two weeks from a fixed calendar, followed by a medical-advice disclaimer.
 
-The issue is saved before the Ghost call and created once as a draft tagged **النشرة الأسبوعية** (`weekly-newsletter`) with an internal identity tag. Retries reuse the saved issue; an ambiguous Ghost outcome is only reconciled by identity and is marked blocked rather than recreated. Edit the draft in Ghost and publish it.
+The issue is saved before the Ghost call and created once as a draft tagged **النشرة الأسبوعية** (`weekly-newsletter`) with an internal identity tag. An ambiguous creation is reconciled by identity, never recreated. Edit the draft in Ghost and publish it to make it public.
 
-**Email delivery (free) with Brevo:** create a Brevo RSS campaign for `https://your-domain/tag/weekly-newsletter/rss/`, checked weekly (for example Thursday evening). Brevo's free plan sends 300 emails per day and manages subscribers and unsubscribe links. Ghost's own newsletter feature requires Mailgun and member signup, which this deployment leaves disabled.
+**Owned-section refresh:** when the worker is running and Ghost publishing is enabled/configured, it checks managed issues hourly, including older published issues, even with `NEWSLETTER_WEEKDAY` empty. A refresh re-reads that issue's source-news week and replaces only the marked **جميع أخبار الأسبوع** section in its native HTML card. It preserves the title, URL, publication status, surrounding human content and native Ghost editor nodes outside that section. New approvals, edits and removals can update the article section; model highlights are not regenerated. Manual `digest-prepare` also refreshes/resumes the last completed week's owned issue. Preexisting delivered legacy issues without ownership markers are not automatically overwritten.
 
-## Automatic posting to X and Instagram (webhooks)
+Each update freezes inputs and revision in `pending_update` before writing. The confirmed revision remains authoritative until Ghost confirms the new section. `updated_at` guards concurrent edits; a definitive 409 permits a later retry to rebase the same frozen section onto newly read human content. An uncertain PUT only reconciles the pending revision and never resends automatically. Missing/edited ownership markers or unconfirmed outcomes block recovery; do not clear barriers or recreate the issue.
 
-EpiNews can announce published stories to **webhooks** supplied by automation services for X and Instagram. Put the addresses in `SOCIAL_WEBHOOK_URLS` (separated by spaces) and recreate the worker only during an authorized rollout, respecting any hold. Without it, sharing stays manual.
+**Public navigation:** only two tabs are rendered: «النشرة الوبائية الاسبوعية» at `/` and «النشرات السابقة» at `/tag/weekly-newsletter/`. Root renders the newest published tagged issue by `published_at desc`, which need not be the current news week; it has empty/error states. The archive includes the latest issue, individual issue links and native pagination; no published issues can mean archive 404. `/weekly-newsletter/` redirects to `/` (302); no landing Page is needed. Draft/scheduled issues and individual articles are not public. Other tag/author/listing routes, Content API, preview tokens, short URLs, AMP, search, sitemaps and native feeds are blocked. Shared `/assets/`, `/public/`, `/content/images/`, `/content/media/` and `/content/files/` remain public: article-page privacy is not media privacy.
 
-**When a story is sent**
+**Email delivery:** native feeds, including `/rss/` and `/tag/weekly-newsletter/rss/`, return 404. External RSS campaigns are not presently supported. Newsletter email sending, subscriber management and public membership remain outside scope; staff transactional SMTP is separate.
 
-- **Legacy direct-publication intent:** automatically after delivery, once per webhook.
-- **Draft-origin delivery (including Ghost-only mode):** publish in Ghost first; a separately authorized authenticated social API request is required. Publishing in Ghost does not trigger automatic sending. The operator CLI has no social-send command.
-- Adding a webhook never announces older stories: only stories delivered after the address was first seen are sent automatically.
-- The post's current Ghost title, address and picture are sent, so edits made in Ghost are respected. The Instagram caption body uses the saved generated snapshot, not later Ghost body edits.
-- Inspect delivery results through the authenticated social API; the former story-card controls are retired.
+## Retired individual social sends
 
-**No duplicate posts.** A send retries automatically (up to 3 times) only on proven non-delivery: connection failure or HTTP 4xx except 408. Other outcomes (timeout, server error, worker restart mid-send) become `uncertain` and never resend automatically. Check the platforms before a separately authorized explicit API resend. Webhook addresses contain secrets; EpiNews stores only fingerprints and never shows, logs or returns the addresses. Changing an address makes it a new target.
-
-**What each webhook receives** (JSON `POST`):
-
-| Field | Content |
-| --- | --- |
-| `value1` | X text: title, link, #رادار_صحة (fits X's 280 characters) |
-| `value2` | Article link |
-| `value3` | Illustration link (empty if none) |
-| `instagram_caption` | Title, story text, source, «التفاصيل عبر الرابط في النبذة.», #رادار_صحة #صحة_عامة |
-| `title`, `url`, `image_url`, `x_text`, `topic`, `source`, `story_id`, `event` (`story_published`) | The same details by name, for Make and similar services |
-
-**X with IFTTT.** IFTTT's Webhooks trigger needs an **IFTTT Pro** subscription (about $2.99/month billed yearly when checked in October 2026; confirm the price and that the X action is on your plan).
-1. In IFTTT, create an applet. **If This:** Webhooks → *Receive a web request*, event name `seharadar_story`. **Then That:** X → *Post a tweet*, text `{{Value1}}` (or *Post a tweet with image*, image URL `{{Value3}}`).
-2. Open <https://ifttt.com/maker_webhooks> → *Documentation* to see your key. Your address is `https://maker.ifttt.com/trigger/seharadar_story/with/key/YOUR_KEY`.
-3. Add it to `SOCIAL_WEBHOOK_URLS`.
-
-**Instagram.** IFTTT's Instagram service could only *watch* an account, not publish to it, when checked in October 2026. Use **Make** (make.com, free plan with a monthly operations allowance) instead:
-1. Convert @SehaRadar to an Instagram professional account (Business or Creator) and connect it to a Facebook Page; Instagram's publishing API requires this.
-2. In Make, create a scenario: **Webhooks → Custom webhook** (copy its address), then **Instagram for Business → Create a Photo Post** with *Photo URL* = `image_url` and *Caption* = `instagram_caption`.
-3. Set `IMAGE_OUTPUT_FORMAT=jpeg`: Instagram accepts JPEG pictures only. It applies to illustrations generated from then on.
-4. Add the Make address to `SOCIAL_WEBHOOK_URLS` (alongside the IFTTT one). Make can post to X too if you prefer one service; check its X module's requirements first.
-
-The previous free alternative still works without any webhook: an IFTTT applet **RSS Feed → New feed item** (`https://your-domain/rss/`) → **X → Post a tweet** with `{{EntryTitle}} {{EntryUrl}} #رادار_صحة` checks the feed about hourly.
+Individual-article `POST /api/stories/{id}/social`, including explicit resends, is retired with HTTP 410. `SOCIAL_WEBHOOK_URLS` remains only for configuration inventory compatibility; it enables no sends. The worker social hook is a no-op and leaves historical targets and delivery rows untouched. Publication retries do not send social posts. Share public weekly issue links manually; the former webhook and RSS automation instructions no longer apply.
 
 ## Sources
 
@@ -342,7 +322,8 @@ docker compose logs --tail=100 backend worker changedetection
 
 ```sh
 docker compose down
-docker compose up -d --build --wait
+docker compose up -d --build --wait database ghost-db browser changedetection backend ghost ui
+docker compose ps -a worker
 ```
 
 Normal `down` retains named volumes. `database` stores PostgreSQL at `/var/lib/postgresql/data`; `changedetection` stores watches/snapshots at `/datastore`; `ghost_mysql` stores MySQL at `/var/lib/mysql`; `ghost_content` stores themes, images and files at `/var/lib/ghost/content`. Their default names begin `newsroom_`. Do not use `down -v` or remove these volumes when updating or restarting. Published health `/health` checks EpiNews/PostgreSQL, not Ghost; inspect both `ghost` and `ghost-db` health separately.
@@ -359,7 +340,8 @@ docker compose exec -T database pg_dump -U newsroom -d newsroom -Fc > backups/ne
 docker compose exec -T ghost-db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u "$MYSQL_USER" --single-transaction --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"' > backups/ghost.sql
 docker compose cp changedetection:/datastore/. backups/changedetection/
 docker compose cp ghost:/var/lib/ghost/content/. backups/ghost-content/
-docker compose up -d --wait
+docker compose up -d --wait database ghost-db browser changedetection backend ghost ui
+docker compose ps -a worker
 ```
 
 Check each command succeeds before treating the backup as complete. Protect dumps and both copied directories: they include account/integration data and CD secrets. Retain `.env` separately in secure storage. Restore PostgreSQL with `pg_restore`, MySQL with `mysql`, CD at `/datastore`, and Ghost content at `/var/lib/ghost/content`, preserving ownership with writers stopped. Restore the same coordinated snapshot, including publication identities, revisions and activation state; restoring only PostgreSQL or only Ghost can create ambiguous publication state. First restart with publishing disabled, inspect identities and settings, then enable. Test restores in an isolated project before relying on backups. See [safe publication recovery](deployment/GHOST.md#publication-and-recovery).
@@ -375,6 +357,27 @@ docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend 
 ```
 
 These checks use real PostgreSQL in a unique disposable schema, removed on teardown, with controlled HTTP responses. `TEST_DATABASE_URL` is required for the database tests; the command supplies it from the container environment.
+
+### Newsletter-only access and revisions
+
+The suite above includes `test_digest.py` and `test_staff.py`: full-text inclusion beyond 40 stories, deterministic missing-LLM preparation, managed revision/reconciliation behavior and staff inclusion provenance. Check the built Ghost access middleware with controlled models/sessions, then run the read-only anonymous routing check against the local deployment:
+
+```sh
+docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-ghost:local /checks/check_weekly_access.cjs
+python3 tests/newsletter/check_weekly_http.py
+```
+
+`EPINEWS_TEST_ORIGIN` overrides the HTTP check's default `http://localhost:8080`. The HTTP check verifies anonymous/forged-session denial, root navigation, discovery/API blocks, the legacy latest-page redirect, admin redirects, shared assets and health. Separately inspect a real staff session, private previews, inclusion groups and native editing at desktop/mobile widths; anonymous checks do not prove these actions work.
+
+For actual Ghost update acceptance, response-loss reconciliation, concurrent-edit 409 protection and persistence across recreation, run `check_digest_revision.py` only in an isolated `epinews-smoke` stack with current backend/checks mounted, healthy PostgreSQL/Ghost and its worker stopped. Using that stack's Compose files and project on every command:
+
+```sh
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/check_digest_revision.py run
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml up -d --no-deps --force-recreate --wait database ghost-db ghost
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/check_digest_revision.py verify
+```
+
+The revision check creates smoke-only posts and a retained isolated schema; `verify` uses its saved checkpoint. Do not run it against the normal installation. These commands are verification procedures, not claims of results or remote rollout.
 
 Check the ChangeDetection fetch guard in its own image:
 

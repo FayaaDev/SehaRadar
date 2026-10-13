@@ -1,0 +1,50 @@
+"""Read-only route checks against the normal stack; no content or session writes."""
+import os
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+origin = os.getenv("EPINEWS_TEST_ORIGIN", "http://localhost:8080")
+client = build_opener(NoRedirect)
+
+
+def read(route, cookie=None):
+    request = Request(origin + route, headers={"Cookie": cookie} if cookie else {})
+    try:
+        response = client.open(request, timeout=20)
+    except HTTPError as error:
+        response = error
+    return response.code, response.headers, response.read().decode("utf-8", errors="replace")
+
+
+status, headers, body = read("/")
+assert status == 200, status
+assert "private, no-store" in headers["Cache-Control"]
+assert "النشرة الوبائية الاسبوعية" in body and "النشرات السابقة" in body
+assert "الرئيسية" not in body and "مسودة الاسبوع" not in body
+assert "data-key=" not in body
+for route in ["/rss/", "/sitemap.xml", "/sitemap-posts.xml", "/llms.txt", "/llms-full.txt",
+              "/p/preview-token/", "/tag/health/", "/author/editor/", "/page/2/",
+              "/weekly-newsletter-2026-40/", "/members/api/site/",
+              "/ghost/api/content/posts/", "/ghost/api/v2/content/posts/",
+              "/ghost/api/v3/content/posts/", "/ghost/api/v4/content/posts/",
+              "/ghost/api/canary/content/posts/", "/GHOST/API/v3/CONTENT/posts/"]:
+    assert read(route)[0] == 404, route
+for route in ["/ghost/staff-weekly/", "/ghost/staff-data/", "/ghost/staff-preview/article/",
+              "/ghost/staff-weekly/data?page=1", "/api/staff/weekly"]:
+    for cookie in [None, "ghost-admin-api-session=forged; ghost-admin-toolbar=forged"]:
+        assert read(route, cookie)[0] == 401, route
+for route in ["/admin", "/admin/", "/admin/deep/link", "/admin/assets/main.js"]:
+    status, headers, _ = read(route)
+    assert status == 308 and headers["Location"] == "/ghost/", route
+status, headers, _ = read("/weekly-newsletter/")
+assert status == 302 and headers["Location"] == "/"
+assert read("/ghost/")[0] == 200
+assert read("/health")[0] == 200
+assert read("/assets/built/screen.css")[0] == 200
+print("Live anonymous routing: latest-only root, private staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")

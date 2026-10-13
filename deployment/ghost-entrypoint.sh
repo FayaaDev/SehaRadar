@@ -14,4 +14,5 @@ if [ -d /var/lib/ghost/content/themes/manfath-newsroom ]; then
     cp /opt/edition-epinews-ea97608/assets/css/newsroom-newsletter.css /var/lib/ghost/content/themes/manfath-newsroom/assets/css/newsroom-newsletter.css
     chown -R node:node /var/lib/ghost/content/themes/manfath-newsroom
 fi
+node /opt/install-weekly-access-v1.cjs
 exec docker-entrypoint.sh "$@"

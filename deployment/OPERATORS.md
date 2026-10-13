@@ -1,9 +1,14 @@
 # SehaRadar operators
 
-`Planv1.md` → **Current implementation authority — SehaRadar-kbs** defines
-Ghost-only rollout. Ghost `/ghost/` owns daily editing, publication, scheduling
-and discard. Commands below operate saved snapshots and independent pipeline
-queues; they never edit Ghost posts.
+`Planv1.md` → **Current implementation authority — newsletter-only workflow**
+defines the active contract. Ghost `/ghost/` owns daily editing, approval by
+publishing individual articles, scheduling and discard. Individual news remains
+staff-only; only published weekly issues reach readers. Commands below operate
+saved snapshots and pipeline queues; `digest-prepare` can create or refresh the
+owned issue article section, preserving human content outside it.
+
+**2026-10-14 checkpoint:** newsletter-only backend/Ghost/UI are deployed locally,
+with the worker held. Remote is unchanged; no full migration/acceptance is claimed.
 
 `/admin`, `/admin/` and every legacy admin deep/asset link redirect to `/ghost/`;
 `frontend/` is archival and not bundled. Story PATCH/approve/reject are retired
@@ -12,9 +17,9 @@ remain available; the CLI has no story-edit/approve/reject command. Local retire
 runtime verification is pending for SehaRadar-kbs.6, and final remote rollout
 requires explicit user authorization.
 
-`NEWSROOM_GHOST_ONLY=true` remains an opt-in generation policy: newly
+`EPINEWS_GHOST_ONLY=true` remains an opt-in generation policy: newly
 activation-eligible stories receive automatic draft intent regardless of
-`NEWSROOM_REQUIRE_APPROVAL`. Legacy false has no editorial UI; approval-required
+`EPINEWS_REQUIRE_APPROVAL`. Legacy false has no editorial UI; approval-required
 snapshots stay pending without automatic intent or an approval endpoint, while
 approval-disabled generation retains direct-publication intent. Mode changes never
 reset existing intent or authorize historical backfill; use the scoped migration
@@ -34,7 +39,7 @@ export PYTHONPATH=backend
 python3 -m newsletter.operator --base-url http://localhost:8090 status
 ```
 
-Set `NEWSROOM_OPERATOR_URL` to omit `--base-url`. Normal local origin is
+Set `EPINEWS_OPERATOR_URL` to omit `--base-url`. Normal local origin is
 `http://localhost:8080`; the authorized test-server tunnel uses
 `http://localhost:8090`. HTTP commands can use the tunnel without SSH execution.
 
@@ -101,6 +106,24 @@ Publication retries reconcile; stable assessment request UUIDs replay safely.
 Feedback, source creation and sync have no general request deduplication: check
 their current state before repeating a lost-response call.
 
+### Staff weekly workspace
+
+Sign into native Ghost at `/ghost/`, then open `/ghost/staff-weekly/`
+(«مسودة الاسبوع»). The read-only workspace paginates approved non-newsletter posts,
+groups delivered managed articles by original source date (otherwise generation
+date in `EPINEWS_TIMEZONE`) and separates unmanaged posts. Ghost publication date
+does not assign the news week. Private preview and native editor links are provided.
+Draft/scheduled articles are not approvals and are absent from this workspace.
+
+Rows report inclusion in the last confirmed managed issue revision, pending
+inclusion, a pending update revision and a title difference when present. This is
+not proof that the issue is public or that edited bodies match. Unmanaged posts do
+not qualify for automatic inclusion. A verified native staff session is required
+for workspace/data and `/ghost/staff-preview/{slug}/`; an operator token or member
+login does not authorize them. Staff pages/previews are private/no-store and
+noindex/nofollow. The public site has only latest (`/`) and archive
+(`/tag/weekly-newsletter/`); `/weekly-newsletter/` redirects to root.
+
 ### Explicit feedback, calibration and weekly drafts
 
 ```sh
@@ -118,17 +141,47 @@ existing issues. Publishing/discarding in Ghost never implies a label. Calibrati
 uses first non-clear labels and predictions saved before first feedback; agreement
 counts only confident directional predictions, with model/rubric and weekly cohorts.
 
-Manual digest preparation builds/resumes one draft for the completed news week.
-Only delivered managed identities confirmed currently published in Ghost qualify;
-failed Ghost reads fail closed. Freeze current edited content and canonical URLs
-before selection, using source date (otherwise generation date) for the news week,
-not Ghost publication date. Scheduled/draft/deleted posts must not qualify merely
-because handoff completed. Retry keeps frozen inputs and existing issue identity.
-Medical-fact/advice sections remain manual; no external email is sent.
+Manual `digest-prepare` builds/resumes one initial draft for the last completed news
+week, or refreshes its owned section when already delivered. Ghost publishing must
+be enabled/configured. Only delivered managed identities confirmed currently
+published in Ghost qualify; failed reads fail closed. Freeze current edited full
+content and canonical Ghost URLs before selection, using source date (otherwise
+local generation date), not Ghost publication date. Scheduled/draft/deleted/unmanaged
+or unconfirmed posts cannot qualify merely because handoff completed.
 
-Social remains disabled in the current installation. This CLI does not offer sends
-or resends. Uncertain social deliveries require explicit editor resend consent
-through the existing API if separately authorized; publication retry is unrelated.
+Every qualifying article's complete extracted edited text is included
+deterministically, without a 40-article cap. Only highlight model inputs are capped
+at 40. Missing LLM configuration uses a deterministic generic intro and first five
+highlights, without invented facts; configured provider errors fail preparation.
+Generated article links point to original sources. Medical-fact/advice sections
+remain manual; no external email is sent.
+
+While running with publishing enabled/configured, the worker refreshes owned article
+sections hourly, including older published issues, even when `NEWSLETTER_WEEKDAY`
+is empty. It retains the stored week/system, title, URL, publication status, human
+content outside the marked section and other native Ghost editor nodes. Highlights
+are not regenerated. The local held worker does not run these automatic refreshes.
+Preexisting delivered legacy unmarked issues are not automatically overwritten.
+
+Updates freeze each `pending_update` revision before PUT. Confirmed inclusion stays
+on the previous revision until acknowledgement. Uncertain writes only reconcile,
+never resend. A definitive Ghost 409 concurrency rejection permits a later rebase
+of the frozen section onto current human edits; missing/changed ownership markers
+or unconfirmed outcomes block recovery. Keep human additions outside the marked
+article section. Never clear mutation barriers or create replacement issues.
+
+Native feeds, including newsletter RSS, are blocked; external RSS campaigns are
+not presently supported. Shared content images/media/files remain public despite
+individual-page privacy. Individual-article social sends/resends are retired with
+HTTP 410. This CLI offers neither; the worker social hook sends nothing and leaves
+historical targets/deliveries untouched. Publication retry does not send social posts.
+
+Verification commands for `test_digest.py`, `test_staff.py`, built-image
+`check_weekly_access.cjs`, read-only `check_weekly_http.py`, and isolated real-Ghost
+`check_digest_revision.py run`/`verify` are in [README](../README.md#tests). Use a real
+staff session for desktop/mobile workspace, private-preview and native-edit checks.
+Do not run the revision fixture against normal data or resume the held worker to
+verify documentation.
 
 ## Scoped pending migration — preparation only until authorized rollout
 
@@ -138,7 +191,7 @@ regenerate snapshots, or alter assessment history. An additive
 `newsletter_migration_runs` ledger is created under activation lock `710301` only
 by `prepare`; no central schema hook is required. Back up this table with PostgreSQL.
 
-Execution requires `NEWSROOM_GHOST_ONLY=true`, configured/enabled publication, and
+Execution requires `EPINEWS_GHOST_ONLY=true`, configured/enabled publication, and
 `process_publication(story_id=...)` whose claim **and expired-claim recovery** are
 scoped to that exact ID. The global worker must be held for controlled rollout;
 the migration makes one scoped attempt per selected ID, never drains the outbox.

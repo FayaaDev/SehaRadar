@@ -17,7 +17,6 @@ from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
                                   relevance_configuration, validate as validate_screening)
 from newsletter.publication import ghost_only, publication_loop
-from newsletter.social import process_social, targets
 
 
 def recover_claims(db):
@@ -167,7 +166,6 @@ def main():
     scheduled_weekday()  # Fail fast on an invalid newsletter schedule or week system.
     epi_system()
     newsroom_timezone()
-    targets()  # Fail fast on malformed social webhook addresses.
     validate_screening()
     output_format()
     initialize()
@@ -188,12 +186,6 @@ def main():
             scheduled_digest()
         except (ServiceError, psycopg.Error):
             logging.warning("Weekly newsletter check failed; will retry")
-        try:
-            for _ in range(10):
-                if not process_social():
-                    break
-        except psycopg.Error:
-            logging.warning("Social webhook delivery skipped; will retry")
         time.sleep(interval)
 
 

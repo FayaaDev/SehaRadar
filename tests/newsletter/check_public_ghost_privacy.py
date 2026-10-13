@@ -1,4 +1,4 @@
-"""Read-only checks on retained Ghost-only smoke; run once per active managed theme.
+"""Read-only newsletter-only privacy checks on retained Ghost-only smoke.
 
 Run in the smoke backend with /checks mounted, existing smoke_state, and the
 isolated GHOST_CONTENT_API_KEY in environment. Never prints either API key.
@@ -23,12 +23,28 @@ class Classes(HTMLParser):
         super().__init__()
         self.articles = []
         self.body = set()
+        self.links = set()
+        self.headings = []
+        self.heading = None
 
     def handle_starttag(self, tag, attrs):
         if tag == 'article':
             self.articles.append(set(dict(attrs).get('class', '').split()))
         if tag == 'body':
             self.body = set(dict(attrs).get('class', '').split())
+        if tag == 'a' and dict(attrs).get('href'):
+            self.links.add(urlsplit(dict(attrs)['href']).path)
+        if tag == 'h1':
+            self.heading = []
+
+    def handle_data(self, data):
+        if self.heading is not None:
+            self.heading.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'h1' and self.heading is not None:
+            self.headings.append(''.join(self.heading).strip())
+            self.heading = None
 
 
 def check():
@@ -40,61 +56,91 @@ def check():
     os.environ['GHOST_ADMIN_API_KEY'] = json.loads(INTEGRATION_STATE.read_text())['key']
     post = posts(state['ids'][1])[0]
     assert post['status'] == 'published'
-    internal = [t for story_id in state['ids'] for t in posts(story_id)[0]['tags']
-                if t['visibility'] == 'internal']
-    assert any(t['slug'].startswith('jev-original-snapshot-') for t in internal)
-    public = [t for t in post['tags'] if t['visibility'] == 'public']
-    assert public, 'Retained fixture must exercise public tags'
     key = os.environ['GHOST_CONTENT_API_KEY']
     assert key
     with httpx.Client(timeout=30, follow_redirects=False) as client:
-        post = publication.request(client, 'GET', post['id'] + '/', params={'include': 'tags,authors'})[0]
-        paths = ['/', urlsplit(post['url']).path, '/rss/']
-        paths += ['/tag/' + t['slug'] + '/' for t in public]
-        paths += ['/author/' + a['slug'] + '/' for a in post['authors']]
-        for path in paths:
+        issues = publication.request(client, 'GET', '', params={'filter': 'status:published+type:post+tag:weekly-newsletter',
+            'order': 'published_at DESC', 'limit': 'all', 'formats': 'html', 'include': 'tags,authors'})
+        individuals = publication.request(client, 'GET', '', params={'filter': 'status:published+type:post+tag:-weekly-newsletter',
+            'limit': 'all', 'formats': 'html', 'include': 'tags,authors'})
+        assert any(p['id'] == post['id'] for p in individuals), 'Retained fixture must exercise a private published article'
+        internal = {t['slug']: t for p in [*individuals, *issues] for t in p['tags'] if t['visibility'] == 'internal'}
+        internal = list(internal.values())
+        assert any(t['slug'].startswith('jev-original-snapshot-') for t in internal)
+        assert any(t['visibility'] == 'public' for p in individuals for t in p['tags']), 'Fixture must exercise topic archives'
+
+        private = {'/rss/', '/feed/', '/sitemap.xml', '/sitemap-posts.xml', '/sitemap-pages.xml',
+            '/sitemap-tags.xml', '/sitemap-authors.xml', '/llms.txt', '/llms-full.txt', '/robots.txt',
+            '/page/2/', '/search/', '/p/preview-token/', '/tag/weekly-newsletter/rss/'}
+        for individual in individuals:
+            path = urlsplit(individual['url']).path
+            private.update((path, path + 'amp/', '/r/' + individual['id'] + '/', '/p/' + individual['uuid'] + '/'))
+            for tag in individual['tags']:
+                private.update(('/tag/' + tag['slug'] + '/', '/tag/' + tag['slug'] + '/rss/'))
+        for item in [*individuals, *issues]:
+            for author in item['authors']:
+                private.update(('/author/' + author['slug'] + '/', '/author/' + author['slug'] + '/rss/'))
+        for method in ('GET', 'HEAD', 'POST', 'OPTIONS'):
+            for index, path in enumerate(sorted(private)):
+                response = client.request(method, httpx.URL(UI).copy_with(raw_path=path.encode()))
+                assert response.status_code == 404, ('private surface', method, index, response.status_code)
+                assert 'jev-original-snapshot-' not in response.text
+                assert all(t['slug'] not in response.text and t['name'] not in response.text for t in internal)
+        print(f'PASS: {len(private) * 4} private individual/article/preview/AMP/short-link/topic/author/feed/sitemap/discovery requests denied; GET/HEAD/POST/OPTIONS', flush=True)
+
+        def public_page(path, route_class):
             response = client.get(UI + path)
             assert response.status_code == 200, (path, response.status_code)
             text = html.unescape(response.text)
             assert 'jev-original-snapshot-' not in text, path
             assert all(t['slug'] not in text and t['name'] not in text for t in internal), path
-            if path != '/rss/':
-                metadata = re.findall(r'<meta\b[^>]*>', text)
-                structured = re.findall(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>', text, re.S)
-                assert metadata and structured, path
-                for data in structured:
-                    json.loads(data)
-                parsed = Classes()
-                parsed.feed(text)
-                assert any('post' in classes for classes in parsed.articles), path
-                if path == '/':
-                    route_class = 'home-template'
-                elif path == paths[1]:
-                    route_class = 'post-template'
-                elif path.startswith('/author/'):
-                    route_class = 'author-template'
-                    assert 'author-' + path.split('/')[2] in parsed.body
-                else:
-                    route_class = 'tag-template'
-                    assert 'tag-' + path.split('/')[2] in parsed.body
-                assert route_class in parsed.body, (path, parsed.body)
-                if path == paths[1]:
-                    article = next(c for c in parsed.articles if 'single' in c)
-                    expected = {'post', 'single', *('tag-' + t['slug'] for t in public)}
-                    if not post['feature_image']:
-                        expected.add('no-image')
-                    if post['featured']:
-                        expected.add('featured')
-                    assert article == expected, (article, expected)
-                    assert {'tag-' + t['slug'] for t in public} <= parsed.body
-                styles = re.findall(r'<link\b[^>]*href="([^"]+)"[^>]*>', response.text)
-                styles = [s for s in styles if '.css' in s]
-                assert styles, path
-                for style in styles:
-                    css = client.get(UI + urlsplit(html.unescape(style)).path)
-                    assert css.status_code == 200 and css.content, style
-                    assert 'jev-original-snapshot-' not in css.text, style
-            print('PASS: public HTML/classes, metadata, JSON-LD/CSS or RSS ' + path, flush=True)
+            metadata = re.findall(r'<meta\b[^>]*>', response.text)
+            structured = re.findall(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>', response.text, re.S)
+            assert metadata and structured, path
+            for data in structured:
+                json.loads(data)
+            parsed = Classes()
+            parsed.feed(response.text)
+            assert route_class in parsed.body, (path, parsed.body)
+            styles = re.findall(r'<link\b[^>]*href="([^"]+)"[^>]*>', response.text)
+            styles = [s for s in styles if '.css' in s]
+            assert styles, path
+            for style in styles:
+                css = client.get(UI + urlsplit(html.unescape(style)).path)
+                assert css.status_code == 200 and css.content, 'Shared theme CSS must remain public'
+                assert 'jev-original-snapshot-' not in css.text
+            return parsed, text
+
+        root, text = public_page('/', 'home-template')
+        assert 'النشرة الوبائية الاسبوعية' in text and 'النشرات السابقة' in text
+        if issues:
+            newest = max(p['published_at'] for p in issues)
+            assert any(p['title'] in root.headings for p in issues if p['published_at'] == newest), 'Root must display latest published issue'
+            assert any('single' in classes for classes in root.articles), 'Root must display a complete issue'
+            pending, visited, links = ['/tag/weekly-newsletter/'], set(), set()
+            while pending:
+                path = pending.pop()
+                if path in visited:
+                    continue
+                visited.add(path)
+                assert len(visited) <= len(issues) + 1, 'Archive pagination must be bounded by actual issues'
+                parsed, _ = public_page(path, 'tag-template')
+                assert 'tag-weekly-newsletter' in parsed.body
+                links.update(parsed.links)
+                pending.extend(link for link in parsed.links if link not in visited and
+                    re.fullmatch(r'/tag/weekly-newsletter/(?:page/[1-9]\d*/)?', link))
+            assert {urlsplit(p['url']).path for p in issues} <= links, 'Archive must link every published weekly issue'
+            for issue in issues:
+                parsed, _ = public_page(urlsplit(issue['url']).path, 'post-template')
+                assert issue['title'] in parsed.headings
+                assert any('single' in classes for classes in parsed.articles)
+            print(f'PASS: latest published weekly issue at root; {len(issues)} public weekly issues across {len(visited)} archive pages; HTML/classes/metadata/JSON-LD/shared CSS omit internal tags', flush=True)
+        else:
+            assert 'لم تُنشر نشرة بعد' in text, 'Root must show the genuine empty state'
+            assert client.get(UI + '/tag/weekly-newsletter/').status_code == 404
+            print('PASS: genuine empty latest root and legitimate HTTP 404 weekly archive; metadata/JSON-LD/shared CSS omit internal tags', flush=True)
+        redirect = client.get(UI + '/weekly-newsletter/')
+        assert redirect.status_code == 302 and redirect.headers['location'] == '/'
 
         routes = ['posts/' + post['id'] + '/?include=tags', 'posts/?include=tags',
                   'tags/', 'tags/?filter=visibility:internal']
@@ -128,7 +174,13 @@ def check():
         response = client.get(UI + '/ghost/api/admin/posts/' + post['id'] + '/',
             headers=publication.ghost_headers(admin_key, origin), params={'include': 'tags'})
         assert response.status_code == 200, ('staff Admin API', response.status_code)
-        assert response.json()['posts'][0]['tags'] == post['tags']
+        expected = next(p for p in individuals if p['id'] == post['id'])
+        assert response.json()['posts'][0]['tags'] == expected['tags']
+        for issue in issues:
+            response = client.get(UI + '/ghost/api/admin/posts/' + issue['id'] + '/',
+                headers=publication.ghost_headers(admin_key, origin), params={'include': 'tags'})
+            assert response.status_code == 200, ('newsletter Admin API', response.status_code)
+            assert response.json()['posts'][0]['tags'] == issue['tags']
         assert client.get(UI + '/ghost/').status_code == 200
         print('PASS: staff dashboard and authenticated public-boundary Admin API retain internal tags', flush=True)
 

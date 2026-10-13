@@ -1,4 +1,4 @@
-"""Real Ghost-only regression; run in retained newsroom-smoke with worker stopped.
+"""Real Ghost-only regression; run in retained epinews-smoke with worker stopped.
 
 After existing run_smoke.sh, use run_ghost_only_smoke.sh run, eligibility,
 verify --restart, and privacy. Retains its own PostgreSQL schema and checkpoints;
@@ -152,12 +152,28 @@ def run(state):
     with httpx.Client(timeout=30) as client:
         draft = publication.request(client, 'GET', issue['ghost_id'] + '/', params={'formats': 'html'})[0]
     assert draft['status'] == 'draft' and '37' in draft['html']
-    state.update(ids=ids, ghost_ids=[posts(i)[0]['id'] for i in ids], digest_id=issue['ghost_id'], frozen=frozen)
+    refreshed = digest.build_digest(ISSUED)
+    assert refreshed['status'] == 'delivered' and refreshed['ghost_id'] == issue['ghost_id']
+    assert refreshed['revision'] == issue['revision'] + 1
+    assert '88' in refreshed['managed_html'] and '37' not in refreshed['managed_html']
+    with httpx.Client(timeout=30) as client:
+        current = publication.lookup(client, refreshed)
+        publication.request(client, 'PUT', current['id'] + '/', params={'formats': 'html'},
+            json={'posts': [{'updated_at': current['updated_at'], 'status': 'published'}]})
+    edit(ids[0], status='published', title='خبر اعتُمد لاحقًا', html='<p>النص المحرر الكامل.</p><p>الفقرة الثانية.</p>')
+    late = digest.build_digest(ISSUED)
+    assert late['status'] == 'delivered' and late['ghost_id'] == issue['ghost_id']
+    assert late['revision'] == refreshed['revision'] + 1 and late['story_count'] == 2
+    assert 'خبر اعتُمد لاحقًا' in late['managed_html'] and 'الفقرة الثانية.' in late['managed_html']
+    with httpx.Client(timeout=30) as client:
+        assert publication.lookup(client, late)['status'] == 'published'
+    state.update(ids=ids, ghost_ids=[posts(i)[0]['id'] for i in ids], digest_id=issue['ghost_id'],
+                 frozen=late['selection_inputs'], digest_revision=late['revision'], digest_status='published')
     with connect() as db:
         state['snapshots'] = [dict(r) for r in db.execute('SELECT id,headline,body,revision,review_status FROM newsletter_stories ORDER BY id')]
     os.umask(0o077)
     STATE.write_text(json.dumps(state))
-    print('PASS: real editorial edit/publish; published-only current content/news date; HTTP failure freezes inputs; newer Ghost edit excluded on retry; one real weekly draft', flush=True)
+    print('PASS: frozen initial retry; next revision includes newer edits; late approval updates same published weekly issue with complete text', flush=True)
 
 
 def verify(state):
@@ -171,13 +187,15 @@ def verify(state):
         assert posts(state['deleted_story']) == [], 'Deleted editor-owned post must not be recreated'
     issue = digest.build_digest(ISSUED)
     assert issue['ghost_id'] == state['digest_id'] and issue['selection_inputs'] == state['frozen']
+    assert issue['revision'] == state['digest_revision']
     with connect() as db:
         assert db.execute('SELECT id,headline,body,revision,review_status FROM newsletter_stories WHERE id=ANY(%s) ORDER BY id',
                           (state['ids'],)).fetchall() == state['snapshots']
     with httpx.Client(timeout=30) as client:
         found = publication.lookup(client, issue)
-    assert found['id'] == state['digest_id'] and found['status'] == 'draft'
-    print('PASS: retained PostgreSQL/MySQL/Ghost content after restart; same article/issue IDs; no duplicate or post-handoff mutation; frozen inputs and snapshots unchanged', flush=True)
+    assert found['id'] == state['digest_id'] and found['status'] == state['digest_status']
+    assert digest.managed_section(found['html']) == issue['managed_html']
+    print('PASS: retained PostgreSQL/MySQL/Ghost content; same article/issue IDs and published status; stable frozen revision and immutable snapshots', flush=True)
 
 
 def eligibility(state):
@@ -201,22 +219,23 @@ def eligibility(state):
     def selected():
         with connect() as db:
             return [s['id'] for s in digest.stories_for(db, start, end)]
-    assert selected() == [state['ids'][1]]
+    baseline = selected()
+    assert set(baseline) == set(state['ids'])
     edit(story_id, status='scheduled', published_at=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat())
-    assert selected() == [state['ids'][1]]
-    with patch.object(digest, 'MAX_STORIES', 1):
-        assert selected() == [state['ids'][1]], 'Filter actual scheduled/draft Ghost posts before candidate cap'
+    assert selected() == baseline
+    with patch.object(digest, 'MAX_HIGHLIGHTS', 1):
+        assert selected() == baseline, 'Highlight bounds must never limit published article inclusion'
     edit(story_id, status='draft')
     edit(story_id, status='published', published_at=datetime.now(timezone.utc).isoformat())
-    assert set(selected()) == {story_id, state['ids'][1]}
+    assert set(selected()) == {story_id, *baseline}
     edit(story_id, status='draft')
-    assert selected() == [state['ids'][1]]
+    assert selected() == baseline
     with httpx.Client(timeout=30) as client:
         base, key, origin = publication.configuration()
         deleted = client.delete(base + '/ghost/api/admin/posts/' + post['id'] + '/',
                                 headers=publication.ghost_headers(key, origin))
         assert deleted.status_code == 204
-    assert selected() == [state['ids'][1]]
+    assert selected() == baseline
     with patch.dict(os.environ, {'GHOST_API_URL': 'http://127.0.0.1:1'}):
         try:
             selected()
@@ -226,7 +245,7 @@ def eligibility(state):
             raise AssertionError('Real failed Ghost read must fail closed')
     state['deleted_story'] = story_id
     STATE.write_text(json.dumps(state))
-    print('PASS: real image-provider 401 delivers image-free; actual scheduled/published/unpublished/deleted eligibility; filtering before cap; HTTP read outage fails closed', flush=True)
+    print('PASS: real image-provider 401 delivers image-free; scheduled/published/unpublished/deleted eligibility; highlight bounds do not limit inclusion; HTTP read outage fails closed', flush=True)
 
 
 def privacy(state):

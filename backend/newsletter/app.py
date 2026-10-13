@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
@@ -19,9 +19,10 @@ from newsletter.services import (ServiceError, approval_required, cd_request, ll
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
 from newsletter.publication import configuration_error, enabled
 from newsletter.screening import embedding_configuration, relevance_configuration
-from newsletter.social import request_send, social_error, targets
+from newsletter.social import social_error, targets
 from newsletter import assessment
 from newsletter.preferences import preference_tier
+from newsletter.staff import weekly_posts
 
 
 @asynccontextmanager
@@ -79,11 +80,6 @@ class SourceInput(BaseModel):
         return public_url(value)
 
 
-class SocialInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    resend: StrictBool = False
-
-
 class AssessmentRetryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
@@ -110,6 +106,15 @@ def health():
     with connect() as db:
         db.execute("SELECT 1")
     return {"status": "ok"}
+
+
+@app.get("/api/staff/weekly")
+def staff_weekly(page: Annotated[int, Query(ge=1, le=1000000)] = 1,
+                 cookie: str | None = Header(default=None),
+                 origin: str | None = Header(default=None),
+                 referer: str | None = Header(default=None)):
+    return JSONResponse(weekly_posts(page, cookie, origin, referer),
+                        headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow"})
 
 
 @api.get("/status")
@@ -148,7 +153,7 @@ def status():
                                "epi_week_system": epi_system(), "timezone": newsroom_timezone().key},
                 "screening": {"relevance": relevance_configuration() is not None,
                               "duplicates": embedding_configuration() is not None},
-                "social": {"configured": not social_error() and bool(targets()), "error": social_error(),
+                "social": {"configured": False, "error": social_error(),
                            "targets": [] if social_error() else sorted({host for _, host in targets().values()})}}
 
 
@@ -424,15 +429,8 @@ def retry_publication(story_id: int):
 
 
 @api.post("/stories/{story_id}/social")
-def send_social(story_id: int, payload: SocialInput | None = None):
-    """Queue a published story for the social webhooks; the worker sends it. Resending needs explicit consent."""
-    try:
-        queued = request_send(story_id, resend=bool(payload and payload.resend))
-    except LookupError as exc:
-        raise HTTPException(409, str(exc)) from None
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from None
-    return {"message": "Queued for social media", "targets": queued}
+def send_social(story_id: int):
+    raise HTTPException(410, "Individual articles are private weekly approvals; social sending is retired")
 
 
 DIGEST_FIELDS = ("id,week_start,epi_year,epi_week,epi_system,status,title,story_count,ghost_id,ghost_url,"

@@ -1,0 +1,21 @@
+{{!< default}}
+<main class="site-main">
+    {{#get "posts" filter="tag:weekly-newsletter" limit="1" order="published_at desc"}}
+        {{#foreach posts}}
+            <article class="single">
+                <header class="single-header gh-canvas"><h1 class="single-title">{{title}}</h1></header>
+                <div class="single-content gh-content gh-canvas">{{content}}</div>
+            </article>
+        {{else}}
+            <div class="single-content gh-content gh-canvas">
+                <h1>النشرة الوبائية الاسبوعية</h1>
+                <p>لم تُنشر نشرة بعد. ستظهر أحدث نشرة هنا بعد نشرها.</p>
+            </div>
+        {{/foreach}}
+    {{else}}
+        <div class="single-content gh-content gh-canvas">
+            <h1>النشرة الوبائية الاسبوعية</h1>
+            <p>تعذّر تحميل النشرة. أعد تحميل الصفحة للمحاولة مجددًا.</p>
+        </div>
+    {{/get}}
+</main>
