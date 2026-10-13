@@ -248,6 +248,18 @@ for theme in ("edition-newsroom-ea97608", "seharadar-newsroom"):
 for post in newsletter_posts:
     admin("posts/" + post["id"] + "/", "DELETE", expected=204)
 assert "لم تُنشر نشرة بعد" in request("/weekly-newsletter/")
+docker("exec", GHOST, "node", "-e", '''
+const fs = require('fs');
+const theme = '/var/lib/ghost/content/themes/manfath-newsroom';
+fs.cpSync('/opt/edition-newsroom-ea97608', theme, {recursive: true});
+const pkg = JSON.parse(fs.readFileSync(theme + '/package.json', 'utf8'));
+pkg.name = 'manfath-newsroom';
+fs.writeFileSync(theme + '/package.json', JSON.stringify(pkg));
+for (const file of ['custom-newsletter.hbs', 'tag-weekly-newsletter.hbs', 'assets/css/newsroom-newsletter.css']) {
+    fs.unlinkSync(theme + '/' + file);
+}
+fs.writeFileSync(theme + '/legacy-editor-marker', 'preserve');
+''')
 docker("exec", GHOST, "sh", "-c", "touch /var/lib/ghost/content/images/seharadar-persistence-check")
 docker("rm", "-f", GHOST)
 start_ghost()
@@ -258,8 +270,18 @@ assert next(item for item in admin("settings/")["settings"] if item["key"] == "l
 docker("exec", GHOST, "test", "-f", "/var/lib/ghost/content/images/seharadar-persistence-check")
 assert "theme-story-1" in request("/page/2/")
 assert "لم تُنشر نشرة بعد" in request("/weekly-newsletter/")
+docker("exec", GHOST, "node", "-e", '''
+const fs = require('fs');
+const assert = require('assert/strict');
+const theme = '/var/lib/ghost/content/themes/manfath-newsroom';
+for (const file of ['custom-newsletter.hbs', 'tag-weekly-newsletter.hbs', 'assets/css/newsroom-newsletter.css']) {
+    assert.equal(fs.readFileSync(theme + '/' + file, 'utf8'), fs.readFileSync('/opt/edition-newsroom-ea97608/' + file, 'utf8'));
+}
+assert.equal(fs.readFileSync(theme + '/legacy-editor-marker', 'utf8'), 'preserve');
+''')
 print("PASS: real Ghost/MySQL, both installed themes, ZIP upload, SehaRadar activation, empty feed, logo override,")
 print("single newest-featured/latest fallback lead, no first-page duplication, complete pagination, legacy/real media,")
 print("home/article/tag/static/pagination/404, local logo/fonts, and recreation persistence")
 print("newsletter latest/empty states, epiweek archive pagination, individual issues, draft/scheduled exclusion in both themes")
+print("legacy Manfath newsletter installation preserves existing theme files and active-theme setting")
 print("Browser fixtures: " + ORIGIN + " (12 clearly labeled synthetic articles)")

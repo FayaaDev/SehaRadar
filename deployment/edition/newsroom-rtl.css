@@ -52,7 +52,6 @@ pre, code, kbd, .pswp { direction: ltr; unicode-bidi: isolate; }
 }
 .newsroom-pagination { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: center; align-items: center; }
 .newsroom-empty { padding-block: 3rem; }
-.newsletter-archive-links a { display: block; padding-block: 1rem; }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .feed:focus-within { outline: 2px solid currentColor; outline-offset: 4px; }
 .newsroom-skip { position: absolute; inset-inline-start: 1rem; top: -10rem; z-index: 100; background: #fff; color: #15171a; padding: 1rem; }

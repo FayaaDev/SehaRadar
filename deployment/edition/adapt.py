@@ -90,6 +90,7 @@ shutil.copyfile(overlay / "error-404.hbs", theme / "error-404.hbs")
 for name in ("custom-newsletter.hbs", "tag-weekly-newsletter.hbs"):
     shutil.copyfile(overlay / name, theme / name)
 shutil.copyfile(overlay / "newsroom-rtl.css", theme / "assets/css/newsroom-rtl.css")
+shutil.copyfile(overlay / "newsroom-newsletter.css", theme / "assets/css/newsroom-newsletter.css")
 (theme / "assets/js").mkdir(exist_ok=True)
 shutil.copyfile(overlay / "PROVENANCE.md", theme / "NEWSROOM-PROVENANCE.md")
 package = json.loads((theme / "package.json").read_text())

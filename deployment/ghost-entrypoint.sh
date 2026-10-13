@@ -7,6 +7,10 @@ for theme in edition-newsroom-ea97608 seharadar-newsroom; do
 done
 if [ -d /var/lib/ghost/content/themes/manfath-newsroom ]; then
     node /opt/legacy-privacy-v1.cjs /var/lib/ghost/content/themes/manfath-newsroom
+    for template in custom-newsletter.hbs tag-weekly-newsletter.hbs; do
+        cp "/opt/edition-newsroom-ea97608/$template" "/var/lib/ghost/content/themes/manfath-newsroom/$template"
+    done
+    cp /opt/edition-newsroom-ea97608/assets/css/newsroom-newsletter.css /var/lib/ghost/content/themes/manfath-newsroom/assets/css/newsroom-newsletter.css
     chown -R node:node /var/lib/ghost/content/themes/manfath-newsroom
 fi
 exec docker-entrypoint.sh "$@"
