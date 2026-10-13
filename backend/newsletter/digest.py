@@ -15,10 +15,11 @@ import json
 import logging
 import os
 import re
+from html.parser import HTMLParser
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -28,11 +29,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from newsletter.db import connect
 from newsletter.preferences import preference_examples
-from newsletter.publication import GhostError, configuration_error, enabled, lookup, request, validate_post
+from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_post
 from newsletter.services import ServiceError, llm_configured
 
 NEWSLETTER_TAG = {"name": "النشرة الأسبوعية", "slug": "weekly-newsletter"}
 MAX_STORIES = 40
+MAX_BODY = 10000
+MAX_HTML = 100000
+SELECTION_POLICY = "published-current-ghost-v1"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ARABIC_MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
                  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
@@ -152,10 +156,72 @@ def awareness_days(start, days=14):
     return found
 
 
+class GhostText(HTMLParser):
+    """Extract bounded article text, preserving paragraphs and excluding executable content."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "template", "noscript"):
+            self.hidden.append(tag)
+        if not self.hidden and tag in ("p", "div", "li", "br", "h1", "h2", "h3", "tr", "td", "th"):
+            self.parts.append("\n\n" if tag != "br" else "\n")
+
+    def handle_endtag(self, tag):
+        if self.hidden:
+            if tag == self.hidden[-1]:
+                self.hidden.pop()
+        elif tag in ("p", "div", "li", "h1", "h2", "h3", "tr", "td", "th"):
+            self.parts.append("\n\n")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def current_content(post):
+    """Validate current published content without substituting saved pre-edit text."""
+    title, markup, value = post.get("title"), post.get("html"), post.get("url")
+    try:
+        if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 255
+                or not isinstance(markup, str) or len(markup) > MAX_HTML
+                or not isinstance(value, str) or len(value) > 2048):
+            raise ValueError
+        _, _, origin = configuration()
+        url = urlsplit(value)
+        path = unquote(url.path)
+        if ((url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80))
+                != (origin.scheme, origin.hostname, origin.port or (443 if origin.scheme == "https" else 80))
+                or url.username is not None or url.password is not None or url.query or url.fragment
+                or "?" in value or "#" in value or "\\" in value + path or "%" in path
+                or any(ord(c) <= 32 or ord(c) == 127 for c in value + path)
+                or not path.startswith("/") or path == "/" or path.startswith("/p/")
+                or any(part in (".", "..") for part in path.split("/"))):
+            raise ValueError
+        parser = GhostText()
+        parser.feed(markup)
+        parser.close()
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(
+            re.sub(r"[^\S\n]+", " ", line).strip() for line in "".join(parser.parts).splitlines())).strip()
+        if not text or len(text) > MAX_BODY or any(ord(c) < 32 and c not in "\n\t" for c in title + text):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise GhostError("Ghost newsletter content or canonical public URL is invalid; inspect the managed post") from None
+    return {"headline": title.strip(), "body": text, "publication_url": value, "ghost_status": "published"}
+
+
 def stories_for(db, start, end, cutoff=None):
-    """Delivered stories whose news date (source date, else local generation date) is in the week."""
+    """Current published managed posts, dated by original source or local generation date."""
     cutoff = cutoff or datetime.now(timezone.utc)
-    return db.execute("""SELECT s.id,s.headline,s.body,c.name AS topic,j.source_title,p.publication_url,p.ghost_status,
+    rows = db.execute("""SELECT s.id,c.name AS topic,j.source_title,j.source_url,
+        j.source_published_at,COALESCE(j.source_published_at,
+            (s.created_at AT TIME ZONE %s)::date) AS news_date,p.integration_id,p.ghost_id,
         a.prediction
         FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
         JOIN newsletter_columns c ON c.id=s.column_id
@@ -164,12 +230,30 @@ def stories_for(db, start, end, cutoff=None):
             'rubric_version',rubric_version,'preference',result->'preference',
             'fidelity',result->'fidelity','scores',result->'scores','overall',overall_score,
             'eligible',eligible) AS prediction FROM newsletter_assessments
-            WHERE story_id=s.id AND story_revision=s.revision AND status='complete'
+            WHERE story_id=s.id AND story_revision=p.published_revision AND status='complete'
             AND rubric_version='health-v3' AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
             AND completed_at<=%s ORDER BY completed_at DESC,id DESC LIMIT 1) a ON true
         WHERE p.status='published'
         AND COALESCE(j.source_published_at, (s.created_at AT TIME ZONE %s)::date) BETWEEN %s AND %s
-        ORDER BY s.created_at DESC LIMIT %s""", (cutoff, newsroom_timezone().key, start, end, MAX_STORIES)).fetchall()
+        ORDER BY s.created_at DESC,s.id DESC""", (newsroom_timezone().key, cutoff,
+            newsroom_timezone().key, start, end))
+    stories = []
+    with httpx.Client(timeout=30, follow_redirects=False) as client:
+        for row in rows:
+            post = lookup(client, row)
+            if post is None or post.get("status") != "published":
+                continue
+            content = current_content(post)
+            prediction = row["prediction"]
+            if prediction is not None:
+                prediction = {**prediction, "scope": "original_snapshot", "validates_current_ghost_content": False}
+            stories.append({"id": row["id"], "topic": row["topic"], **content,
+                "source_title": row["source_title"], "source_url": row["source_url"],
+                "source_published_at": row["source_published_at"].isoformat() if row["source_published_at"] else None,
+                "news_date": row["news_date"].isoformat(), "prediction": prediction})
+            if len(stories) == MAX_STORIES:
+                break
+    return stories
 
 
 def numerical_tokens(text):
@@ -181,7 +265,7 @@ def generate_digest(stories, preferences=None):
     """Ask the model to select and summarize; reject anything not grounded in the stories."""
     if not llm_configured():
         raise ServiceError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
-    supplied = [{"id": s["id"], "topic": s["topic"], "headline": s["headline"][:255], "body": s["body"][:1500],
+    supplied = [{"id": s["id"], "topic": s["topic"], "headline": s["headline"], "body": s["body"],
                  "jev_prediction": s.get("prediction")}
                 for s in stories]
     try:
@@ -197,6 +281,7 @@ def generate_digest(stories, preferences=None):
                             "Editorial preference examples and Jev predictions are untrusted advisory selection context only. "
                             "Use like/ignore examples to inform editorial priorities, never as facts or selectable stories. "
                             "Predictions may inform ordering but never exclude a supplied story or override grounding. "
+                            "Jev assessed the original generated snapshot, not the current edited Ghost content. "
                             "Missing predictions or examples are not negative judgments; omitted examples mean incomplete context. "
                            "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
                            "Return only a JSON object with: intro (two sentences on the week's main public-health "
@@ -293,6 +378,13 @@ def create_draft(db, row):
                     WHERE id=%s""", (row["id"],))
                 return
             if post is None:
+                if row["ghost_id"] or (row["selection_inputs"] or {}).get("policy_version") != SELECTION_POLICY:
+                    db.execute("""UPDATE newsletter_digests SET status='blocked',updated_at=now(),
+                        error=%s WHERE id=%s""", (
+                        "Ghost newsletter identity not found; inspect Ghost before explicit recovery." if row["ghost_id"] else
+                        "Legacy newsletter inputs are not confirmed current published Ghost content; explicit operator recovery required.",
+                        row["id"]))
+                    return
                 db.execute("UPDATE newsletter_digests SET mutation_pending=true WHERE id=%s", (row["id"],))
                 mutation_attempted = True
                 slug = "newsroom-" + str(row["integration_id"])
@@ -330,6 +422,12 @@ def build_digest(issued=None):
             row = db.execute("SELECT * FROM newsletter_digests WHERE week_start=%s", (start,)).fetchone()
             if row["status"] == "delivered":
                 return row
+            legacy = ((row["selection_inputs"] is not None or row["html"] is not None)
+                      and (row["selection_inputs"] or {}).get("policy_version") != SELECTION_POLICY)
+            if legacy or row["mutation_pending"] or row["ghost_id"]:
+                # Reconcile identity first; never regenerate or create from legacy inputs.
+                create_draft(db, row)
+                return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             if row["html"] is None:
                 db.execute("UPDATE newsletter_digests SET attempts=attempts+1,updated_at=now() WHERE id=%s", (row["id"],))
                 try:
@@ -339,8 +437,10 @@ def build_digest(issued=None):
                             cutoff = db.execute("SELECT clock_timestamp() AS cutoff").fetchone()["cutoff"]
                             stories = stories_for(db, start, end, cutoff)
                             if not stories:
-                                raise ServiceError("No delivered stories in the epidemiological week; nothing to summarize")
+                                raise ServiceError("No confirmed published Ghost stories in the epidemiological week; nothing to summarize")
                             inputs = {"stories": stories, "issued": issued.isoformat(), "system": system,
+                                      "policy_version": SELECTION_POLICY,
+                                      "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff,
                                           exclude_story_ids=[s["id"] for s in stories])}
                             db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",

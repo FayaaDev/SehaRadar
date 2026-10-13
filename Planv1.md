@@ -1,4 +1,98 @@
-# Implementation plan: SehaRadar with Jev
+# Implementation plan: Ghost-only SehaRadar with Jev
+
+## Current implementation authority — SehaRadar-kbs
+
+This section supersedes the EpiNews-first review/release requirements in the
+historical implementation record below. Ghost is the sole daily editorial UI.
+
+**Discovery → saved capture → health filter → immutable Arabic brief + initial
+Jev assessment → automatic Ghost draft → human edit/publish/schedule/discard
+in Ghost → published-content weekly newsletter draft.**
+
+### Authorization and ownership
+
+- Add an explicit opt-in `NEWSROOM_GHOST_ONLY=true` mode; keep existing installations
+  in their current mode until authorized rollout. In Ghost-only mode every new
+  activation-eligible outbox row explicitly requests `ghost_status='draft'`,
+  regardless of `NEWSROOM_REQUIRE_APPROVAL`. Never use disabling approval as a
+  draft-first shortcut, never set a synthetic human approval timestamp.
+- Local `review_status='pending'` means an original generated snapshot, not a
+  live Ghost review queue. Jev assesses this saved snapshot independently.
+  Disable legacy snapshot edits/approval/rejection in Ghost-only mode; additionally
+  guard any pending snapshot already owned by the delivery outbox in either mode.
+- Persist story, completed job and draft intent atomically with current activation
+  lock and claim fencing. No historical automatic backfill. Disabled publishing
+  pauses delivery, not eligibility. Existing Ghost posts remain editor-owned;
+  retries reconcile identities/revisions and never update, delete or force-create.
+- Images remain optional. Preserve evidence, attribution, source dates, identities,
+  volumes, assessment history, feedback examples and uncertain-write barriers.
+
+### Initial Jev context
+
+- Wait at most five minutes from initial outbox creation for the current snapshot
+  assessment. Completed assessment may hand off immediately; disabled, failed or
+  expired assessment hands off with an explicit unavailable marker. Deferrals must
+  release the claim and allow other due deliveries to proceed.
+- Freeze compact original-snapshot verdict, score and confidence before the first
+  write barrier. Display through native internal Ghost tags only if public theme,
+  feeds, structured metadata and exposed Content API checks confirm privacy.
+  Never label this as validation of later Ghost edits or refresh handed-off posts.
+  Full results and provenance remain private in PostgreSQL/operator inspection.
+
+### Newsletter policy
+
+- Use delivered managed identities to read current Ghost posts. Only confirmed
+  `published` posts qualify; drafts, scheduled, deleted/unpublished, invalid or
+  unconfirmed posts do not. A failed Ghost read fails preparation closed, without
+  falling back to saved pre-edit text or handoff-complete status.
+- Retain the news-week policy: original source date, otherwise generation date in
+  `NEWSROOM_TIMEZONE`, using configured MMWR/ISO week system. Ghost publication
+  date does not move a story to another news week. Filter publication eligibility
+  before applying the final candidate limit.
+- Bound and validate current edited title, HTML-to-text body and canonical public
+  URL. Freeze current content, source/news date, URLs, advisory *original-snapshot*
+  Jev context, preference examples and issue cutoff before generation. Retries
+  reuse frozen inputs even if Ghost changes. Ground all IDs/figures in those inputs.
+  Keep manual medical/advice placeholders, one draft per week and reconciliation
+  barriers. Existing delivered issues remain unchanged.
+
+### Operators and scoped migration
+
+- Authenticated commands reuse existing APIs for source/watch/topic configuration,
+  pipeline status, generation/assessment retries, delivery reconciliation, explicit
+  like/ignore/clear feedback, calibration and weekly-draft preparation. Delivery
+  completion must be distinguished from current Ghost public status. Never infer
+  preferences from publishing. Keep auth fail-closed and credentials out of output.
+- Migration requires a fresh read-only inventory and explicit approved story IDs.
+  Persist that exact set and outcomes; only pending, undelivered, activation-eligible
+  snapshots qualify. Exclude rejected, delivered and out-of-scope history. Reuse
+  existing outbox identity and uncertainty markers; ambiguous/public-intent cases
+  block instead of silently clearing state. Process selected IDs only, never drain
+  the global outbox. Dry-run and restart/resume must be idempotent.
+
+### Verification, rollout and rollback gates
+
+1. Verify additive draft mode, stale claims, concurrency, assessment fallback,
+   immutable snapshots, operator auth/retries, exact migration scope and frozen
+   published-only newsletter inputs with PostgreSQL-backed tests.
+2. Run isolated Docker smoke with actual Ghost: draft → edit → publish → weekly
+   draft, no duplicate creation across restarts, private metadata absent from
+   public outputs, optional-image fallback. Inspect Ghost desktop/mobile editing.
+3. Remote rollout requires explicit user authorization. Recheck live configuration,
+   take coherent PostgreSQL/MySQL/content backup with writers stopped, retain old
+   images/routing and use the mandated SSH helper/deployment wrapper. Keep local
+   worker held. Execute only approved migration IDs; record results and health.
+4. Retire `/admin` and all `/admin/` deep/asset links only after replacement and
+   rollback readiness are verified. Redirect to `/ghost/`, remove admin assets,
+   preserve authenticated operator APIs, canonical Ghost proxy and upload limits.
+   Do not apply the former admin CSP to Ghost. Update operational documentation.
+
+Rollback restores previous images/routing/configuration with writers held. Retain
+all added rows, snapshots and delivery markers; never resend an uncertain write,
+regenerate delivered snapshots or overwrite Ghost edits. Reverting mode must not
+make a draft-origin pending snapshot editable or approvable in EpiNews.
+
+## Historical implementation record (superseded workflow)
 
 ## 1. Target workflow
 

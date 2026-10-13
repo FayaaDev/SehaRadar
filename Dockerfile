@@ -44,6 +44,7 @@ COPY --from=seharadar /seharadar-newsroom.zip /opt/seharadar-newsroom.zip
 COPY deployment/edition/check.cjs /tmp/check-edition.cjs
 RUN node /tmp/check-edition.cjs && rm /tmp/check-edition.cjs
 COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/newsroom-ghost
+COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 ENTRYPOINT ["newsroom-ghost"]
 CMD ["node", "current/index.js"]
 

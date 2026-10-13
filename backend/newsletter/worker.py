@@ -16,7 +16,7 @@ from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, s
 from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
                                   relevance_configuration, validate as validate_screening)
-from newsletter.publication import publication_loop
+from newsletter.publication import ghost_only, publication_loop
 from newsletter.social import process_social, targets
 
 
@@ -126,17 +126,18 @@ def process_one():
                      FOR UPDATE OF j""", (job["id"], token)).fetchone()
                 if owned:
                     # Existing stories may be edited: retries never overwrite them.
-                    review = "pending" if approval_required() else "approved"
+                    draft_handoff = ghost_only()
+                    review = "pending" if draft_handoff or approval_required() else "approved"
                     inserted = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,review_status,created_at)
                         VALUES (%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(job_id) DO NOTHING RETURNING id,created_at""",
                                (job["id"], story.column_id, story.headline, story.body, review)).fetchone()
                     queued = None
-                    # Stories awaiting review gain publication intent only when an editor approves them.
-                    if inserted and review == "approved":
-                        queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id)
-                            SELECT %s,%s FROM newsletter_state WHERE id=1
+                    if inserted and (draft_handoff or review == "approved"):
+                        queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status,ghost_only)
+                            SELECT %s,%s,%s,%s FROM newsletter_state WHERE id=1
                             AND publication_activated_at <= %s RETURNING revision""",
-                                   (inserted["id"], uuid4(), inserted["created_at"])).fetchone()
+                                   (inserted["id"], uuid4(), "draft" if draft_handoff else "published",
+                                    draft_handoff, inserted["created_at"])).fetchone()
                     db.execute("""UPDATE newsletter_jobs SET status='complete', claim_token=NULL,
                         lease_until=NULL, error=NULL WHERE id=%s""", (job["id"],))
                     record_event(db, job["id"], "generation_completed", attempt=job["attempts"] + 1,

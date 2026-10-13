@@ -22,7 +22,7 @@ file = theme / "default.hbs"
 text = file.read_text()
 start = text.index('<body class=')
 end = text.index('<!--', start)
-text = text[:start] + '<body class="{{body_class}} is-head-left-logo">\n' + text[end:]
+text = text[:start] + '<body class="{{> "public-body-class"}} is-head-left-logo">\n' + text[end:]
 start = text.index('<!--\nTHESIS:')
 end = text.index('-->', start) + 3
 text = text[:start] + '''<!--
@@ -131,6 +131,8 @@ assert '{{navigation type="secondary"}}' in root and '{{navigation}}' in root
 assert '{{> "cover"}}' not in root and 'is-head-transparent' not in root
 for file in theme.rglob("*.hbs"):
     text = file.read_text()
+    assert '{{post_class' not in text, file
+    assert '{{body_class' not in text or file.name == 'public-body-class.hbs', file
     assert 'data-portal' not in text and 'data-members-form' not in text, file
 
 # Upload-ready archive: root-level theme files, no build adapters or upstream tooling.

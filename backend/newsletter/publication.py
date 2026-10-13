@@ -22,12 +22,29 @@ import httpx
 import psycopg
 
 from newsletter.db import connect, record_event
+from newsletter import assessment
 from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
 from newsletter.services import ServiceError
 
 
 def enabled():
     return os.getenv("GHOST_PUBLISHING_ENABLED", "false").lower() == "true"
+
+
+def ghost_only():
+    return os.getenv("NEWSROOM_GHOST_ONLY", "false").lower() == "true"
+
+
+def compact_assessment_tags(current, *, enabled, expired):
+    """None defers handoff; tags describe only the original generated snapshot."""
+    prefix = "jev-original-snapshot-"
+    if enabled and current and current["status"] == "complete":
+        return [prefix + "verdict-" + current["fidelity_verdict"].replace("_", "-"),
+                prefix + f"score-{current['overall_score']:.2f}".replace(".", "-"),
+                prefix + f"confidence-{current['fidelity_confidence']:.2f}".replace(".", "-")]
+    if not enabled or expired or (current and current["status"] == "failed"):
+        return [prefix + "unavailable"]
+    return None
 
 
 def configuration():
@@ -279,7 +296,7 @@ def finish(db, row, token, post):
                          revision=revision, detail="ghost_reconciled" if row["mutation_pending"] else None)
 
 
-def process_publication():
+def process_publication(story_id=None):
     if not enabled() or configuration_error():
         return False
     with connect() as db:
@@ -291,7 +308,9 @@ def process_publication():
             recovered = db.execute("""UPDATE newsletter_publications p
                 SET status='pending',claim_token=NULL,lease_until=NULL FROM newsletter_stories s
                 WHERE s.id=p.story_id AND p.status='processing' AND p.lease_until<now()
-                RETURNING s.job_id,p.attempts,p.revision,p.sent_revision,p.mutation_pending""").fetchall()
+                AND (%s::bigint IS NULL OR p.story_id=%s)
+                RETURNING s.job_id,p.attempts,p.revision,p.sent_revision,p.mutation_pending""",
+                (story_id, story_id)).fetchall()
             for item in recovered:
                 record_event(db, item["job_id"], "publication_recovered", attempt=item["attempts"],
                              revision=item["sent_revision"] if item["mutation_pending"] else item["revision"])
@@ -300,7 +319,9 @@ def process_publication():
             row = db.execute("""SELECT p.*,s.job_id FROM newsletter_publications p
                 JOIN newsletter_stories s ON s.id=p.story_id
                 WHERE p.status IN ('pending','failed') AND p.available_at<=now()
-                ORDER BY p.available_at,p.story_id FOR UPDATE OF p SKIP LOCKED LIMIT 1""").fetchone()
+                AND (%s::bigint IS NULL OR p.story_id=%s)
+                ORDER BY p.available_at,p.story_id FOR UPDATE OF p SKIP LOCKED LIMIT 1""",
+                (story_id, story_id)).fetchone()
             if row is None:
                 return False
             db.execute("""UPDATE newsletter_publications SET status='processing',claim_token=%s,
@@ -336,6 +357,33 @@ def process_publication():
                 if post:
                     finish(db, row, token, post)
                     return True
+                if row["ghost_only"] and row["assessment_tags"] is None:
+                    current = db.execute("""SELECT a.status,a.fidelity_verdict,a.overall_score,a.fidelity_confidence,
+                        clock_timestamp()>=p.created_at+interval '5 minutes' AS expired
+                        FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
+                        LEFT JOIN LATERAL (SELECT status,fidelity_verdict,overall_score,fidelity_confidence
+                            FROM newsletter_assessments WHERE story_id=s.id AND story_revision=s.revision
+                            AND model=%s AND rubric_version=%s ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+                        WHERE p.story_id=%s""",
+                        (assessment.configured_model(), assessment.RUBRIC_VERSION, row["story_id"])).fetchone()
+                    tags = compact_assessment_tags(current, enabled=assessment.enabled(),
+                                                   expired=current["expired"])
+                    with db.transaction():
+                        if tags is None:
+                            # Release the claim and move behind other due deliveries, without consuming a retry.
+                            db.execute("""UPDATE newsletter_publications SET status='pending',claim_token=NULL,
+                                lease_until=NULL,attempts=attempts-1,
+                                available_at=LEAST(clock_timestamp()+interval '15 seconds',created_at+interval '5 minutes')
+                                WHERE story_id=%s AND claim_token=%s AND status='processing'
+                                AND lease_until>clock_timestamp()""", (row["story_id"], token))
+                            return True
+                        saved = db.execute("""UPDATE newsletter_publications SET assessment_tags=%s
+                            WHERE story_id=%s AND claim_token=%s AND status='processing'
+                            AND lease_until>clock_timestamp() AND assessment_tags IS NULL RETURNING assessment_tags""",
+                            (tags, row["story_id"], token)).fetchone()
+                        if not saved:
+                            return True
+                        row.update(saved)
                 story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
                     c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
                     JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s""", (row["story_id"],)).fetchone()
@@ -365,6 +413,7 @@ def process_publication():
                 content = render(row)
                 # Ghost regenerates UUIDs and strips HTML comments; internal tags persist.
                 tags = [{"name": "#" + slug, "slug": slug} for slug in (identity_tag(row), revision_tag(row))]
+                tags.extend({"name": "#" + slug, "slug": slug} for slug in row["assessment_tags"] or [])
                 # Ghost's primary tag is the first public tag, so the topic follows the internal
                 # identity tags; a leading '#' would make it internal.
                 topic = row["topic"].lstrip("#").strip()

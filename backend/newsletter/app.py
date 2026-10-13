@@ -17,7 +17,7 @@ from newsletter.db import connect, initialize, record_event
 from newsletter.services import (ServiceError, StoryInput, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
-from newsletter.publication import configuration_error, enabled
+from newsletter.publication import configuration_error, enabled, ghost_only
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import request_send, social_error, targets
 from newsletter import assessment
@@ -381,6 +381,12 @@ def preference_calibration():
                           for (model, rubric), value in sorted(breakdown.items())]}
 
 
+def guard_snapshot_action(db, story):
+    if ghost_only() or (story["review_status"] == "pending" and db.execute(
+            "SELECT story_id FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()):
+        raise HTTPException(409, "Article editing and review belong to Ghost. The original generation snapshot is immutable.")
+
+
 @api.patch("/stories/{story_id}")
 def edit_story(story_id: int, payload: Annotated[dict | None, Body()] = None):
     """Editors may correct a story only while it awaits review; afterwards Ghost owns edits."""
@@ -388,6 +394,7 @@ def edit_story(story_id: int, payload: Annotated[dict | None, Body()] = None):
         db.execute("SELECT pg_advisory_xact_lock(710301)")
         story = require(db.execute("SELECT * FROM newsletter_stories WHERE id=%s FOR UPDATE",
                                    (story_id,)).fetchone())
+        guard_snapshot_action(db, story)
         # Review state decides first: delivered or decided stories are never edited here.
         if story["review_status"] != "pending":
             raise HTTPException(409, "Article editing belongs to Ghost. EpiNews retains the generation snapshot.")
@@ -446,6 +453,7 @@ def approve_story(story_id: int, payload: ApprovalInput | None = None):
         db.execute("SELECT pg_advisory_xact_lock(710301)")
         story = require(db.execute("""SELECT id,job_id,review_status,created_at FROM newsletter_stories
             WHERE id=%s FOR UPDATE""", (story_id,)).fetchone())
+        guard_snapshot_action(db, story)
         if story["review_status"] == "approved":
             raise HTTPException(409, "Story already approved")
         db.execute("""UPDATE newsletter_stories SET review_status='approved',reviewed_at=clock_timestamp()
@@ -465,6 +473,7 @@ def reject_story(story_id: int):
     with connect() as db, db.transaction():
         story = require(db.execute("SELECT id,job_id,review_status FROM newsletter_stories WHERE id=%s FOR UPDATE",
                                    (story_id,)).fetchone())
+        guard_snapshot_action(db, story)
         if story["review_status"] != "pending":
             raise HTTPException(409, "Only stories awaiting review can be rejected")
         db.execute("""UPDATE newsletter_stories SET review_status='rejected',reviewed_at=clock_timestamp()

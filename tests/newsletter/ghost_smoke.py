@@ -238,7 +238,8 @@ def automatic(mode, state):
     STATE.write_text(json.dumps(state))
 
 
-def verify(state):
+def verify(state, *, retained=False):
+    counters = request(FIXTURE + "/health") if retained else None
     for story_id in state["historical"]:
         assert row(story_id) is None
     for story_id, ghost_id in state["published"].items():
@@ -261,12 +262,19 @@ def verify(state):
             assert [event["event"] for event in atomic] == ["generation_completed", "publication_queued"]
             assert all(event["transaction"] == job["transaction"] for event in atomic), "Completion and publication intent events must commit with the completed job"
     print("PASS: authenticated end-to-end pipeline event trail, atomic completion/queue rows and retained event history", flush=True)
-    assert request(FIXTURE + "/health")["model_requests"] == state["model_requests"], "Publication must not call the model again"
-    new_images = set(state["published"]) - set(state["saved_images"])
-    assert request(FIXTURE + "/health")["image_requests"] == state["image_requests"] + len(new_images), "Ordinary publication retries must reuse saved images"
+    if retained:
+        # Later independent fixtures share these counters and Ghost; identities above remain unique.
+        current = request(FIXTURE + "/health")
+        assert all(current[key] == counters[key] for key in ("model_requests", "image_requests"))
+    else:
+        assert request(FIXTURE + "/health")["model_requests"] == state["model_requests"], "Publication must not call the model again"
+        new_images = set(state["published"]) - set(state["saved_images"])
+        assert request(FIXTURE + "/health")["image_requests"] == state["image_requests"] + len(new_images), "Ordinary publication retries must reuse saved images"
     with httpx.Client(timeout=30) as client:
         remote = publication.request(client, "GET", "", params={"limit": "all"})
-    assert {p["id"] for p in remote} == set(state["initial_posts"]) | set(state["published"].values()), "Unexpected or duplicate Ghost posts"
+    expected = set(state["initial_posts"]) | set(state["published"].values())
+    actual = {p["id"] for p in remote}
+    assert expected <= actual and (retained or actual == expected), "Missing, unexpected or duplicate Ghost posts"
     page = request(UI + "/")
     assert 'lang="ar"' in page and 'dir="rtl"' in page and "newsroom-pagination" in page
     print("PASS: persisted activation, private archive, same Ghost IDs, Arabic public content, unchanged generation attempts", flush=True)
@@ -281,8 +289,8 @@ def main():
     if mode.startswith("automatic-"):
         automatic(mode, state)
         return
-    if mode == "verify":
-        verify(state)
+    if mode in ("verify", "verify-retained"):
+        verify(state, retained=mode == "verify-retained")
         return
     if mode == "outage":
         story_id = int(next(iter(state["published"])))

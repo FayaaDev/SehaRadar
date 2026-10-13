@@ -17,6 +17,7 @@ def replace(path, old, new):
 
 replace("default.hbs", '<html lang="{{@site.locale}}">', '<html lang="{{@site.locale}}" dir="rtl">')
 replace("default.hbs", '{{meta_title}}', '{{meta_title page=" (صفحة %)"}}')
+replace("default.hbs", '{{body_class}}', '{{> "public-body-class"}}')
 replace("default.hbs", '{{ghost_head}}', '{{ghost_head}}\n    <link rel="stylesheet" href="{{asset "css/newsroom-rtl.css"}}">')
 replace("default.hbs", '<div class="site">', '''<!--
 THESIS: Edition's quiet chronological publication, adapted for Arabic readers.
@@ -69,6 +70,7 @@ labels = {
 }
 for file in theme.rglob("*.hbs"):
     text = file.read_text()
+    text = text.replace('{{post_class}}', '{{> "public-post-class"}}')
     for old, new in labels.items():
         text = text.replace(old, new)
     text = text.replace('{{reading_time}}', '{{reading_time minute="وقت القراءة: دقيقة واحدة" minutes="وقت القراءة (بالدقائق): %"}}')
@@ -81,6 +83,9 @@ replace("index.hbs", '{{#if @site.cover_image}} with-full-cover is-head-transpar
 
 # Native links preserve pagination with keyboard access and without JavaScript.
 shutil.copyfile(overlay / "pagination.hbs", theme / "partials/pagination.hbs")
+shutil.copyfile(overlay / "public-post-class.hbs", theme / "partials/public-post-class.hbs")
+# Keep Ghost's home/paged/private/font classes in a tag-free context; add public route classes.
+shutil.copyfile(overlay / "public-body-class.hbs", theme / "partials/public-body-class.hbs")
 shutil.copyfile(overlay / "error-404.hbs", theme / "error-404.hbs")
 shutil.copyfile(overlay / "newsroom-rtl.css", theme / "assets/css/newsroom-rtl.css")
 (theme / "assets/js").mkdir(exist_ok=True)
@@ -101,5 +106,7 @@ assert (theme / "assets/built/main.min.js").stat().st_size > 10000
 assert (theme / "assets/fonts/thmanyahsans-Regular.woff2").is_file()
 assert (theme / "assets/fonts/thmanyahsans-Bold.woff2").is_file()
 for file in theme.rglob("*.hbs"):
+    assert '{{post_class' not in file.read_text(), file
+    assert '{{body_class' not in file.read_text() or file.name == 'public-body-class.hbs', file
     assert 'data-portal' not in file.read_text(), file
     assert 'data-members-form' not in file.read_text(), file

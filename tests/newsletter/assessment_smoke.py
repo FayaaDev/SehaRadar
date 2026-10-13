@@ -57,6 +57,10 @@ def verify(state, *, recreated=False):
 
 def run():
     assert os.environ["APP_TOKEN"] == "smoke-token"
+    if STATE.exists():
+        verify(json.loads(STATE.read_text()))
+        print("PASS: resumed completed assessment smoke checkpoint; no duplicate jobs or assessment inputs", flush=True)
+        return
     request(FIXTURE + "/assessment/control", "POST", {"mode": "fail"})
     # Reuse real saved article evidence; no new source fetch or fabricated model result.
     jobs = []

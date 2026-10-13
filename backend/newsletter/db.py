@@ -342,6 +342,9 @@ def initialize():
                 CHECK (jsonb_typeof(selection_inputs) = 'object');
             -- Editors choose at approval whether Ghost receives a public post or a draft.
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_status text NOT NULL DEFAULT 'published';
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_only boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS assessment_tags text[];
             DO $$ BEGIN
                 ALTER TABLE newsletter_publications ADD CONSTRAINT newsletter_publications_ghost_status
                     CHECK (ghost_status IN ('published', 'draft'));
