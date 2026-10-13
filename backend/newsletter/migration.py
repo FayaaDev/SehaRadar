@@ -105,7 +105,7 @@ def resume(db, run_id):
         raise OperatorError("Scoped process_publication(story_id=...) integration is required")
     if not enabled() or configuration_error():
         raise OperatorError("Publication must be enabled and configured before resuming")
-    if os.getenv("NEWSROOM_GHOST_ONLY", "false").lower() != "true":
+    if os.getenv("EPINEWS_GHOST_ONLY", "false").lower() != "true":
         raise OperatorError("Enable the authorized Ghost-only rollout before resuming")
     if not db.execute("SELECT pg_try_advisory_lock(710307) AS locked").fetchone()["locked"]:
         raise OperatorError("Another migration is running")

@@ -67,7 +67,7 @@ def positive_id(value):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--base-url", default=os.getenv("NEWSROOM_OPERATOR_URL", "http://localhost:8080"))
+    p.add_argument("--base-url", default=os.getenv("EPINEWS_OPERATOR_URL", "http://localhost:8080"))
     commands = p.add_subparsers(dest="command", required=True)
     for name in ("status", "sources", "topics", "stories", "jobs", "calibration", "digests", "sync", "digest-prepare"):
         commands.add_parser(name)

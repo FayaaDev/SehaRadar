@@ -23,13 +23,13 @@ target = Path("/datastore/url-watches.json")
 temporary = target.with_suffix(".bootstrap.tmp")
 temporary.write_text(json.dumps(store.data))
 temporary.replace(target)
-if os.getenv("NEWSROOM_ALLOW_PRIVATE_SOURCES") != "true":
+if os.getenv("EPINEWS_ALLOW_PRIVATE_SOURCES") != "true":
     from fetch_guard import install
     install()
 
 import changedetectionio
 from changedetectionio import flask_app
-from newsroom_render import NewsroomRender
+from epinews_render import EpiNewsRender
 
 original_app = changedetectionio.changedetection_app
 
@@ -37,7 +37,7 @@ original_app = changedetectionio.changedetection_app
 def newsroom_app(config=None, datastore_o=None):
     app = original_app(config=config, datastore_o=datastore_o)
     flask_app.watch_api.add_resource(
-        NewsroomRender, "/api/v1/newsroom/render",
+        EpiNewsRender, "/api/v1/epinews/render",
         resource_class_kwargs={"datastore": datastore_o},
     )
     return app

@@ -7,17 +7,17 @@ FROM python:3.12.12-slim AS backend
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=dependencies /install /usr/local
-RUN useradd --uid 10001 --create-home newsroom
+RUN useradd --uid 10001 --create-home epinews
 COPY backend/newsletter/ ./newsletter/
-USER newsroom
+USER epinews
 EXPOSE 8000
 CMD ["uvicorn", "newsletter.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM dgtlmoon/changedetection.io:0.50.14 AS changedetection
-COPY deployment/changedetection_bootstrap.py /app/newsroom-bootstrap.py
+COPY deployment/changedetection_bootstrap.py /app/epinews-bootstrap.py
 COPY deployment/fetch_guard.py /app/fetch_guard.py
-COPY deployment/newsroom_render.py /app/newsroom_render.py
-CMD ["python", "/app/newsroom-bootstrap.py"]
+COPY deployment/epinews_render.py /app/epinews_render.py
+CMD ["python", "/app/epinews-bootstrap.py"]
 
 FROM nginxinc/nginx-unprivileged:1.28.0-alpine AS ui
 COPY deployment/nginx.conf /etc/nginx/templates/default.conf.template
@@ -32,19 +32,21 @@ COPY deployment/edition/ /adaptation/
 COPY docs/tham/*.woff2 /theme/assets/fonts/
 RUN python /adaptation/adapt.py /theme
 
-FROM edition AS seharadar
+FROM edition AS epinews
 COPY deployment/seharadar/ /seharadar-adaptation/
-RUN cp -a /theme /seharadar && python /seharadar-adaptation/adapt.py /seharadar /seharadar-newsroom.zip
+RUN cp -a /theme /epinews && python /seharadar-adaptation/adapt.py /epinews /epinews.zip
 
 FROM ghost:6.67.0-alpine AS ghost
-COPY --from=edition /theme/ /opt/edition-newsroom-ea97608/
-COPY --from=seharadar /seharadar/ /opt/seharadar-newsroom/
-COPY --from=seharadar /seharadar-newsroom.zip /opt/seharadar-newsroom.zip
+COPY --from=edition /theme/ /opt/edition-epinews-ea97608/
+COPY --from=epinews /epinews/ /opt/epinews/
+COPY --from=epinews /epinews.zip /opt/epinews.zip
 COPY deployment/edition/check.cjs /tmp/check-edition.cjs
 RUN node /tmp/check-edition.cjs && rm /tmp/check-edition.cjs
-COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/newsroom-ghost
+COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/epinews-ghost
 COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
-ENTRYPOINT ["newsroom-ghost"]
+COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
+COPY docs/brand/seharadar-logo-circle.png /opt/epiweeks-logo.png
+ENTRYPOINT ["epinews-ghost"]
 CMD ["node", "current/index.js"]
 
 # Upstream multi-architecture image; update the digest when upgrading Chrome.
@@ -52,8 +54,8 @@ FROM dgtlmoon/sockpuppetbrowser@sha256:1d8f72d2ce2085faed4232e5ae1e65c02efe5b831
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends iptables util-linux \
     && rm -rf /var/lib/apt/lists/*
-COPY deployment/browser-entrypoint.py /usr/local/bin/newsroom-browser
-COPY deployment/browser-chrome.py /usr/local/bin/newsroom-chrome
-RUN chmod 755 /usr/local/bin/newsroom-browser /usr/local/bin/newsroom-chrome
-ENV CHROME_BIN=/usr/local/bin/newsroom-chrome LOG_LEVEL=INFO
-CMD ["/usr/local/bin/newsroom-browser"]
+COPY deployment/browser-entrypoint.py /usr/local/bin/epinews-browser
+COPY deployment/browser-chrome.py /usr/local/bin/epinews-chrome
+RUN chmod 755 /usr/local/bin/epinews-browser /usr/local/bin/epinews-chrome
+ENV CHROME_BIN=/usr/local/bin/epinews-chrome LOG_LEVEL=INFO
+CMD ["/usr/local/bin/epinews-browser"]

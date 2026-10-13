@@ -33,7 +33,7 @@ class Classes(HTMLParser):
 
 def check():
     assert os.environ.get('APP_TOKEN') == 'smoke-token'
-    assert os.environ['DATABASE_URL'].endswith('@database:5432/newsroom')
+    assert os.environ['DATABASE_URL'].endswith('@database:5432/epinews')
     state = json.loads(STATE.read_text())
     os.environ['DATABASE_URL'] = make_conninfo(os.environ['DATABASE_URL'],
         options='-csearch_path=' + state['schema'])

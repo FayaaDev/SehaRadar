@@ -25,7 +25,7 @@ def article_url(value):
 def render_page(client, url, mode):
     base = os.getenv("CHANGEDETECTION_URL", "http://changedetection:5000").rstrip("/")
     try:
-        response = client.post(base + "/api/v1/newsroom/render",
+        response = client.post(base + "/api/v1/epinews/render",
                                headers={"x-api-key": os.getenv("CHANGEDETECTION_API_KEY", "")},
                                json={"url": url, "mode": mode}, timeout=90)
         response.raise_for_status()

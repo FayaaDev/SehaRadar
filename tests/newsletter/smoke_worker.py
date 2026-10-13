@@ -9,8 +9,8 @@ from unittest.mock import patch
 from assessment_fixture import FixtureClient
 
 
-state_file = Path("/home/newsroom/ghost-smoke.json")
-crash_file = Path("/home/newsroom/crash-once")
+state_file = Path("/home/epinews/ghost-smoke.json")
+crash_file = Path("/home/epinews/crash-once")
 if state_file.exists():
     state = json.loads(state_file.read_text())
     if state.get("automatic"):

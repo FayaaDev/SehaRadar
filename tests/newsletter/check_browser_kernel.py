@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="chrome-puppeteer-proxy") as scratch:
     profile = Path(scratch) / "profile"
     profile.mkdir()
     chrome = subprocess.Popen(
-        ["/usr/local/bin/newsroom-chrome", "--headless", "--no-sandbox",
+        ["/usr/local/bin/epinews-chrome", "--headless", "--no-sandbox",
          "--disable-dev-shm-usage", "--remote-debugging-port=0", f"--user-data-dir={profile}", "about:blank"],
         env=dict(os.environ, TMPDIR=scratch), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )

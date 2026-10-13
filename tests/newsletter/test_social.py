@@ -59,7 +59,7 @@ class SocialDeliveryTests(unittest.TestCase):
             "DATABASE_URL": os.environ["TEST_DATABASE_URL"], "PGOPTIONS": f"-c search_path={cls.schema}",
             "GHOST_PUBLISHING_ENABLED": "true", "GHOST_API_URL": "http://ghost:2368",
             "GHOST_PUBLIC_URL": "https://news.test", "GHOST_ADMIN_API_KEY": KEY,
-            "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false", "NEWSLETTER_WEEKDAY": "",
+            "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false", "NEWSLETTER_WEEKDAY": "",
             "SOCIAL_WEBHOOK_URLS": f"{IFTTT} {MAKE}",
         })
         cls.env.start()

@@ -38,7 +38,7 @@ class ValidationTests(unittest.TestCase):
         with patch.dict(os.environ, {"APP_TOKEN": "retirement-test"}), patch("newsletter.app.initialize"), patch(
                 "newsletter.app.connect", side_effect=AssertionError("Retired route touched database")), TestClient(app) as api:
             for mode in ("false", "true"):
-                with patch.dict(os.environ, {"APP_TOKEN": "retirement-test", "NEWSROOM_GHOST_ONLY": mode}):
+                with patch.dict(os.environ, {"APP_TOKEN": "retirement-test", "EPINEWS_GHOST_ONLY": mode}):
                     for method, suffix in (("PATCH", ""), ("POST", "/approve"), ("POST", "/reject")):
                         for body in (None, b"{}", b"[]", b"true", b'{"mode":"later","column_id":-1}', b"{invalid-json"):
                             path = "/api/stories/99999999" + suffix
@@ -106,13 +106,13 @@ class BackendTests(unittest.TestCase):
             "LLM_API_KEY": "llm-secret",
             "LLM_MODEL": "fixture-model",
             "APP_TOKEN": "",
-            "NEWSROOM_REQUIRE_AUTH": "false",
+            "EPINEWS_REQUIRE_AUTH": "false",
             "GHOST_PUBLISHING_ENABLED": "false",
             "GHOST_ADMIN_API_KEY": "",
             "TYPESAFE_ENABLED": "false",
             "NEWSLETTER_WEEKDAY": "",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
-            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "NEWSROOM_REQUIRE_APPROVAL": "false",
+            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
             "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
         })
         cls.env.start()
@@ -155,7 +155,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(request.headers["x-api-key"], "cd-secret")
             if self.mode == "cd-failure":
                 return httpx.Response(500, text="cd-secret must never escape")
-            if path == "/api/v1/newsroom/render":
+            if path == "/api/v1/epinews/render":
                 payload = json.loads(request.content)
                 return httpx.Response(200, json={
                     "url": payload["url"], "title": "Fixture article", "text": "Article facts. " * 30,

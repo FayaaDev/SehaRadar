@@ -1,4 +1,4 @@
-"""Standalone CD checks; run with /app/newsroom_render.py or deployment on PYTHONPATH."""
+"""Standalone CD checks; run with /app/epinews_render.py or deployment on PYTHONPATH."""
 import asyncio
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ from flask_restful import Api
 
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "deployment"))
-import newsroom_render as renderer
+import epinews_render as renderer
 
 
 TEXT = ("Researchers describe a new model with reproducible experiments, detailed results "
@@ -242,10 +242,10 @@ def check_endpoint():
     app = Flask(__name__)
     datastore = SimpleNamespace(data={"settings": {"application": {
         "api_access_token": "fixture-token", "api_access_token_enabled": True}}})
-    Api(app).add_resource(renderer.NewsroomRender, "/api/v1/newsroom/render",
+    Api(app).add_resource(renderer.EpiNewsRender, "/api/v1/epinews/render",
                           resource_class_kwargs={"datastore": datastore})
     client = app.test_client()
-    endpoint = "/api/v1/newsroom/render"
+    endpoint = "/api/v1/epinews/render"
     payload = {"url": "https://source.example/news", "mode": "discover"}
     headers = {"x-api-key": "fixture-token"}
     with patch.object(renderer, "render", new_callable=AsyncMock) as render:

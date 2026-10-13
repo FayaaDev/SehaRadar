@@ -98,7 +98,7 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(stats["breakdown"][0]["rubric_version"], "health-v3")
 
     def test_weekly_first_label_dates_and_neutral_are_not_directional_evidence(self):
-        with patch.dict(os.environ, {"NEWSROOM_TIMEZONE": "Asia/Riyadh"}), connect() as db:
+        with patch.dict(os.environ, {"EPINEWS_TIMEZONE": "Asia/Riyadh"}), connect() as db:
             stories = []
             for choice, date, reason in (("favour", "2026-01-04T21:30:00Z", None),
                                          ("neutral", "2025-12-31T12:00:00Z", "no_examples")):

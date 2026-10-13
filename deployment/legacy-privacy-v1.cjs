@@ -4,7 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const handlebars = require('/var/lib/ghost/current/node_modules/handlebars');
 const theme = process.argv[2];
-const bundled = '/opt/edition-newsroom-ea97608/partials';
+const bundled = '/opt/edition-epinews-ea97608/partials';
 assert.equal(JSON.parse(fs.readFileSync(path.join(theme, 'package.json'))).name, 'manfath-newsroom');
 const changes = [];
 function inspect(directory) {

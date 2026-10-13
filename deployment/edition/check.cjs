@@ -17,5 +17,5 @@ async function validate(path) {
     if (failures.length) throw new Error(`${path} Ghost theme validation failed: ${failures.join(', ')}`);
     console.log(`${path} Ghost theme validation passed (${results.pass.length} rules)`);
 }
-Promise.all(['/opt/edition-newsroom-ea97608', '/opt/seharadar-newsroom'].map(validate))
+Promise.all(['/opt/edition-epinews-ea97608', '/opt/epinews'].map(validate))
     .catch(error => { console.error(error.message); process.exitCode = 1; });

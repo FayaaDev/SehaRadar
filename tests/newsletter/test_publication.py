@@ -38,10 +38,10 @@ IMAGE_URL = "https://news.test:8443/content/images/2026/10/illustration.png"
 class GhostProtocolTests(unittest.TestCase):
     def test_ghost_only_is_explicit_opt_in(self):
         with patch.dict(os.environ):
-            os.environ.pop("NEWSROOM_GHOST_ONLY", None)
+            os.environ.pop("EPINEWS_GHOST_ONLY", None)
             self.assertFalse(ghost_only())
             for value, expected in (("false", False), ("true", True)):
-                os.environ["NEWSROOM_GHOST_ONLY"] = value
+                os.environ["EPINEWS_GHOST_ONLY"] = value
                 self.assertEqual(ghost_only(), expected)
 
     def test_original_assessment_tags_and_bounded_fallback(self):
@@ -167,7 +167,7 @@ class GhostProtocolTests(unittest.TestCase):
                 self.assertEqual(len(calls), 3)
 
     def test_required_auth_lifespan(self):
-        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_AUTH": "true", "APP_TOKEN": " "}):
+        with patch.dict(os.environ, {"EPINEWS_REQUIRE_AUTH": "true", "APP_TOKEN": " "}):
             with self.assertRaisesRegex(RuntimeError, "APP_TOKEN is required"):
                 with TestClient(app):
                     pass
@@ -182,12 +182,12 @@ class PublicationTests(unittest.TestCase):
             "DATABASE_URL": os.environ["TEST_DATABASE_URL"], "PGOPTIONS": f"-c search_path={cls.schema}",
             "GHOST_PUBLISHING_ENABLED": "false", "GHOST_API_URL": "http://ghost:2368",
             "GHOST_PUBLIC_URL": "https://news.test:8443",
-            "GHOST_ADMIN_API_KEY": KEY, "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false",
+            "GHOST_ADMIN_API_KEY": KEY, "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false",
             "LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
-            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "NEWSROOM_REQUIRE_APPROVAL": "false",
+            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
             "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
-            "NEWSROOM_GHOST_ONLY": "false", "ASSESSMENT_ENABLED": "false",
+            "EPINEWS_GHOST_ONLY": "false", "ASSESSMENT_ENABLED": "false",
         })
         cls.env.start()
         with connect() as db:
@@ -365,11 +365,11 @@ class PublicationTests(unittest.TestCase):
         self.assertIsNone(self.row(old))
 
     def test_ghost_only_atomic_draft_intent_and_snapshot_guards_survive_rollback(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
             historical = self.generate()
             self.activate()
             for approval in ("true", "false"):
-                with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": approval}):
+                with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": approval}):
                     story = self.generate()
                 self.assertEqual(story["review_status"], "pending")
                 self.assertIsNone(story["reviewed_at"])
@@ -411,7 +411,7 @@ class PublicationTests(unittest.TestCase):
         return story
 
     def test_completed_jev_tags_freeze_across_definite_retry_and_no_refresh(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
                                      "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
             story = self.assessed_draft()
             self.mode = "rejected"
@@ -439,7 +439,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(len(self.calls), before)
 
     def test_assessment_wait_releases_claim_and_expires_without_blocking_others(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
             self.activate()
             waiting = self.generate()
             self.assertTrue(process_publication(story_id=waiting["id"]))
@@ -450,7 +450,7 @@ class PublicationTests(unittest.TestCase):
             self.assertIsNone(row["assessment_tags"])
             self.assertFalse(row["mutation_pending"])
             self.image_generator.assert_not_called()
-            with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "false"}):
+            with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "false"}):
                 other = self.generate()
             self.assertTrue(process_publication())
             self.assertEqual(self.row(other)["status"], "published")
@@ -465,7 +465,7 @@ class PublicationTests(unittest.TestCase):
     def test_scoped_delivery_recovery_and_uncertainty_never_touch_other_rows(self):
         self.activate()
         other = self.generate()
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
             story = self.generate()
         with connect() as db:
             db.execute("""UPDATE newsletter_publications SET status='processing',claim_token=%s,
@@ -489,7 +489,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.row(other), before)
 
     def test_current_failed_assessment_hands_off_but_stale_completed_result_waits(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
                                      "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
             story = self.assessed_draft()
             with patch.dict(os.environ, {"TYPESAFE_MODEL": "new-model"}):
@@ -505,7 +505,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(self.row(story)["assessment_tags"], ["jev-original-snapshot-unavailable"])
 
     def test_expired_publication_claim_cannot_freeze_assessment_or_write(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
             self.activate()
             story = self.generate()
             def expire(*args, **kwargs):
@@ -521,14 +521,14 @@ class PublicationTests(unittest.TestCase):
             self.image_generator.assert_not_called()
 
     def test_ghost_only_story_and_draft_intent_roll_back_together(self):
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
             self.test_atomic_story_outbox_completion_and_disabled_edit_cannot_write()
 
     def review(self, story):
         return next(item for item in self.api.get("/api/stories").json() if item["id"] == story["id"])
 
     def test_legacy_approval_required_never_creates_automatic_intent(self):
-        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true"}):
             historical = self.generate()
             self.activate()
             story = self.generate()
@@ -558,7 +558,7 @@ class PublicationTests(unittest.TestCase):
                 VALUES (%s,%s,1,%s)""", (story["id"], uuid4(), status))
 
     def test_historical_draft_intent_preserves_content_and_reconciles_published_handoff(self):
-        with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true"}):
             self.activate()
             story = self.generate()
             with connect() as db:

@@ -12,7 +12,7 @@ from newsletter.db import connect
 from assessment_fixture import FixtureClient
 from smoke import FIXTURE, api, request, wait
 
-STATE = Path("/home/newsroom/assessment-smoke.json")
+STATE = Path("/home/epinews/assessment-smoke.json")
 
 
 def snapshot(ids):
@@ -71,7 +71,7 @@ def run():
                    (source, saved["source_url"]))
         for _ in range(2):
             jobs.append(saved_job(db, source, saved))
-    with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true"}), \
+    with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true"}), \
             patch("typesafe_sdk.TypeSafeClient", FixtureClient):
         ids = []
         for job in jobs:

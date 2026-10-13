@@ -22,7 +22,7 @@ from fixture import PNG
 from smoke import api, request, wait, jobs, CD, CD_AUTH, FIXTURE, SOURCE, UI
 
 
-STATE = Path("/home/newsroom/ghost-smoke.json")
+STATE = Path("/home/epinews/ghost-smoke.json")
 CRASH = STATE.parent / "crash-once"
 
 
@@ -35,7 +35,7 @@ def ghost(client, method, path, data=None):
 
 def setup():
     assert not STATE.exists(), "Fresh smoke volumes required; retained state exists"
-    assert os.access(STATE.parent, os.W_OK), "Smoke state volume must be writable by newsroom"
+    assert os.access(STATE.parent, os.W_OK), "Smoke state volume must be writable by epinews"
     with httpx.Client(headers={"Origin": "http://localhost:19080", "Host": "localhost:19080",
                               "X-Forwarded-Proto": "http"}, timeout=30) as client:
         assert not ghost(client, "GET", "authentication/setup/")["setup"][0]["status"], "Ghost already claimed"
@@ -47,7 +47,7 @@ def setup():
             {"key": "locale", "value": "ar"},
             {"key": "members_signup_access", "value": "none"},
             {"key": "navigation", "value": json.dumps([{"label": "الرئيسية", "url": "/"}])}]})
-        ghost(client, "PUT", "themes/edition-newsroom-ea97608/activate/")
+        ghost(client, "PUT", "themes/edition-epinews-ea97608/activate/")
         integration = ghost(client, "POST", "integrations/", {"integrations": [{"name": "EpiNews smoke"}]})
         key = next(k for k in integration["integrations"][0]["api_keys"] if k["type"] == "admin")
         state = {"key": key["secret"]}
@@ -281,7 +281,7 @@ def verify(state, *, retained=False):
 
 
 def main():
-    assert os.getenv("APP_TOKEN") == "smoke-token" and os.getenv("DATABASE_URL", "").endswith("@database:5432/newsroom")
+    assert os.getenv("APP_TOKEN") == "smoke-token" and os.getenv("DATABASE_URL", "").endswith("@database:5432/epinews")
     mode = sys.argv[1] if len(sys.argv) > 1 else "run"
     state = setup() if mode == "run" else json.loads(STATE.read_text())
     os.environ.update(GHOST_PUBLISHING_ENABLED="true", GHOST_ADMIN_API_KEY=state["key"])

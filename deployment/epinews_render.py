@@ -373,7 +373,7 @@ async def render(url, mode):
                         await asyncio.wait_for(browser.close(), timeout=2)
 
 
-class NewsroomRender(Resource):
+class EpiNewsRender(Resource):
     def __init__(self, datastore):
         self.datastore = datastore
 

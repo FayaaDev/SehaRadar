@@ -55,7 +55,7 @@ def discovery_interval_hours():
 
 def approval_required():
     """Generated stories wait for an editor's approval before any publication intent exists."""
-    return os.getenv("NEWSROOM_REQUIRE_APPROVAL", "true").strip().lower() != "false"
+    return os.getenv("EPINEWS_REQUIRE_APPROVAL", "true").strip().lower() != "false"
 
 
 def new_articles_only():

@@ -73,7 +73,7 @@ async def main():
             await browser.close()
 
     if "--watch" in sys.argv:
-        assert os.getenv("NEWSROOM_ALLOW_PRIVATE_SOURCES") == "true", "Use the isolated smoke project"
+        assert os.getenv("EPINEWS_ALLOW_PRIVATE_SOURCES") == "true", "Use the isolated smoke project"
         watch = request("", "POST", {"url": "https://example.com", "title": "SYNTHETIC browser check",
                                     "fetch_backend": "html_webdriver"})["uuid"]
         try:

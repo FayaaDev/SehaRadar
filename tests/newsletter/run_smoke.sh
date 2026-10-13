@@ -1,13 +1,13 @@
 #!/bin/sh
-# Run from repository root with fresh newsroom-smoke volumes. Never deletes data.
+# Run from repository root with fresh epinews-smoke volumes. Never deletes data.
 set -eu
 test -f tests/newsletter/compose.smoke.yml
-case "${SMOKE_VOLUME_PREFIX:-newsroom-smoke}" in
-    newsroom-smoke|newsroom-smoke-*) ;;
-    *) printf '%s\n' 'SMOKE_VOLUME_PREFIX must start with newsroom-smoke' >&2; exit 1 ;;
+case "${SMOKE_VOLUME_PREFIX:-epinews-smoke}" in
+    epinews-smoke|epinews-smoke-*) ;;
+    *) printf '%s\n' 'SMOKE_VOLUME_PREFIX must start with epinews-smoke' >&2; exit 1 ;;
 esac
 compose() {
-    docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"
+    docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"
 }
 check() {
     compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend python /checks/ghost_smoke.py "$@"
@@ -31,7 +31,7 @@ compose start worker
 check run
 compose stop worker
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c \
-    'GHOST_REAL_TEST_STATE=/home/newsroom/ghost-smoke.json python -m unittest test_publication.RealGhostTests -v'
+    'GHOST_REAL_TEST_STATE=/home/epinews/ghost-smoke.json python -m unittest test_publication.RealGhostTests -v'
 compose start worker
 compose stop ghost
 check outage

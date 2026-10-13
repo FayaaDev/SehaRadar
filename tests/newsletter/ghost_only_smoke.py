@@ -26,7 +26,7 @@ from assessment_fixture import FixtureClient
 from ghost_smoke import STATE as INTEGRATION_STATE, posts, row
 from smoke import FIXTURE, request
 
-STATE = Path('/home/newsroom/ghost-only-smoke.json')
+STATE = Path('/home/epinews/ghost-only-smoke.json')
 ISSUED = date(2026, 10, 12)
 
 
@@ -237,11 +237,11 @@ def privacy(state):
 if __name__ == '__main__':
     import sys
     assert os.environ.get('APP_TOKEN') == 'smoke-token'
-    assert os.environ['DATABASE_URL'].endswith('@database:5432/newsroom')
+    assert os.environ['DATABASE_URL'].endswith('@database:5432/epinews')
     mode = sys.argv[1]
     state = {'schema': 'ghost_only_' + uuid4().hex} if mode == 'run' else json.loads(STATE.read_text())
-    os.environ.update(GHOST_PUBLISHING_ENABLED='true', NEWSROOM_GHOST_ONLY='true',
-                      NEWSROOM_REQUIRE_APPROVAL='true', IMAGE_MODEL='',
+    os.environ.update(GHOST_PUBLISHING_ENABLED='true', EPINEWS_GHOST_ONLY='true',
+                       EPINEWS_REQUIRE_APPROVAL='true', IMAGE_MODEL='',
                       GHOST_ADMIN_API_KEY=json.loads(INTEGRATION_STATE.read_text())['key'])
     if mode not in ('run', 'privacy'):
         os.environ['DATABASE_URL'] = make_conninfo(os.environ['DATABASE_URL'], options='-csearch_path=' + state['schema'])

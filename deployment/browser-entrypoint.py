@@ -24,25 +24,25 @@ for tool in ("iptables", "ip6tables"):
         subprocess.run([tool, "-w", *args], check=True)
 
     # A fresh container has no chain; a restarted container may retain it.
-    exists = subprocess.run([tool, "-w", "-S", "NEWSROOM_BROWSER"],
+    exists = subprocess.run([tool, "-w", "-S", "EPINEWS_BROWSER"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if exists.returncode:
-        rule("-N", "NEWSROOM_BROWSER")
+        rule("-N", "EPINEWS_BROWSER")
         rule("-I", "OUTPUT", "1", "-m", "owner", "--uid-owner", uid,
-             "-j", "NEWSROOM_BROWSER")
-    rule("-F", "NEWSROOM_BROWSER")
+             "-j", "EPINEWS_BROWSER")
+    rule("-F", "EPINEWS_BROWSER")
     # Replies to the controller's local CDP connections are allowed, not new
     # browser connections to loopback or other internal services.
-    rule("-A", "NEWSROOM_BROWSER", "-m", "conntrack", "--ctstate", "ESTABLISHED", "-j", "ACCEPT")
+    rule("-A", "EPINEWS_BROWSER", "-m", "conntrack", "--ctstate", "ESTABLISHED", "-j", "ACCEPT")
     if tool == "iptables":
         for protocol in ("udp", "tcp"):
             # Docker DNATs its DNS port before the filter table sees packets.
-            rule("-A", "NEWSROOM_BROWSER", "-p", protocol, "-m", "conntrack",
+            rule("-A", "EPINEWS_BROWSER", "-p", protocol, "-m", "conntrack",
                  "--ctorigdst", "127.0.0.11", "--ctorigdstport", "53", "-j", "ACCEPT")
         for network in blocked:
-            rule("-A", "NEWSROOM_BROWSER", "-d", network, "-j", "REJECT")
+            rule("-A", "EPINEWS_BROWSER", "-d", network, "-j", "REJECT")
     else:
-        rule("-A", "NEWSROOM_BROWSER", "-j", "REJECT")
+        rule("-A", "EPINEWS_BROWSER", "-j", "REJECT")
 
 # The controller needs to hand profiles to and reap the unprivileged Chrome
 # user. Neither controller nor Chrome retains the ability to alter the rules.

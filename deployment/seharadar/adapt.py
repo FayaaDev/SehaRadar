@@ -1,4 +1,4 @@
-"""Apply SehaRadar's public-health publication identity to a COPY of the adapted Edition theme."""
+"""Apply EpiNews's public-health publication identity to a COPY of the adapted Edition theme."""
 import json
 from pathlib import Path
 import shutil
@@ -8,7 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 theme = Path(sys.argv[1])
 overlay = Path(__file__).parent
 package = json.loads((theme / "package.json").read_text())
-assert package["name"] == "edition-newsroom-ea97608", "Expected adapted, pinned Edition"
+assert package["name"] == "edition-epinews-ea97608", "Expected adapted, pinned Edition"
 
 
 def replace(path, old, new):
@@ -27,13 +27,13 @@ start = text.index('<!--\nTHESIS:')
 end = text.index('-->', start) + 3
 text = text[:start] + '''<!--
 SEHARADAR DESIGN CONTRACT — Read: browse real news, follow topics, read attributed articles.
-THESIS: SehaRadar's quiet public-health news publication, not a marketing landing page or dashboard.
+THESIS: EpiNews's quiet public-health news publication, not a marketing landing page or dashboard.
 OWN-WORLD: light #e9eff4 blue-grey canvas, #0b1a27 ink, #0d5075/#135f87 radar blue, #445b6e muted, #c3d0dc rules;
 dark #03121c canvas, #e6eef4 ink, #45d2e7/#6fd6ef radar cyan, #a9bfd0 muted, #1b2d3d rules;
 radar-cyan accents; automatic light/dark tokens; bundled Noto Naskh Arabic; logo-mark wordmark until a Ghost logo is set.
 STORY: Browse dated news, follow real topics, read attributed articles with native pagination.
 FIRST VIEWPORT: Sticky 72px brand/navigation, introduction, one horizontal image-led story, compact dated rows.
-FORM: SehaRadar identity; 1240px max, 40/20px gutters, 116/96px logo, narrow prose.
+FORM: EpiNews identity; 1240px max, 40/20px gutters, 116/96px logo, narrow prose.
 States: newest featured or latest published lead; branded legacy image fallback; empty/tag/author/page/404.
 LAYOUT: Native RTL grid; 16:9 lead image, headline/excerpt/date; stacked mobile, thumbnail rows.
 PAGINATION: Skip the lead only in its current homepage feed; preserve Ghost page boundaries and every story.
@@ -81,7 +81,7 @@ replace("default.hbs", '''            <div class="gh-copyright">
 replace("default.hbs", 'يعمل بواسطة Ghost', 'Powered by Ghost')
 replace("default.hbs", '<nav class="gh-foot-menu">', '<nav class="gh-foot-menu" aria-label="روابط إضافية">')
 
-# SehaRadar owns its native lead/feed; Edition's pagination and other routes stay intact.
+# EpiNews owns its native lead/feed; Edition's pagination and other routes stay intact.
 shutil.copyfile(overlay / "index.hbs", theme / "index.hbs")
 for name in ("seharadar-lead", "seharadar-feed", "seharadar-image", "loop"):
     shutil.copyfile(overlay / f"{name}.hbs", theme / f"partials/{name}.hbs")
@@ -106,8 +106,8 @@ shutil.copyfile(overlay / "seharadar-logo.png", theme / "assets/images/seharadar
 for font in sorted((overlay / "fonts").iterdir()):
     shutil.copyfile(font, theme / "assets/fonts" / font.name)
 shutil.copyfile(overlay / "PROVENANCE.md", theme / "SEHARADAR-PROVENANCE.md")
-package["name"] = "seharadar-newsroom"
-package["description"] = "SehaRadar public-health news publication, based on checksum-pinned Edition with Arabic RTL support."
+package["name"] = "epinews"
+package["description"] = "EpiNews public-health news publication, based on checksum-pinned Edition with Arabic RTL support."
 for setting in ("navigation_layout", "title_font", "body_font", "publication_cover_style",
                 "feed_layout", "show_featured_posts", "featured_title"):
     package["config"]["custom"].pop(setting)

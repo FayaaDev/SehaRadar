@@ -1,15 +1,16 @@
-name: newsroom
+name: epinews
 
 x-app: &app
   build:
     context: .
     target: backend
-  image: newsroom-backend:local
+  image: epinews-backend:local
   restart: unless-stopped
+  env_file: .env.local
   environment: &environment
     DATABASE_URL: postgresql://newsroom:${POSTGRES_PASSWORD:-newsroom-local}@database:5432/newsroom
     CHANGEDETECTION_URL: http://changedetection:5000
-    CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-newsroom-local-cd-key}
+    CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-epinews-local-cd-key}
     LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
     LLM_API_KEY: ${LLM_API_KEY:-}
     LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
@@ -29,8 +30,7 @@ x-app: &app
     EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
     DUPLICATE_THRESHOLD: ${DUPLICATE_THRESHOLD:-0.85}
     DUPLICATE_WINDOW_DAYS: ${DUPLICATE_WINDOW_DAYS:-14}
-    APP_TOKEN: ${APP_TOKEN:-}
-    NEWSROOM_REQUIRE_AUTH: "true"
+    EPINEWS_REQUIRE_AUTH: "true"
     GHOST_API_URL: http://ghost:2368
     GHOST_PUBLIC_URL: ${GHOST_PUBLIC_URL:-http://localhost:8080}
     GHOST_ADMIN_API_KEY: ${GHOST_ADMIN_API_KEY:-}
@@ -38,11 +38,11 @@ x-app: &app
     POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-30}
     DISCOVERY_INTERVAL_HOURS: ${DISCOVERY_INTERVAL_HOURS:-24}
     DISCOVERY_NEW_ONLY: ${DISCOVERY_NEW_ONLY:-true}
-    NEWSROOM_REQUIRE_APPROVAL: ${NEWSROOM_REQUIRE_APPROVAL:-true}
-    NEWSROOM_GHOST_ONLY: ${NEWSROOM_GHOST_ONLY:-false}
+    EPINEWS_REQUIRE_APPROVAL: ${EPINEWS_REQUIRE_APPROVAL:-true}
+    EPINEWS_GHOST_ONLY: ${EPINEWS_GHOST_ONLY:-false}
     NEWSLETTER_WEEKDAY: ${NEWSLETTER_WEEKDAY:-sunday}
     NEWSLETTER_EPI_WEEK: ${NEWSLETTER_EPI_WEEK:-mmwr}
-    NEWSROOM_TIMEZONE: ${NEWSROOM_TIMEZONE:-Asia/Riyadh}
+    EPINEWS_TIMEZONE: ${EPINEWS_TIMEZONE:-Asia/Riyadh}
   depends_on:
     database:
       condition: service_healthy
@@ -69,7 +69,7 @@ services:
     build:
       context: .
       target: ghost
-    image: newsroom-ghost:local
+    image: epinews-ghost:local
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -82,7 +82,7 @@ services:
       portal__url: "false"
       security__staffDeviceVerification: "false"
       mail__transport: SMTP
-      mail__from: ${GHOST_MAIL_FROM:-newsroom@localhost}
+      mail__from: ${GHOST_MAIL_FROM:-epinews@localhost}
       mail__options__host: ${GHOST_SMTP_HOST:-127.0.0.1}
       mail__options__port: ${GHOST_SMTP_PORT:-587}
       mail__options__secure: ${GHOST_SMTP_SECURE:-false}
@@ -119,11 +119,11 @@ services:
     build:
       context: .
       target: changedetection
-    image: newsroom-changedetection:local
+    image: epinews-changedetection:local
     restart: unless-stopped
     environment:
       BASE_URL: http://localhost:${CHANGEDETECTION_PORT:-5000}
-      CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-newsroom-local-cd-key}
+      CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-epinews-local-cd-key}
       PLAYWRIGHT_DRIVER_URL: ws://browser:3000
       FETCH_WORKERS: "1"
     depends_on:
@@ -144,7 +144,7 @@ services:
     build:
       context: .
       target: browser
-    image: newsroom-browser:local
+    image: epinews-browser:local
     restart: unless-stopped
     shm_size: 1gb
     cap_drop: [ALL]
@@ -198,6 +198,14 @@ services:
 
 volumes:
   database:
+    external: true
+    name: newsroom_database
   changedetection:
+    external: true
+    name: newsroom_changedetection
   ghost_mysql:
+    external: true
+    name: newsroom_ghost_mysql
   ghost_content:
+    external: true
+    name: newsroom_ghost_content

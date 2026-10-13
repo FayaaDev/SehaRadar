@@ -125,11 +125,11 @@ def reporting_week(issued, system="mmwr"):
 
 def newsroom_timezone():
     """Local time zone for news dates, issue dates and the schedule (Saudi time by default)."""
-    name = os.getenv("NEWSROOM_TIMEZONE", "Asia/Riyadh").strip() or "Asia/Riyadh"
+    name = os.getenv("EPINEWS_TIMEZONE", "Asia/Riyadh").strip() or "Asia/Riyadh"
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
-        raise ServiceError("NEWSROOM_TIMEZONE must be an IANA time zone such as Asia/Riyadh") from None
+        raise ServiceError("EPINEWS_TIMEZONE must be an IANA time zone such as Asia/Riyadh") from None
 
 
 def local_today():

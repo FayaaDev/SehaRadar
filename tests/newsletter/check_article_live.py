@@ -171,7 +171,7 @@ def main():
             with connect() as db, httpx.Client(timeout=90, follow_redirects=False) as client:
                 require(db.execute("SELECT current_schema() AS name").fetchone()["name"] == schema,
                         "Database search_path changed")
-                endpoint = os.environ["CHANGEDETECTION_URL"].rstrip("/") + "/api/v1/newsroom/render"
+                endpoint = os.environ["CHANGEDETECTION_URL"].rstrip("/") + "/api/v1/epinews/render"
                 unauthorized = client.post(endpoint, json={"url": SOURCES[0][1], "mode": "discover"})
                 private = client.post(endpoint, headers={"x-api-key": os.environ["CHANGEDETECTION_API_KEY"]},
                                       json={"url": "http://127.0.0.1", "mode": "discover"})

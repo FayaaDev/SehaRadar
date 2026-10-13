@@ -1,9 +1,9 @@
 # Run from repository root; paths resolve relative to the root compose file.
 # sh tests/newsletter/run_smoke.sh
 # Inspect failures before manually removing ONLY this test project's volumes:
-# docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml logs --tail=100
-# docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml down -v
-name: newsroom-smoke
+# docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml logs --tail=100
+# docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml down -v
+name: epinews-smoke
 
 x-smoke-environment: &smoke-environment
   LLM_BASE_URL: http://fixture:8090/v1
@@ -17,13 +17,13 @@ x-smoke-environment: &smoke-environment
   GHOST_PUBLISHING_ENABLED: "false"
   GHOST_ADMIN_API_KEY: ""
   GHOST_PUBLIC_URL: http://localhost:19080
-  DATABASE_URL: postgresql://newsroom:smoke-postgres@database:5432/newsroom
+  DATABASE_URL: postgresql://epinews:smoke-postgres@database:5432/epinews
   CHANGEDETECTION_API_KEY: smoke-cd-key
   PYTHONPATH: /app:/checks
   # The synthetic smoke exercises immediate discovery and auto-delivery; unit tests cover the defaults.
   DISCOVERY_INTERVAL_HOURS: "0"
   DISCOVERY_NEW_ONLY: "false"
-  NEWSROOM_REQUIRE_APPROVAL: "false"
+  EPINEWS_REQUIRE_APPROVAL: "false"
   RELEVANCE_FILTER_URL: ""
   EMBEDDING_MODEL: ""
   SOCIAL_WEBHOOK_URLS: ""
@@ -34,7 +34,7 @@ x-smoke-environment: &smoke-environment
 
 services:
   ghost:
-    image: newsroom-smoke-ghost:local
+    image: epinews-smoke-ghost:local
     environment:
       url: http://localhost:19080
       database__connection__password: smoke-mysql
@@ -49,46 +49,50 @@ services:
       MYSQL_ROOT_PASSWORD: smoke-mysql-root
   database:
     environment:
+      POSTGRES_USER: epinews
+      POSTGRES_DB: epinews
       POSTGRES_PASSWORD: smoke-postgres
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U epinews -d epinews"]
   ui:
     ports: !override
       - "127.0.0.1:19080:8080"
     environment:
       GHOST_PUBLIC_URL: http://localhost:19080
   browser:
-    image: newsroom-smoke-browser:local
+    image: epinews-smoke-browser:local
     networks:
       default:
       public_fixture:
         ipv4_address: 11.203.0.3
   changedetection:
-    image: newsroom-smoke-changedetection:local
+    image: epinews-smoke-changedetection:local
     ports: !override
       - "127.0.0.1:19500:5000"
     environment:
-      NEWSROOM_ALLOW_PRIVATE_SOURCES: "true"
+      EPINEWS_ALLOW_PRIVATE_SOURCES: "true"
       CHANGEDETECTION_API_KEY: smoke-cd-key
       BASE_URL: http://localhost:19500
     networks:
       default:
       public_fixture:
   backend:
-    image: newsroom-smoke-backend:local
+    image: epinews-smoke-backend:local
     environment: *smoke-environment
     volumes:
-      - smoke_state:/home/newsroom
+      - smoke_state:/home/epinews
   worker:
-    image: newsroom-smoke-backend:local
+    image: epinews-smoke-backend:local
     environment: *smoke-environment
     command: [python, /checks/smoke_worker.py]
     volumes:
       - ./tests/newsletter:/checks:ro
-      - smoke_state:/home/newsroom
+      - smoke_state:/home/epinews
     depends_on:
       fixture:
         condition: service_healthy
   fixture:
-    image: newsroom-smoke-backend:local
+    image: epinews-smoke-backend:local
     command: [python, /checks/ghost_fixture.py]
     volumes:
       - ./tests/newsletter:/checks:ro
@@ -104,15 +108,19 @@ services:
 
 volumes:
   database:
-    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_database
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_database
+    external: false
   changedetection:
-    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_changedetection
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_changedetection
+    external: false
   ghost_mysql:
-    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_ghost_mysql
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_ghost_mysql
+    external: false
   ghost_content:
-    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_ghost_content
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_ghost_content
+    external: false
   smoke_state:
-    name: ${SMOKE_VOLUME_PREFIX:-newsroom-smoke}_smoke_state
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_smoke_state
 
 networks:
   # Synthetic public-classified addresses route only within this smoke bridge.

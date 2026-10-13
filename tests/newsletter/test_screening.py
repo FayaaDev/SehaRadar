@@ -115,7 +115,7 @@ class ScreeningTests(unittest.TestCase):
         cls.schema = "newsletter_screening_" + uuid4().hex
         cls.env = patch.dict(os.environ, {
             "DATABASE_URL": os.environ["TEST_DATABASE_URL"], "PGOPTIONS": f"-c search_path={cls.schema}",
-            "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false", "GHOST_PUBLISHING_ENABLED": "false",
+            "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false", "GHOST_PUBLISHING_ENABLED": "false",
             "RELEVANCE_FILTER_URL": "https://classifier.test", "EMBEDDING_MODEL": "embed-test",
             "EMBEDDING_BASE_URL": "https://embed.test/v1", "EMBEDDING_API_KEY": "embed-key",
             "DUPLICATE_THRESHOLD": "0.9", "SOCIAL_WEBHOOK_URLS": "",

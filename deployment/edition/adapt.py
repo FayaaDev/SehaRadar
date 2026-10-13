@@ -94,7 +94,7 @@ shutil.copyfile(overlay / "newsroom-newsletter.css", theme / "assets/css/newsroo
 (theme / "assets/js").mkdir(exist_ok=True)
 shutil.copyfile(overlay / "PROVENANCE.md", theme / "NEWSROOM-PROVENANCE.md")
 package = json.loads((theme / "package.json").read_text())
-package["name"] = "edition-newsroom-ea97608"
+package["name"] = "edition-epinews-ea97608"
 custom = package["config"]["custom"]
 custom["feed_title"]["default"] = "آخر الأخبار"
 custom["featured_title"]["default"] = "أخبار مختارة"

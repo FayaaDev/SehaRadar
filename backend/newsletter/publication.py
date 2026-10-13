@@ -32,7 +32,7 @@ def enabled():
 
 
 def ghost_only():
-    return os.getenv("NEWSROOM_GHOST_ONLY", "false").lower() == "true"
+    return os.getenv("EPINEWS_GHOST_ONLY", "false").lower() == "true"
 
 
 def compact_assessment_tags(current, *, enabled, expired):

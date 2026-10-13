@@ -26,8 +26,8 @@ from newsletter.preferences import preference_tier
 
 @asynccontextmanager
 async def lifespan(app):
-    if os.getenv("NEWSROOM_REQUIRE_AUTH", "false").lower() == "true" and not os.getenv("APP_TOKEN", "").strip():
-        raise RuntimeError("APP_TOKEN is required when NEWSROOM_REQUIRE_AUTH=true")
+    if os.getenv("EPINEWS_REQUIRE_AUTH", "false").lower() == "true" and not os.getenv("APP_TOKEN", "").strip():
+        raise RuntimeError("APP_TOKEN is required when EPINEWS_REQUIRE_AUTH=true")
     initialize()
     yield
 

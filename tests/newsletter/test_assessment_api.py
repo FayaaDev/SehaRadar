@@ -22,7 +22,7 @@ class AssessmentApiTests(unittest.TestCase):
         schema_checks.AssessmentSchemaTests.setUp(self)
         env = patch.dict(os.environ, {
             "APP_TOKEN": "api-test", "TYPESAFE_ENABLED": "true", "TYPESAFE_MODEL": a.DEFAULT_MODEL,
-            "TYPESAFE_API_KEY": "", "SOCIAL_WEBHOOK_URLS": "", "NEWSROOM_REQUIRE_APPROVAL": "true",
+            "TYPESAFE_API_KEY": "", "SOCIAL_WEBHOOK_URLS": "", "EPINEWS_REQUIRE_APPROVAL": "true",
         })
         env.start()
         self.addCleanup(env.stop)
@@ -83,7 +83,7 @@ class AssessmentApiTests(unittest.TestCase):
             before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
         for mode in ("false", "true"):
             for approval in ("false", "true"):
-                with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": mode, "NEWSROOM_REQUIRE_APPROVAL": approval}), \
+                with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": mode, "EPINEWS_REQUIRE_APPROVAL": approval}), \
                         patch("newsletter.app.connect", side_effect=AssertionError("Retired route touched database")):
                     for story_id in [story["id"] for story in stories] + [99999999]:
                         for method, suffix in (("PATCH", ""), ("POST", "/approve"), ("POST", "/reject")):

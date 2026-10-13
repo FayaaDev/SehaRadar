@@ -184,7 +184,7 @@ class DigestTests(unittest.TestCase):
             "GHOST_PUBLISHING_ENABLED": "true", "GHOST_API_URL": "http://ghost:2368",
             "GHOST_PUBLIC_URL": "https://news.test", "GHOST_ADMIN_API_KEY": KEY,
             "LLM_BASE_URL": "http://model.test/v1", "LLM_API_KEY": "llm-secret", "LLM_MODEL": "fixture",
-            "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false", "NEWSLETTER_WEEKDAY": "", "NEWSLETTER_EPI_WEEK": "mmwr",
+            "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false", "NEWSLETTER_WEEKDAY": "", "NEWSLETTER_EPI_WEEK": "mmwr",
         })
         cls.env.start()
         with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
@@ -627,14 +627,14 @@ class DigestTests(unittest.TestCase):
             ids = {row["id"] for row in digest.stories_for(db, start, end)}
             self.assertIn(early, ids)
             self.assertNotIn(late, ids)
-            with patch.dict(os.environ, {"NEWSROOM_TIMEZONE": "UTC"}):
+            with patch.dict(os.environ, {"EPINEWS_TIMEZONE": "UTC"}):
                 ids = {row["id"] for row in digest.stories_for(db, start, end)}
             self.assertIn(late, ids)
             self.assertNotIn(early, ids)
         for value in ("Mars/Olympus", "../etc/passwd"):
-            with self.subTest(zone=value), patch.dict(os.environ, {"NEWSROOM_TIMEZONE": value}), self.assertRaises(ServiceError):
+            with self.subTest(zone=value), patch.dict(os.environ, {"EPINEWS_TIMEZONE": value}), self.assertRaises(ServiceError):
                 digest.newsroom_timezone()
-        with patch.dict(os.environ, {"NEWSROOM_TIMEZONE": ""}):
+        with patch.dict(os.environ, {"EPINEWS_TIMEZONE": ""}):
             self.assertEqual(digest.newsroom_timezone().key, "Asia/Riyadh")
 
     def test_schedule_runs_only_on_the_configured_weekday(self):

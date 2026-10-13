@@ -138,7 +138,7 @@ class MigrationDatabaseTests(unittest.TestCase):
             self.db.execute("""UPDATE newsletter_publications SET status='published',delivered_at=now(),
                 ghost_id='aaaaaaaaaaaaaaaaaaaaaaaa',published_revision=1 WHERE story_id=%s""", (story_id,))
             return True
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
                 "newsletter.publication.configuration_error", return_value=None):
             with patch("newsletter.publication.process_publication", crash), self.assertRaises(RuntimeError):
                 migration.resume(self.db, run_id)
@@ -166,7 +166,7 @@ class MigrationDatabaseTests(unittest.TestCase):
         def scoped(story_id=None):
             calls.append(story_id)
             return False
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
                 "newsletter.publication.configuration_error", return_value=None), patch("newsletter.publication.process_publication", scoped):
             result = migration.resume(self.db, run_id)
         self.assertEqual(calls, [eligible])
@@ -196,7 +196,7 @@ class MigrationDatabaseTests(unittest.TestCase):
         def scoped(story_id=None):
             calls.append(story_id)
             return False
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
                 "newsletter.publication.configuration_error", return_value=None), patch("newsletter.publication.process_publication", scoped):
             migration.resume(self.db, run_id)
             self.assertEqual(self.db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (selected,)).fetchone(),
@@ -257,7 +257,7 @@ class MigrationDatabaseTests(unittest.TestCase):
                          {**tag, "id": f"{index:024x}", "slug": tag.get("slug", f"topic-{index}"),
                           "visibility": "internal" if tag["name"].startswith("#") else "public"}
                          for index, tag in enumerate(post["tags"], 1)]}]
-        with patch.dict(os.environ, {"NEWSROOM_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}), patch("newsletter.publication.enabled", return_value=True), patch(
                 "newsletter.publication.configuration_error", return_value=None), patch("newsletter.publication.assessment.enabled", return_value=False), patch(
                 "newsletter.publication.prepare_image", return_value=True), patch("newsletter.publication.request", ghost_request):
             result = migration.resume(self.db, run_id)

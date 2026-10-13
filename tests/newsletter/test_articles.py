@@ -60,9 +60,9 @@ class ArticleTests(unittest.TestCase):
             "LLM_BASE_URL": "http://model.test/v1",
             "LLM_API_KEY": "fixture-model-key", "LLM_MODEL": "fixture",
             "GHOST_PUBLISHING_ENABLED": "false",
-            "APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false",
+            "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
-            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "NEWSROOM_REQUIRE_APPROVAL": "false",
+            "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
             "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
         })
         cls.env.start()
@@ -117,7 +117,7 @@ class ArticleTests(unittest.TestCase):
                                       json={key: "snapshot" for key in self.history})
             if "/history/" in path:
                 return httpx.Response(200, text=self.history[path.rsplit("/", 1)[-1]])
-            self.assertEqual(path, "/api/v1/newsroom/render")
+            self.assertEqual(path, "/api/v1/epinews/render")
             self.assertEqual(request.method, "POST")
             payload = json.loads(request.content)
             self.assertEqual(set(payload), {"url", "mode"})
@@ -150,7 +150,7 @@ class ArticleTests(unittest.TestCase):
 
     def renders(self, mode):
         return [json.loads(request.content) for request in self.requests
-                if request.url.path == "/api/v1/newsroom/render" and json.loads(request.content)["mode"] == mode]
+                if request.url.path == "/api/v1/epinews/render" and json.loads(request.content)["mode"] == mode]
 
     def retry(self, job_id):
         with connect() as db:
@@ -340,7 +340,7 @@ class ArticleTests(unittest.TestCase):
         job = self.jobs()[0]
         self.assertEqual(job["captured_at"], job["article_captured_at"])
         self.assertNotEqual(job["captured_at"].date(), job["source_published_at"])
-        with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false"}), TestClient(app) as api:
+        with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false"}), TestClient(app) as api:
             response = api.get("/api/stories")
             self.assertEqual(response.status_code, 200)
             story = response.json()[0]
@@ -413,7 +413,7 @@ class ArticleTests(unittest.TestCase):
                 WHERE table_schema=%s AND table_name='newsletter_jobs' AND column_name='source_published_at'""",
                                 (self.schema,)).fetchone()
         self.assertEqual(column, {"data_type": "date", "is_nullable": "YES"})
-        with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "NEWSROOM_REQUIRE_AUTH": "false"}), TestClient(app) as api:
+        with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false"}), TestClient(app) as api:
             self.assertIsNone(api.get("/api/stories").json()[0]["source_published_at"])
 
     def test_rendered_article_attribution_survives_redirect(self):

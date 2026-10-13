@@ -228,7 +228,7 @@ class AssessmentWorkerTests(unittest.TestCase):
             thread.start()
             try:
                 self.assertTrue(entered.wait(timeout=5))
-                with patch.dict(os.environ, {"NEWSROOM_REQUIRE_APPROVAL": "true", "RELEVANCE_FILTER_URL": "",
+                with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true", "RELEVANCE_FILTER_URL": "",
                                              "EMBEDDING_MODEL": ""}), \
                         patch.object(worker, "llm_configured", return_value=True), \
                         patch.object(worker, "generate_story", return_value=StoryInput(

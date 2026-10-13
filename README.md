@@ -1,6 +1,6 @@
-# EpiNews — SehaRadar
+# EpiNews
 
-EpiNews powers SehaRadar (<https://x.com/SehaRadar>, Instagram <https://www.instagram.com/SehaRadar/>), an Arabic public-health news publication. It discovers articles from ChangeDetection.io sources (RSS/Atom feeds or landing pages), captures each article separately, and retains immutable model-generated snapshots in PostgreSQL. Ghost at `/ghost/` is the sole editorial dashboard: editors edit, publish, schedule or discard articles there, including source citations. Opt-in `NEWSROOM_GHOST_ONLY=true` delivers newly activation-eligible stories once as Ghost drafts through the durable outbox. The public site uses the SehaRadar brand theme or the retained Arabic Edition adaptation. Active application code lives in `backend/` and `deployment/`; `frontend/` is archival source and is not bundled in the UI image. Newsletter delivery and subscriber management remain outside scope; Ghost staff-account transactional email is configured separately.
+EpiNews is an Arabic public-health news publication. It discovers articles from ChangeDetection.io sources (RSS/Atom feeds or landing pages), captures each article separately, and retains immutable model-generated snapshots in PostgreSQL. Ghost at `/ghost/` is the sole editorial dashboard: editors edit, publish, schedule or discard articles there, including source citations. Opt-in `EPINEWS_GHOST_ONLY=true` delivers newly activation-eligible stories once as Ghost drafts through the durable outbox. The public site uses the EpiNews theme or the retained Arabic Edition adaptation. Active application code lives in `backend/` and `deployment/`; `frontend/` is archival source and is not bundled in the UI image. Newsletter delivery and subscriber management remain outside scope; Ghost staff-account transactional email is configured separately.
 
 **Admin retirement — SehaRadar-kbs.6:** `/admin`, `/admin/` and every admin deep/asset link redirect to `/ghost/`. Story PATCH, approve and reject endpoints are retired unconditionally with HTTP 410, in both modes. Authenticated [operator CLI controls](deployment/OPERATORS.md) remain available. Local runtime verification is pending; final remote rollout requires explicit user authorization. This documentation update does not establish deployed retirement.
 
@@ -49,7 +49,7 @@ backend/
   newsletter/{__init__,app,articles,db,digest,images,publication,screening,services,social,worker}.py
   requirements.txt
 frontend/{index.html,app.js,styles.css}  # archival admin source; not bundled
-deployment/{nginx.conf,changedetection_bootstrap.py,newsroom_render.py,fetch_guard.py,browser-entrypoint.py,browser-chrome.py}
+deployment/{nginx.conf,changedetection_bootstrap.py,epinews_render.py,fetch_guard.py,browser-entrypoint.py,browser-chrome.py}
 deployment/{ghost-entrypoint.sh,19-ghost-origin.envsh,edition/,seharadar/}
 tests/newsletter/
   {test_backend,check_fetch_guard,check_browser,check_browser_kernel,fixture,smoke}.py
@@ -60,7 +60,7 @@ docker-compose.yml
 
 The Python package remains `newsletter`; the application image installs it at `/app/newsletter`.
 
-EpiNews retains the existing `NEWSROOM_*` environment settings, `newsroom` Compose project/database role, volume and image names, operator routes, theme names and internal Ghost identity tags for compatibility. Legacy admin routes redirect and editorial mutation routes return 410. Public branding remains SehaRadar.
+EpiNews uses `EPINEWS_*` environment settings, an `epinews` Compose project and EpiNews image names. The existing PostgreSQL role/database and four external storage volumes retain their `newsroom` identifiers to preserve data. The active Ghost theme remains the persisted editorial choice. Legacy admin routes redirect and editorial mutation routes return 410.
 
 ## Getting started
 
@@ -68,17 +68,20 @@ Requires Docker Engine/Desktop with Docker Compose v2 supporting `--wait`. Run c
 
 ```sh
 cp .env.example .env
+cp .env.example .env.local
 ```
 
-Edit `.env` before starting. EpiNews uses these settings:
+Edit `.env` before starting and set `APP_TOKEN` privately in `.env.local`, which backend/worker load directly. Explicit Compose environment settings take precedence over `.env.local`; configure those through `.env`. EpiNews uses these settings:
+
+> **Existing data:** Compose explicitly attaches `newsroom_database`, `newsroom_changedetection`, `newsroom_ghost_mysql`, and `newsroom_ghost_content` as external volumes. Containers retain the EpiNews name. These volumes must exist before startup; do not remove them. The worker is held after restoration; resume it only when explicitly requested.
 
 | Setting | Default / purpose |
 | --- | --- |
 | `UI_PORT` | `8080` — public Ghost site, Ghost dashboard and proxied API |
 | `CHANGEDETECTION_PORT` | `5000` — ChangeDetection UI |
-| `POSTGRES_PASSWORD` | `newsroom-local` — local database password |
-| `CHANGEDETECTION_API_KEY` | `newsroom-local-cd-key` — shared by ChangeDetection, backend and worker |
-| `APP_TOKEN` | Required before Compose startup; Compose sets `NEWSROOM_REQUIRE_AUTH=true`, and backend fails closed when empty |
+| `POSTGRES_PASSWORD` | `newsroom-local` — existing local database password |
+| `CHANGEDETECTION_API_KEY` | `epinews-local-cd-key` — shared by ChangeDetection, backend and worker |
+| `APP_TOKEN` | Required before Compose startup; Compose sets `EPINEWS_REQUIRE_AUTH=true`, and backend fails closed when empty |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` |
 | `LLM_API_KEY` | Empty — supply your model provider's key |
 | `LLM_MODEL` | `gpt-4o-mini` — use a model available to your account |
@@ -86,8 +89,8 @@ Edit `.env` before starting. EpiNews uses these settings:
 | `DISCOVERY_INTERVAL_HOURS` | `24` — automatic article discovery per source (0–720); operator `sync` checks immediately; failed discoveries retry hourly |
 | `DISCOVERY_NEW_ONLY` | `true` — a source's first successful discovery records the articles already listed without generating them |
 | `NEWSLETTER_EPI_WEEK` | `mmwr` — epidemiological week numbering: `mmwr` (US CDC, Sunday–Saturday) or `iso` (WHO/ECDC, Monday–Sunday) |
-| `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `NEWSROOM_TIMEZONE`) on which the worker prepares the draft for the week that just ended (use `monday` with `iso`); empty means manual only |
-| `NEWSROOM_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
+| `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `EPINEWS_TIMEZONE`) on which the worker prepares the draft for the week that just ended (use `monday` with `iso`); empty means manual only |
+| `EPINEWS_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
 | `SOCIAL_WEBHOOK_URLS` | Empty — HTTPS webhook addresses (IFTTT, Make…) that receive each published story, separated by spaces; see [Automatic posting](#automatic-posting-to-x-and-instagram-webhooks) |
 | `IMAGE_OUTPUT_FORMAT` | Empty (provider default, PNG for OpenAI) — `jpeg` makes new illustrations JPEG, which Instagram publishing requires |
 | `RELEVANCE_FILTER_URL` | `https://classifier.dev` — health-relevance filter before generation; empty switches it off ([Screening](#screening-health-relevance-and-duplicates)). `RELEVANCE_FILTER_API_KEY` (optional), `RELEVANCE_SKIP_CONFIDENCE` (0.85) |
@@ -95,14 +98,14 @@ Edit `.env` before starting. EpiNews uses these settings:
 | `TYPESAFE_API_KEY` | Empty — dedicated server-side TypeSafe credential; never reused from text/image providers |
 | `TYPESAFE_MODEL` | `jev-1.13.0` — pinned model; confirm account access before rollout. An explicit empty or unpinned value is invalid, not a fallback |
 | `EMBEDDING_MODEL` | Empty — possible-duplicate embedding requests disabled for the initial release. Optional `EMBEDDING_BASE_URL` (`https://api.openai.com/v1`), `EMBEDDING_API_KEY`, `DUPLICATE_THRESHOLD` (0.85), `DUPLICATE_WINDOW_DAYS` (14) |
-| `NEWSROOM_GHOST_ONLY` | `false` — explicit opt-in to automatic Ghost draft intent for newly activation-eligible stories; overrides the legacy approval flag for these stories |
-| `NEWSROOM_REQUIRE_APPROVAL` | `true` — legacy generation policy when Ghost-only mode is false; pending snapshots have no editorial UI or approval endpoint (see below) |
+| `EPINEWS_GHOST_ONLY` | `false` — explicit opt-in to automatic Ghost draft intent for newly activation-eligible stories; overrides the legacy approval flag for these stories |
+| `EPINEWS_REQUIRE_APPROVAL` | `true` — legacy generation policy when Ghost-only mode is false; pending snapshots have no editorial UI or approval endpoint (see below) |
 | `GHOST_PUBLIC_URL` | `http://localhost:8080` — canonical public origin; align port with `UI_PORT`; no path/query/credentials |
 | `GHOST_DB_PASSWORD` | `ghost-local` — replace before deployment |
 | `GHOST_DB_ROOT_PASSWORD` | `ghost-root-local` — separate MySQL root password; replace before deployment |
 | `GHOST_ADMIN_API_KEY` | Empty — dedicated integration's `id:secret`, backend/worker only |
 | `GHOST_PUBLISHING_ENABLED` | `false` — first enabled startup persists activation in PostgreSQL |
-| `GHOST_MAIL_FROM` | `newsroom@localhost` — configure a verified transactional sender |
+| `GHOST_MAIL_FROM` | `epinews@localhost` — configure a verified transactional sender |
 | `GHOST_SMTP_HOST`, `GHOST_SMTP_PORT` | `127.0.0.1`, `587` — deliberately non-working local default; supply SMTP provider |
 | `GHOST_SMTP_SECURE` | `false` — STARTTLS on 587; use `true` for implicit TLS on 465 |
 | `GHOST_SMTP_USER`, `GHOST_SMTP_PASSWORD` | Empty — transactional SMTP credentials, Ghost only |
@@ -368,7 +371,7 @@ Check each command succeeds before treating the backup as complete. Protect dump
 With the normal stack built and its database running:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
 ```
 
 These checks use real PostgreSQL in a unique disposable schema, removed on teardown, with controlled HTTP responses. `TEST_DATABASE_URL` is required for the database tests; the command supplies it from the container environment.
