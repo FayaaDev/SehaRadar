@@ -28,6 +28,11 @@ assert "private, no-store" in headers["Cache-Control"]
 assert "النشرة الوبائية الاسبوعية" in body and "النشرات السابقة" in body
 assert "الرئيسية" not in body and "مسودة الاسبوع" not in body
 assert "data-key=" not in body
+assert body.index('/news/\">اخبار') < body.index('/\">النشرة الوبائية الاسبوعية') < body.index('/tag/weekly-newsletter/\">النشرات السابقة')
+status, headers, body = read('/news/')
+assert status == 200, status
+assert '<h1 class="single-title">اخبار</h1>' in body
+assert 'private, no-store' in headers['Cache-Control']
 for route in ["/rss/", "/sitemap.xml", "/sitemap-posts.xml", "/llms.txt", "/llms-full.txt",
               "/p/preview-token/", "/tag/health/", "/author/editor/", "/page/2/",
               "/weekly-newsletter-2026-40/", "/members/api/site/",
@@ -47,4 +52,4 @@ assert status == 302 and headers["Location"] == "/"
 assert read("/ghost/")[0] == 200
 assert read("/health")[0] == 200
 assert read("/assets/built/screen.css")[0] == 200
-print("Live anonymous routing: latest-only root, private staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")
+print("Live anonymous routing: three public tabs, news feed, latest-only root, private staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")

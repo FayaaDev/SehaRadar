@@ -5,13 +5,50 @@ Ghost `/ghost/` is the sole editorial dashboard. Admin retirement is uncondition
 PATCH/approve/reject endpoints return HTTP 410 in both modes. `frontend/` remains
 archival source, not bundled in the UI image. Authenticated pipeline/configuration
 controls remain in the [operator CLI](OPERATORS.md). Local retirement runtime
-verification is pending for SehaRadar-kbs.6; final remote rollout requires explicit
-user authorization. Historical verification below does not establish retirement acceptance.
+verification is pending for SehaRadar-kbs.6; old test-server retirement still requires
+explicit user authorization. The authorized LIVE deployment and scoped checks below
+do not establish full retirement acceptance.
 
-**Newsletter-only checkpoint — 2026-10-14:** backend/Ghost/UI are deployed locally;
-the worker remains held. Remote is unchanged. This is not full migration or
-runtime-acceptance evidence. Publishing individual news in Ghost approves it for
-staff-only newsletter inclusion. Only published weekly issues are reader-facing.
+**Local public-news checkpoint — 2026-10-14, before LIVE cutover:** public news after human publication
+in Ghost is locally deployed and accepted, alongside weekly inclusion under the
+existing eligibility rules. Drafts, scheduled posts and staff workspace/data/previews
+stay private. Local Manfath theme/content are preserved; worker remains Created/held
+and the old test-server deployment was unchanged at this checkpoint. Historical newsletter-only evidence and pending full
+admin-retirement acceptance are separate from the scoped acceptance below.
+
+### Local public-news acceptance — 2026-10-14
+
+- Built Ghost route-boundary tests and local read-only HTTP checks passed three-tab navigation, news access and staff/API privacy.
+- Isolated real Ghost using both Edition and a copy of active `manfath-newsroom` passed 16 full public article URLs across two native news pages with chronological publication dates; weekly/draft/scheduled exclusion and private URLs; private staff/data/preview with native login; internal-tag privacy; latest root/archive with five issues; and image upload with canonical origin and 50MiB rejection.
+- Desktop/mobile inspection at 1440/390px covered active-theme populated news/root/archive/article and the normal empty root without overflow. Mobile menu exposed all three links.
+- A fresh general finish reviewer substituted for the unavailable named UI reviewer. Disposition: **SHIP**, scoped to this public-news change.
+
+This docs follow-up records supplied acceptance evidence; it did not rerun full
+smoke ingestion or backend tests. These results do not establish full admin-retirement
+acceptance, remote rollout, live-provider generation or SMTP delivery.
+
+### Authorized LIVE Ghost deployment — 2026-10-14
+
+`https://epinews.fayaa92.sa` is deployed separately from `/opt/seharadar-test`.
+The coordinated migration preserved Ghost's one published post and one draft Page,
+existing owner, **Newsroom publisher** integration, active Manfath theme and logo.
+MySQL/content are paired under `/srv/data/epinews/{mysql,ghost-content}`; backup is
+`/srv/backups/epinews-migration-20261014-180727`. Server worker startup was explicitly
+authorized after checks with draft-first, approval and publishing true; assessment
+remains disabled. Local worker stays held and local app writers are stopped.
+
+Live integration read, native owner login/editor read/private workspace (200),
+external HTTP privacy/three tabs/retired 410, canonical media and 1440/390px layouts
+without overflow passed; repeated remote database/service-recreation preflight
+passed. [Full deployment evidence](FAYAALINK.md#authorized-live-deployment--2026-10-14)
+records local backend 241 tests (two skipped), Ghost boundary and resumed synthetic
+smoke, including final real-Ghost 2/2 and persistence. No live generated article
+has been delivered. Final checks confirmed all 49 existing non-Caddy containers
+retained IDs/start times and stayed running, with AiNews/EpiNews health 200.
+Initial discovery baselined 483 URLs from 18 sources; the preserved UN News — Health
+feed returns 404 and needs a source-config follow-up. This is
+scoped deployment evidence, not blanket admin-retirement acceptance or closure of
+old test-server issues.
 
 ## Pins and installation
 
@@ -23,22 +60,22 @@ Each Ghost startup copies packaged `edition-epinews-ea97608` and `epinews` into 
 
 1. Set a nonempty `APP_TOKEN`, independent database passwords, the canonical `GHOST_PUBLIC_URL`, and transactional SMTP in private deployment configuration. Keep `GHOST_PUBLISHING_ENABLED=false`. Validate with `docker compose config --quiet`; do not print interpolated Compose configuration.
 2. Build/start the stack. Visit `/ghost/` through the canonical public origin. Create the initial owner account manually using a real mailbox and strong password. Do this before opening public access to an unclaimed installation. Compose disables staff device verification through `security__staffDeviceVerification=false`, so staff login uses email/password without requiring SMTP.
-3. For a new installation, explicitly choose the installed `edition-epinews-ea97608` or `epinews` theme in **Settings → Design & branding → Change theme → Installed**. Preserve an existing installation's active theme; the restored local installation retains `manfath-newsroom`. Activation is a persisted MySQL setting. Newsletter-only overlays install into these supported themes without switching the active theme.
-4. In **Settings → General → Publication language**, enter `ar`. This is Ghost's supported persisted `locale` setting, not an invented environment variable. Set an Arabic title, description, author names and tag names. The newsletter-only navigation partial renders exactly «النشرة الوبائية الاسبوعية» (`/`) and «النشرات السابقة» (`/tag/weekly-newsletter/`); stored navigation does not add extra public tabs. Remove signup/signin links from stored navigation as well.
+3. For a new installation, explicitly choose the installed `edition-epinews-ea97608` or `epinews` theme in **Settings → Design & branding → Change theme → Installed**. Preserve an existing installation's active theme; the restored local installation retains `manfath-newsroom`. Activation is a persisted MySQL setting. Public routing/navigation overlays must support these themes without switching the active theme.
+4. In **Settings → General → Publication language**, enter `ar`. This is Ghost's supported persisted `locale` setting, not an invented environment variable. Set an Arabic title, description, author names and tag names. The approved navigation partial must render exactly «اخبار» (`/news/`), «النشرة الوبائية الاسبوعية» (`/`) and «النشرات السابقة» (`/tag/weekly-newsletter/`) in that order; stored navigation does not add extra public tabs. Remove signup/signin links from stored navigation as well.
 5. In **Settings → Membership → Access**, set **Nobody** / disable member signup (`members_signup_access=none`). Turn Portal's signup button off, disable comments, and do not configure paid tiers or newsletter sending. The image also disables Portal loading (`portal.url=false`); the theme removes membership forms, account/signin links, paywall upsells and member discussions. Managed posts use public visibility. Custom content/code injection must not reintroduce membership UI.
 6. In theme design settings, use **Modern sans-serif** for title/body, **Text-only** feed for text-only generated stories, Arabic feed title `آخر الأخبار` and featured title `أخبار مختارة`. These are packaged defaults; existing persisted custom values may need changing manually. Edition's other feed/cover options remain available. Thmanyah Sans is copied from the repository's local font assets; no remote Arabic font fetch is needed.
 7. In **Settings → Advanced → Integrations**, add a dedicated custom integration named **EpiNews publisher**. Copy its **Admin API key** (`id:secret`, not Content API key) into private `GHOST_ADMIN_API_KEY`. Do not put it into browser assets, the database URL, screenshots, logs or commits. EpiNews calls `http://ghost:2368`; the external origin remains the public reader URL. Existing integrations retain their identity and key; no recreation is needed for the branding change.
-8. Check `/`, `/ghost/`, the active theme's font assets and `/health`. Verify `/admin`, `/admin/`, deep and asset links redirect to `/ghost/` rather than serving archived files. Unknown public URLs and individual-news URLs must return 404; anonymous staff workspace/data/preview requests must return 401. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
+8. Check `/news/`, `/`, `/tag/weekly-newsletter/`, `/ghost/`, the active theme's font assets and `/health`. Verify news ordering and weekly-post exclusion, three-tab order and public individual-news URLs after human publication in Ghost. Draft/scheduled post URLs and unknown public URLs must return 404; anonymous staff workspace/data/preview requests must return 401. The weekly archive may return 404 when no issues are published. Verify `/admin`, `/admin/`, deep and asset links redirect to `/ghost/` rather than serving archived files. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
 9. During an authorized activation, set `GHOST_PUBLISHING_ENABLED=true` and opt in to `EPINEWS_GHOST_ONLY=true` for automatic draft intent; retain `EPINEWS_REQUIRE_APPROVAL=true`. Recreate backend/worker to apply environment changes only when worker startup is authorized. The first enabled startup records the activation boundary; later generation becomes eligible. Delivery can remain pending until Ghost/key configuration works. Mode changes do not reset existing intent or backfill history.
 
-The underlying theme identity and RTL reading layout remain. Newsletter-only overlays replace root/post templates and navigation, remove search controls and individual-news related/previous/next links, and provide latest-issue empty/error states. Archive pagination remains native. The theme descriptions below record the underlying packaged design; they do not reopen individual-news routes.
+The underlying theme identity and RTL reading layout must remain. Public routing/navigation overlays must add the news feed and public published-article access while preserving the latest weekly root's empty/error states and native archive pagination. Search remains blocked. The theme descriptions below record the historical underlying packaged design, not runtime acceptance of the approved public-news routes.
 
 ## Historical SehaRadar brand theme — installation, settings and ZIP
 
 This package/design record predates the EpiNews rename and newsletter-only overlay.
 Its old package names and individual-news layouts are historical. Use the current
 installed names/settings above and preserve the active theme; public routes follow
-the newsletter-only access table below.
+the current approved access table below.
 
 The `seharadar-newsroom` public-health brand theme is built from the pinned Arabic Edition adaptation using `deployment/seharadar/`. The Ghost image includes both themes: Edition remains at `/opt/edition-newsroom-ea97608`, and SehaRadar is packaged at `/opt/seharadar-newsroom` with an upload-ready `/opt/seharadar-newsroom.zip`. Startup installs both into their managed `ghost_content/themes/` directories, including existing volumes, without changing the active theme. Update the versioned sources and rebuild/recreate Ghost rather than editing the running theme directory.
 
@@ -98,6 +135,9 @@ The sample loopback SMTP host intentionally provides no delivery service. For is
 
 ## Routes and trusted origin
 
+The table records the current contract. Local public-news acceptance is recorded
+above; full admin-retirement acceptance remains pending.
+
 | Path | Target |
 | --- | --- |
 | `/admin`, `/admin/`, `/admin/…` | Redirect to `/ghost/`, including every legacy deep/asset link; no archived admin files served |
@@ -109,10 +149,12 @@ The sample loopback SMTP host intentionally provides no delivery service. For is
 | `/api/staff/weekly` | Same staff-session verification; operator Bearer token is not staff authorization |
 | `/ghost/api/content`, `/ghost/api/content/…`, `/ghost/api/vN/content/…`, `/ghost/api/canary/content/…` | 404 at nginx, including normalized/encoded paths and case variants |
 | `/` | Ghost latest published `weekly-newsletter` issue by `published_at desc`; empty/error states |
+| `/news/` | First public tab «اخبار»: newest published Ghost posts excluding `weekly-newsletter`, by `published_at desc` |
 | `/weekly-newsletter/` | 302 to `/`; no Ghost landing Page required |
 | `/tag/weekly-newsletter/`, `/tag/weekly-newsletter/page/N/` | Published weekly archive including latest and native pagination; can be 404 when empty |
 | Published weekly issue URLs | Public only for published posts with the public `weekly-newsletter` tag |
-| Individual news URLs, other tag/author/listing routes, RSS (including newsletter RSS), sitemap, search, preview tokens, short URLs, AMP | 404 at the Ghost access middleware |
+| Published individual news URLs | Public after human publication in Ghost; weekly inclusion retains existing eligibility rules |
+| Draft/scheduled post URLs, other tag/author/listing routes, RSS (including newsletter RSS), sitemap, search, preview tokens, short URLs, AMP | 404 at the Ghost access middleware |
 | `/assets/…`, `/public/…`, `/content/images/…`, `/content/media/…`, `/content/files/…`, `/favicon.ico` | Public shared assets/media; not a private attachment store |
 | `POST /api/stories/{id}/social` | Retired individual sends/resends, HTTP 410; worker sends nothing |
 
@@ -122,10 +164,12 @@ Internal Ghost tags are **not a Content API privacy boundary**: includes, tag li
 
 Existing installations may still activate the legacy `manfath-newsroom` Edition derivative. `deployment/legacy-privacy-v1.cjs` is an idempotent startup compatibility overlay for that persisted theme only: it replaces native post/body class helper uses and adds two namespaced public-safe partials sourced from bundled Edition. It retains the installed theme, custom edits, CSS, fonts, provenance and active-theme setting; it does not copy SehaRadar over Manfath. Unsupported helper arguments or conflicting partials fail startup instead of silently retaining a leak or overwriting custom content. Back up the original theme ZIP/hash manifest before rollout. Recreating Ghost reapplies the versioned overlay to the existing volume; rolling back only the image does not restore modified templates, so recover the original theme from the coherent content backup if a full rollback is authorized.
 
-Startup installs newsletter templates/archive styling into existing Manfath, then
-`install-weekly-access-v1.cjs` installs the versioned Ghost access middleware,
+Historically, startup installed newsletter templates/archive styling into Manfath,
+then `install-weekly-access-v1.cjs` installed the versioned Ghost access middleware,
 root/post templates and fixed two-tab navigation into `edition-epinews-ea97608`,
-`epinews` and `manfath-newsroom`. Active-theme selection and identity are preserved.
+`epinews` and `manfath-newsroom`. The locally deployed update adds `/news/`, public
+published-news URLs and three-tab navigation, preserving active-theme selection
+and identity.
 The Ghost middleware runs before API/frontend routers; nginx separately blocks
 Content API and proxies staff data. Both layers are needed. Update versioned sources
 and rebuild/recreate Ghost/UI; do not patch installed themes or Ghost code manually.
@@ -140,13 +184,13 @@ Backend/worker also receive `GHOST_PUBLIC_URL`: their direct internal Admin API 
 
 PostgreSQL persists `publication_activated_at` once at the first enabled backend/worker initialization. Existing stories are not enqueued. Editing a historical story never enrolls it. After activation, new stories stay eligible even when credentials are missing, Ghost is offline, or publishing is temporarily disabled. Disabling stops synchronization, not eligibility, and does not remove public Ghost posts. Re-enabling resumes queued work; it does not reset the activation boundary or backfill the earlier archive.
 
-With opt-in `EPINEWS_GHOST_ONLY=true`, every newly activation-eligible story receives explicit `ghost_status='draft'` intent atomically with story/job completion under activation lock and claim fencing, regardless of `EPINEWS_REQUIRE_APPROVAL`. Local pending review state records the original snapshot, not a Ghost review queue or human approval. Initial Jev context waits at most five minutes from outbox creation; disabled, failed or expired assessment uses an unavailable marker. Deferral releases the claim so other deliveries proceed. Context freezes before the first write and describes only the original snapshot; internal identity/assessment tags must remain absent from public output. The story topic is appended as a public tag. Editors edit, publish, schedule or discard only in Ghost. Publishing individual news is staff-only approval for inclusion, not public exposure.
+With opt-in `EPINEWS_GHOST_ONLY=true`, every newly activation-eligible story receives explicit `ghost_status='draft'` intent atomically with story/job completion under activation lock and claim fencing, regardless of `EPINEWS_REQUIRE_APPROVAL`. Local pending review state records the original snapshot, not a Ghost review queue or human approval. Initial Jev context waits at most five minutes from outbox creation; disabled, failed or expired assessment uses an unavailable marker. Deferral releases the claim so other deliveries proceed. Context freezes before the first write and describes only the original snapshot; internal identity/assessment tags must remain absent from public output. The story topic is appended as a public tag. Editors edit, publish, schedule or discard only in Ghost. Under the approved contract, human publication releases individual news publicly and approves it for weekly inclusion under the existing eligibility rules; drafts and scheduled posts remain private.
 
-`EPINEWS_GHOST_ONLY=false` retains legacy generation policy, not an editorial UI. With `EPINEWS_REQUIRE_APPROVAL=true`, new snapshots stay pending without automatic delivery intent; retired approval endpoints cannot release them. With approval false, legacy direct-publication intent remains, but the access boundary still keeps individual news private. Do not disable approval as a draft-first shortcut or convert existing intent on a mode change. Historical migration requires a fresh inventory and explicitly approved IDs through the scoped operator procedure.
+`EPINEWS_GHOST_ONLY=false` retains legacy generation policy, not an editorial UI. With `EPINEWS_REQUIRE_APPROVAL=true`, new snapshots stay pending without automatic delivery intent; retired approval endpoints cannot release them. With approval false, legacy direct-publication intent remains. The public-news change does not authorize disabling approval or changing generation mode. Do not disable approval as a draft-first shortcut or convert existing intent on a mode change. Historical migration requires a fresh inventory and explicitly approved IDs through the scoped operator procedure.
 
 Each completed news week gets one initial newsletter **draft** tagged «النشرة الأسبوعية» (`weekly-newsletter`), automatically or through operator `digest-prepare`. Only delivered managed identities confirmed currently published in Ghost qualify; draft/scheduled/deleted/unmanaged/unconfirmed posts are excluded and failed reads fail closed. Original source date, otherwise generation date in `EPINEWS_TIMEZONE`, determines the news week, not Ghost publication date. Freeze all current edited titles, complete HTML-to-text bodies, canonical Ghost URLs and original-snapshot advisory context before selection. All qualifying full article text is included deterministically; only model highlights are capped at 40 input stories. Missing LLM configuration uses a generic deterministic intro and first five highlights without invented facts; configured provider errors fail preparation. Generated links point to original sources. Complete or remove medical-fact/advice placeholders in Ghost, then publish the issue for readers.
 
-Public navigation is fixed to latest at `/` and archive at `/tag/weekly-newsletter/`. Root selects the latest published issue, not necessarily the current epidemiological week. The archive lists all published issues, including latest, with individual issue links and pagination. `/weekly-newsletter/` redirects to root; preserve existing Page records but no Page setup is required. Draft/scheduled issues remain private. Native feeds including `/tag/weekly-newsletter/rss/` are blocked, so external RSS campaigns are not presently supported.
+Approved public navigation is fixed in order to «اخبار» at `/news/`, «النشرة الوبائية الاسبوعية» at `/` and «النشرات السابقة» at `/tag/weekly-newsletter/`. News lists newest published non-weekly Ghost posts by `published_at desc`. Root still selects the latest published issue, not necessarily the current epidemiological week. The unchanged archive lists all published issues, including latest, with individual issue links and pagination. `/weekly-newsletter/` redirects to root; preserve existing Page records but no Page setup is required. Draft/scheduled posts and the staff workspace remain private. Native feeds including `/tag/weekly-newsletter/rss/` remain blocked, so external RSS campaigns are not presently supported.
 
 ### Staff review and owned issue refresh
 
@@ -156,7 +200,7 @@ With the worker running and Ghost publishing enabled/configured, owned issues re
 
 Each update persists frozen `pending_update` inputs/section/revision before PUT; confirmed inputs/revision advance only after acknowledgement. Ghost's `updated_at` guard protects concurrent edits, including its second-precision clock. A definitive HTTP 409 is a proven non-write: a later retry can rebase the same frozen section onto newly read human content. An uncertain PUT only reconciles the pending revision; it never resends automatically. Edited/missing/duplicated markers, changed native ownership cards or unconfirmed revisions block recovery. Never clear uncertainty barriers or create a replacement issue. Keep human additions outside the marked section.
 
-Repeat access and revision checks using [README test commands](../README.md#newsletter-only-access-and-revisions): `check_weekly_access.cjs` in the built Ghost image, read-only `check_weekly_http.py` against local HTTP, and `check_digest_revision.py run`/`verify` only in isolated smoke. Staff login, private previews and native editing still need authenticated desktop/mobile inspection. Local deployment is not proof of remote migration, live providers or SMTP delivery.
+Repeat access and revision checks using [README test commands](../README.md#public-access-and-weekly-revisions): `check_weekly_access.cjs` in the built Ghost image, read-only `check_weekly_http.py` against local HTTP, and `check_digest_revision.py run`/`verify` only in isolated smoke. Historical article-denial/two-tab assertions are superseded by the local public-news acceptance above. Revision/recovery checks remain separate from public-news access/layout acceptance. Local deployment is not proof of remote migration, live providers or SMTP delivery.
 
 Generation and initial delivery are independent. Do not retry model generation to fix delivery. EpiNews automatically creates newly eligible individual articles once and never updates them after handoff; only the explicitly owned weekly issue section refreshes. Ghost is the sole article editor: edit headlines, bodies, tags, source citations, dates and publication state there. Initial attribution and capture time come from captured source records, not model claims. Source citations are ordinary editable Ghost content.
 
@@ -186,7 +230,7 @@ Rotate compromised integration keys in Ghost and private configuration together,
 
 Follow the coordinated backup/restore commands in the root README. Preserve all four named volumes: PostgreSQL, CD, Ghost MySQL and Ghost content. MySQL contains theme activation, publication settings, accounts and integration records; content contains uploaded media and installed theme files. PostgreSQL contains the activation boundary and outbox identities. Restore them together with writers stopped, then inspect with publishing disabled.
 
-Validate upgrades in a separate Compose project with its own ports and volumes. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin`, `/admin/` and all deep/asset redirects to `/ghost/`; no bundled frontend assets; authenticated story PATCH/approve/reject HTTP 410 in both modes; retained operator authentication/recovery; Ghost staff login/editing/uploads; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Local retirement runtime verification remains pending, and final remote rollout requires explicit authorization. Never apply smoke overrides or `down -v` to the normal project.
+Validate upgrades in a separate Compose project with its own ports and volumes. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin`, `/admin/` and all deep/asset redirects to `/ghost/`; no bundled frontend assets; authenticated story PATCH/approve/reject HTTP 410 in both modes; retained operator authentication/recovery; Ghost staff login/editing/uploads; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Full local retirement runtime verification remains pending; the authorized LIVE rollout above does not complete that gate or old test-server retirement. Never apply smoke overrides or `down -v` to the normal project.
 
 ### Deployment verification — 2026-10-04 (historical, before admin retirement)
 

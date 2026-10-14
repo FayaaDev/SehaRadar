@@ -18,7 +18,7 @@ compose exec -T ui sh -c 'test ! -e /usr/share/nginx/html/admin'
 # Sync advisory locks are database-wide, including disposable test schemas.
 compose stop worker
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c \
-    'TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+    'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
 compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py --watch

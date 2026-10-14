@@ -22,6 +22,9 @@ CMD ["python", "/app/epinews-bootstrap.py"]
 FROM nginxinc/nginx-unprivileged:1.28.0-alpine AS ui
 COPY deployment/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chmod=755 deployment/19-ghost-origin.envsh /docker-entrypoint.d/19-ghost-origin.envsh
+USER root
+RUN chmod 755 /docker-entrypoint.d/19-ghost-origin.envsh
+USER 101
 EXPOSE 8080
 
 # Edition ships compiled CSS/JS in this immutable upstream source archive.
@@ -45,8 +48,9 @@ RUN node /tmp/check-edition.cjs && rm /tmp/check-edition.cjs
 COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/epinews-ghost
 COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
-COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/staff-weekly-v1.html deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-navigation-v1.hbs /opt/
+COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/staff-weekly-v1.html deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-news.hbs deployment/weekly-navigation-v1.hbs /opt/
 COPY docs/brand/seharadar-logo-circle.png /opt/epiweeks-logo.png
+RUN chmod 755 /usr/local/bin/epinews-ghost
 ENTRYPOINT ["epinews-ghost"]
 CMD ["node", "current/index.js"]
 

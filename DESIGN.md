@@ -139,6 +139,21 @@ Reviewer disposition: **SHIP**. Live-browser checks covered 187 stories at 1440p
 
 Prospective-feedback update evidence reported by the implementation owner: 189 backend tests run, 187 passed and two skipped; isolated full smoke, including two real-Ghost tests, passed. The normal worker remains held. Desktop/mobile verification of the new feedback controls and calibration summary is pending; the earlier SHIP disposition above does not establish acceptance of this update.
 
+## Current public news and weekly views — 2026-10-14
+
+`/news/` reuses the active theme's existing loop rows and native pagination for
+published non-weekly articles, ordered by `published_at desc`. Three tabs appear
+in order: «اخبار» (`/news/`), «النشرة الوبائية الاسبوعية» (`/`, latest published
+issue) and «النشرات السابقة» (`/tag/weekly-newsletter/`, paginated archive).
+Root retains weekly empty/error states; its former cover partial stays disabled.
+No visual identity changes: preserve active `manfath-newsroom`, typography, palette,
+RTL layout, uploaded logo and content; Edition remains separately installed.
+Populated news/root/archive/article and normal empty root were inspected at
+1440/390px without overflow; mobile menu showed three links. Fresh general finish
+review substituted for the unavailable named UI reviewer: **SHIP**, scoped to this
+change. Detailed local acceptance is in `deployment/GHOST.md`; full admin-retirement
+acceptance remains pending.
+
 ## Public publication — Edition Arabic
 
 The historical admin reference above does not govern native Ghost Admin or public pages. Public Ghost pages retain separate approved visual authorities: the actual upstream **Edition** theme, commit `ea97608b985137e8439e96776a57328702e5b81b`, and the **SehaRadar** brand theme below. Edition stays available as its own installed theme. Do not transfer the retired admin reference, application controls or dashboard navigation onto either public theme.

@@ -1,0 +1,181 @@
+# EpiNews on FayaaLink
+
+## Authorized LIVE deployment — 2026-10-14
+
+Deployed to `https://epinews.fayaa92.sa` with explicit user authorization for this
+deployment and server worker startup after checks. This installation is separate
+from the old `/opt/seharadar-test` deployment; its issues remain open.
+
+- Coordinated migration backup: `/srv/backups/epinews-migration-20261014-180727`.
+  Cutover preserved 19 sources and zero stories/jobs, Ghost's existing one published
+  post and one draft Page, the owner, existing **Newsroom publisher** integration,
+  active Manfath (`manfath-newsroom`) theme and uploaded logo.
+- Server worker is started with `EPINEWS_GHOST_ONLY=true`,
+  `EPINEWS_REQUIRE_APPROVAL=true` and `GHOST_PUBLISHING_ENABLED=true`. Generation
+  provider configuration was privately reused from AiNews; assessment remains
+  disabled, matching local. Local worker stays held and local app writers are
+  currently stopped.
+- Only the web UI joins `caddy_default` as `epinews-ui`; ChangeDetection stays on
+  loopback port 19502. Its password-protected dashboard is proxied by UI at
+  `https://epinews.fayaa92.sa/changedetection/`. Existing Cloudflare wildcard
+  configuration was unchanged.
+
+### Recorded checks and remaining scope
+
+- Local backend suite: 241 tests, two skipped; Ghost route-boundary checks passed.
+- Dedicated synthetic smoke passed all phases across resumed checkpoints: initial
+  inherited-assessment test-environment drift was fixed, Docker EOF was resumed,
+  and the stale old-root pagination assertion moved to `/news/`. Final
+  `RealGhostTests` passed 2/2 and persistence passed.
+- Live external HTTP checks passed privacy boundaries, three public tabs and
+  retired mutation HTTP 410. Provider `/models` contained the configured model;
+  authenticated integration read was valid. Native owner login, editor read and
+  private workspace returned 200. Live 1440/390px inspection found no horizontal
+  overflow and confirmed canonical media. Remote database/service-recreation
+  preflight was repeated and passed.
+
+- Final preservation checks passed: all 49 previously running non-Caddy
+  containers retained their IDs/start times and remained running; AiNews and
+  EpiNews health returned 200.
+- Initial worker discovery initialized 18 sources and baselined 483 existing
+  article URLs without creating historical jobs. UN News — Health's preserved
+  RSS URL returns 404; repair that source separately. No live generated article
+  has been delivered yet.
+
+These scoped checks do not establish blanket
+admin-retirement acceptance or close old test-server issues. This documentation
+follow-up records supplied evidence, without rerunning deployment or tests.
+
+## Paths and configuration
+
+- Source/build context: `/srv/apps/source/EpiNews`. Transfer the current working
+  tree, including uncommitted public-news changes and `deployment/weekly-news.hbs`;
+  a checkout of HEAD alone is insufficient. Exclude local secrets, backups and data.
+- Configuration: `/srv/docker/epinews/docker-compose.yml` (root Compose copy),
+  `/srv/docker/epinews/fayaalink.compose.yml` (overlay copy), and
+  `/srv/docker/epinews/.env` (private, mode `0600`).
+- Data: `/srv/data/epinews/{postgres,changedetection,mysql,ghost-content}`.
+  Create all four directories before startup. Named local-driver volumes are
+  `epinews_database`, `epinews_changedetection`, `epinews_ghost_mysql`, and
+  `epinews_ghost_content`; root `newsroom_*` external volumes are overridden.
+
+Use Compose 2.24.4+ for `!override`/`!reset`. Always supply both files and the
+private interpolation file explicitly:
+
+```sh
+docker compose --env-file /srv/docker/epinews/.env \
+  -f /srv/docker/epinews/docker-compose.yml \
+  -f /srv/docker/epinews/fayaalink.compose.yml config --quiet
+```
+
+Start from `.env.example`, set real credentials privately, and run
+`chmod 0600 /srv/docker/epinews/.env`. Set:
+
+```dotenv
+GHOST_PUBLIC_URL=https://epinews.fayaa92.sa
+EPINEWS_GHOST_ONLY=true
+EPINEWS_REQUIRE_APPROVAL=true
+GHOST_PUBLISHING_ENABLED=true
+```
+
+Configure `APP_TOKEN`, PostgreSQL/MySQL passwords, ChangeDetection API key,
+generation provider, and the existing Ghost integration's **Admin API Key**.
+Configure staff SMTP per `deployment/GHOST.md`. Root environment interpolation
+remains intact; explicit root `environment` values take precedence over service
+env files. Backend and worker replace `.env.local` with the private deployment
+`.env`. Avoid printing resolved configuration containing secrets.
+
+Native Ghost `/ghost/` is the sole editor. Draft-first delivery plus human
+publication governs public news and weekly inclusion; newsletter email sending
+is external. Preserve the active theme and public-news navigation.
+
+## Initial start and verification
+
+Build/start only non-processing services:
+
+```sh
+docker compose --env-file /srv/docker/epinews/.env \
+  -f /srv/docker/epinews/docker-compose.yml \
+  -f /srv/docker/epinews/fayaalink.compose.yml \
+  up -d --build --wait database ghost-db browser changedetection backend ghost ui
+```
+
+Only `ui` joins external `caddy_default`, with alias `epinews-ui`; it retains
+the private project network and publishes no host port. All source-built images
+use `epinews-{backend,changedetection,browser,ghost,ui}:fayaalink`; worker shares
+backend. ChangeDetection retains `127.0.0.1:19502`; UI proxies `/changedetection/`
+with `USE_X_SETTINGS=1` and canonical `BASE_URL`. Native password login protects
+the dashboard. The private `/srv/docker/epinews/changedetection-auth.env` contains
+`SALTED_PASS` in ChangeDetection's native salted-hash format; the generated login
+password is in `/srv/docker/epinews/changedetection-password` (both mode `0600`).
+Retrieve the password over SSH; never commit or log either file. Provision these
+files before starting with the overlay. API key authentication remains enabled.
+
+Verified on 2026-10-14 after the user-authorized dashboard exposure: HTTPS
+`/changedetection` redirects to native login, CSS/JavaScript load under the prefix,
+settings/backups require login, anonymous API access returns 403, and generated
+password login opens the preserved watch list. All 19 watches survived container
+recreation; ChangeDetection/UI are healthy and `nginx -t` passed. Read-only check:
+
+```sh
+python3 tests/newsletter/check_changedetection_proxy.py
+```
+
+On the server, add `--password-file /srv/docker/epinews/changedetection-password`
+to verify native login without printing the password. Configuration rollback
+copies have suffix `.before-changedetection-20261014-193449`; restore the UI template
+and overlay copies, then rebuild UI and recreate only UI/ChangeDetection.
+
+Before processing, verify service health, database/content persistence,
+authenticated backend access and Ghost integration reads. Verify native Ghost
+login/editor/uploads, `/admin` redirects, retired mutations returning 410,
+three-tab public news/latest/archive behavior, and draft/scheduled/staff privacy.
+Inspect populated and empty layouts at desktop/mobile widths. Do not publish
+fabricated articles or drain the outbox to test credentials.
+
+After verification and explicit processing approval:
+
+```sh
+docker compose --env-file /srv/docker/epinews/.env \
+  -f /srv/docker/epinews/docker-compose.yml \
+  -f /srv/docker/epinews/fayaalink.compose.yml \
+  --profile processing up -d --build worker
+```
+
+Profile gating controls creation, not an already-running worker. Keep the local
+development worker held; these instructions do not authorize resuming it.
+
+## Caddy route and rollback
+
+In the existing Caddy configuration, preserve `admin off` and unrelated routes.
+Add the canonical site:
+
+```caddyfile
+epinews.fayaa92.sa {
+    reverse_proxy epinews-ui:8080
+}
+```
+
+Back up the current Caddy configuration. Validate the candidate using the
+installed Caddy binary/container (`caddy validate --config <candidate-path>
+--adapter caddyfile`), with its actual mounts and environment. With the admin API
+off, apply through an explicitly approved restart of the existing Caddy service,
+not an API reload. Verify HTTPS, canonical redirects, health and Ghost uploads.
+On failure, restore the saved configuration, validate it, and perform the
+approved restart again; verify existing sites recover. Shared Caddy restart
+affects other sites and requires its own approval.
+
+## Coherent backup and recovery
+
+Use the same two Compose files and private `--env-file` for every operation.
+Stop worker, backend, ChangeDetection and Ghost writers, then stop PostgreSQL
+and MySQL cleanly. Back up all four data directories together, retaining owners,
+modes and a shared recovery point; also protect the deployment `.env` and record
+the source/configuration revision and image identities. Ghost settings/theme
+activation live in MySQL and must stay paired with Ghost content.
+
+Restore all four stores coherently into stopped services, then start and verify
+non-processing services before any authorized worker restart. Preserve named
+volumes; never use `down -v`. Rolling back images/configuration after a schema
+change may require restoring the matching coherent backup. Keep processing
+held during recovery.

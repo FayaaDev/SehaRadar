@@ -57,12 +57,12 @@ function createAccess({Post, authenticate, verified, workspace}) {
         if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404);
         if (/^\/(?:rss|sitemap[^/]*|llms[^/]*|robots\.txt|p|r|members|email|unsubscribe|search)(?:\/|$)/.test(route)) return res.sendStatus(404);
         if (route === '/weekly-newsletter/') return res.redirect(302, '/');
-        if (route === '/' || /^\/tag\/weekly-newsletter\/(?:page\/[1-9]\d*\/)?$/.test(route)) return next();
+        if (route === '/' || /^\/news\/(?:page\/[1-9]\d*\/)?$/.test(route) || /^\/tag\/weekly-newsletter\/(?:page\/[1-9]\d*\/)?$/.test(route)) return next();
         const match = /^\/([^/]+)\/$/.exec(route);
         if (!match) return res.sendStatus(404);
         try {
-            const post = await Post.findOne({slug: match[1], status: 'published', type: 'post'}, {columns: ['id', 'status'], withRelated: ['tags']});
-            if (post && post.get('status') === 'published' && post.related('tags').models.some(tag => tag.get('slug') === 'weekly-newsletter' && tag.get('visibility') === 'public')) return next();
+            const post = await Post.findOne({slug: match[1], status: 'published', type: 'post'}, {columns: ['id', 'status']});
+            if (post && post.get('status') === 'published') return next();
             return res.sendStatus(404);
         } catch { return res.sendStatus(503); }
     };

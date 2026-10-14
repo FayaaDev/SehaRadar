@@ -54,9 +54,9 @@ async function request(route, method = 'GET', query = {}) {
         verified = false;
     }
     post = {status: 'published', tags: []};
-    assert.equal((await request('/article/')).res.code, 404);
+    assert((await request('/article/')).res.next, 'published news is public');
     post.tags = [{slug: 'weekly-newsletter', visibility: 'internal'}];
-    assert.equal((await request('/article/')).res.code, 404);
+    assert((await request('/article/')).res.next, 'internal tags do not control publication');
     post.tags[0].visibility = 'public';
     assert((await request('/article/')).res.next);
     assert.equal((await request('/rss/')).res.code, 404, 'native feeds stay blocked even with a same-slug tagged record');
@@ -65,7 +65,7 @@ async function request(route, method = 'GET', query = {}) {
     post.status = 'scheduled';
     assert.equal((await request('/weekly-newsletter-2026-40/')).res.code, 404, 'path is not authority');
     post.status = 'published'; post.tags = [];
-    assert.equal((await request('/article/')).res.code, 404, 'tag removal revokes access');
+    assert((await request('/article/')).res.next, 'public news does not require a weekly tag');
     fail = true;
     assert.equal((await request('/article/')).res.code, 503, 'classification fails closed');
     fail = false; active = true; verified = true;
@@ -75,6 +75,9 @@ async function request(route, method = 'GET', query = {}) {
     assert.equal((await request('/ghost/staff-preview/article/')).req.url, '/article/');
     assert.equal((await request('/ghost/staff-weekly/', 'POST')).res.code, 405);
     assert((await request('/')).res.next);
+    assert((await request('/news/')).res.next);
+    assert((await request('/news/page/2/')).res.next);
+    for (const route of ['/news/page/0/', '/news/page/-1/', '/news/page/1.5/', '/news/rss/']) assert.equal((await request(route)).res.code, 404, route);
     assert((await request('/tag/weekly-newsletter/page/2/')).res.next);
     assert.equal((await request('/weekly-newsletter/')).res.target, '/');
     assert(queries > 5);

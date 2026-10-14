@@ -1,5 +1,25 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const yaml = require('/var/lib/ghost/current/node_modules/js-yaml');
+const routesFile = '/var/lib/ghost/content/settings/routes.yaml';
+const originalRoutes = fs.existsSync(routesFile) ? fs.readFileSync(routesFile, 'utf8') : null;
+const routes = originalRoutes ? yaml.load(originalRoutes) : {routes: null, taxonomies: {tag: '/tag/{slug}/', author: '/author/{slug}/'}};
+const collections = routes.collections || {};
+const newsCollection = {permalink: '/{slug}/', template: 'news', filter: 'tag:-weekly-newsletter', order: 'published_at desc'};
+// Native collections provide public pagination without exposing the Content API.
+routes.collections = {
+    '/news/': newsCollection,
+    ...collections,
+    '/': {...collections['/'], permalink: '/{slug}/', template: 'index', filter: 'tag:weekly-newsletter', order: 'published_at desc'}
+};
+routes.collections['/news/'] = newsCollection;
+const updatedRoutes = yaml.dump(routes);
+if (updatedRoutes !== originalRoutes) {
+    const backup = `${routesFile}.before-public-news-v1`;
+    if (originalRoutes !== null && !fs.existsSync(backup)) fs.copyFileSync(routesFile, backup);
+    fs.mkdirSync(path.dirname(routesFile), {recursive: true});
+    fs.writeFileSync(routesFile, updatedRoutes);
+}
 const app = '/var/lib/ghost/current/core/server/web/parent/app.js';
 const original = fs.readFileSync(app, 'utf8');
 const marker = "  parentApp.use(require('/opt/weekly-access-v1.cjs'));";
@@ -11,7 +31,17 @@ if (!original.includes(marker)) {
 for (const name of ['edition-epinews-ea97608', 'epinews', 'manfath-newsroom']) {
     const theme = `/var/lib/ghost/content/themes/${name}`;
     if (!fs.existsSync(theme)) continue;
+    if (name === 'manfath-newsroom') {
+        // The weekly homepage replaced the legacy feed that used this setting.
+        const manifest = path.join(theme, 'package.json');
+        const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+        if (Object.hasOwn(pkg.config.custom, 'feed_title')) {
+            delete pkg.config.custom.feed_title;
+            fs.writeFileSync(manifest, JSON.stringify(pkg, null, 2) + '\n');
+        }
+    }
     for (const file of ['index.hbs', 'post.hbs']) fs.copyFileSync(`/opt/weekly-${file}`, path.join(theme, file));
+    fs.copyFileSync('/opt/weekly-news.hbs', path.join(theme, 'news.hbs'));
     const layout = path.join(theme, 'default.hbs');
     let text = fs.readFileSync(layout, 'utf8');
     text = text.replace(/{{navigation(?:\s+type="secondary")?}}/g, '{{> "weekly-navigation-v1"}}');

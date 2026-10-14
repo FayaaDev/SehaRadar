@@ -66,7 +66,7 @@ def screen(db, job, token):
     return False
 
 
-def process_one():
+def process_one(job_id=None):
     with connect() as db:
         recover_claims(db)
         if not llm_configured():
@@ -77,7 +77,8 @@ def process_one():
                 JOIN newsletter_sources s ON s.id=j.source_id
                 WHERE j.status IN ('pending','failed') AND j.available_at <= now() AND s.enabled AND s.present
                 AND (NOT s.article_mode OR j.article_url IS NOT NULL)
-                ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""").fetchone()
+                AND (%s IS NULL OR j.id=%s)
+                ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""", (job_id, job_id)).fetchone()
             if job is None:
                 return False
             db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+1,

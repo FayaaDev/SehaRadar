@@ -1,0 +1,86 @@
+services:
+  backend:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-backend:fayaalink
+    env_file: !override
+      - /srv/docker/epinews/.env
+
+  worker:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-backend:fayaalink
+    env_file: !override
+      - /srv/docker/epinews/.env
+    profiles: [processing]
+
+  changedetection:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-changedetection:fayaalink
+    env_file:
+      - /srv/docker/epinews/changedetection-auth.env
+    environment:
+      BASE_URL: https://epinews.fayaa92.sa/changedetection
+      USE_X_SETTINGS: "1"
+    ports: !override
+      - "127.0.0.1:19502:5000"
+
+  browser:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-browser:fayaalink
+
+  ghost:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-ghost:fayaalink
+
+  ui:
+    build:
+      context: /srv/apps/source/EpiNews
+    image: epinews-ui:fayaalink
+    ports: !reset []
+    networks:
+      default: {}
+      caddy_default:
+        aliases: [epinews-ui]
+
+networks:
+  caddy_default:
+    external: true
+    name: caddy_default
+
+volumes:
+  database:
+    external: false
+    name: epinews_database
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/data/epinews/postgres
+  changedetection:
+    external: false
+    name: epinews_changedetection
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/data/epinews/changedetection
+  ghost_mysql:
+    external: false
+    name: epinews_ghost_mysql
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/data/epinews/mysql
+  ghost_content:
+    external: false
+    name: epinews_ghost_content
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/data/epinews/ghost-content

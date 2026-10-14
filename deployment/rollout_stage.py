@@ -9,7 +9,7 @@ import tarfile
 
 root = Path(__file__).resolve().parents[1]
 paths = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root).decode().split("\0")
-allowed = {"Dockerfile", ".dockerignore", "docker-compose.yml", "README.md", "PRODUCT.md", "DESIGN.md", "Planv1.md"}
+allowed = {"Dockerfile", ".dockerignore", ".env.example", "docker-compose.yml", "README.md", "PRODUCT.md", "DESIGN.md", "Planv1.md"}
 manifest = {}
 with tarfile.open(sys.argv[1], "w:gz", format=tarfile.PAX_FORMAT) as archive:
     for name in sorted(set(paths)):
@@ -19,7 +19,7 @@ with tarfile.open(sys.argv[1], "w:gz", format=tarfile.PAX_FORMAT) as archive:
         if name not in allowed and name.split("/")[0] not in {"backend", "frontend", "deployment", "docs", "tests"}:
             continue
         if any(part.startswith(".") or part in {"node_modules", "__pycache__"} for part in Path(name).parts):
-            if name != ".dockerignore":
+            if name not in {".dockerignore", ".env.example"}:
                 continue
         archive.add(path, arcname=name, recursive=False)
         manifest[name] = hashlib.sha256(path.read_bytes()).hexdigest()

@@ -29,6 +29,7 @@ x-smoke-environment: &smoke-environment
   SOCIAL_WEBHOOK_URLS: ""
   NEWSLETTER_WEEKDAY: ""
   TYPESAFE_ENABLED: "true"
+  ASSESSMENT_ENABLED: "true"
   TYPESAFE_MODEL: jev-1.13.0
   TYPESAFE_API_KEY: smoke-assessment-key
 

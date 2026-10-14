@@ -276,7 +276,9 @@ def verify(state, *, retained=False):
     actual = {p["id"] for p in remote}
     assert expected <= actual and (retained or actual == expected), "Missing, unexpected or duplicate Ghost posts"
     page = request(UI + "/")
-    assert 'lang="ar"' in page and 'dir="rtl"' in page and "newsroom-pagination" in page
+    assert 'lang="ar"' in page and 'dir="rtl"' in page
+    news = request(UI + "/news/")
+    assert 'lang="ar"' in news and 'dir="rtl"' in news and "newsroom-pagination" in news
     print("PASS: persisted activation, private archive, same Ghost IDs, Arabic public content, unchanged generation attempts", flush=True)
 
 

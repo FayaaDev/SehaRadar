@@ -1,17 +1,46 @@
 # Implementation plan: Ghost-only SehaRadar with Jev
 
-## Current implementation authority — newsletter-only workflow (2026-10-14)
+## Current implementation authority — public news and weekly newsletter (2026-10-14)
 
-This section is the source of truth for the implemented user-approved workflow,
-superseding individual-news publication and EpiNews-first review requirements in
-the historical record below. Ghost is the sole editor; staff review approved news
-in the native-session weekly workspace. Local backend/Ghost/UI are deployed with
-the worker held. Remote is unchanged; full migration/acceptance is not claimed.
+This section is the source of truth for the user-approved workflow, superseding
+the earlier newsletter-only public boundary and EpiNews-first review requirements.
+Ghost is the sole editor; staff review approved news in the native-session weekly
+workspace. The public-news change is locally deployed and accepted as of
+2026-10-14, separately from historical newsletter-only evidence and pending full
+admin-retirement acceptance. Local Manfath theme/content are preserved; worker
+remains Created/held; the old test-server deployment was unchanged at that checkpoint.
 
 **Discovery → saved capture → health filter → immutable Arabic brief + initial
 Jev assessment → automatic Ghost draft → human edit/approve by publishing
-in Ghost (individual news remains staff-only) → complete weekly newsletter
-draft → human publish issue → latest issue and archive for readers.**
+in Ghost (individual news becomes public in the اخبار feed and at its own URL)
+→ private weekly workspace → complete weekly newsletter draft → human publish
+issue → latest issue and archive for readers.**
+
+### Authorized LIVE rollout — 2026-10-14
+
+User explicitly authorized deployment to `https://epinews.fayaa92.sa` and server
+worker startup after checks, separately from old `/opt/seharadar-test`. Source is
+`/srv/apps/source/EpiNews`; root/overlay Compose copies and private `.env` are in
+`/srv/docker/epinews`; data is `/srv/data/epinews/{postgres,mysql,changedetection,ghost-content}`.
+Coordinated backup `/srv/backups/epinews-migration-20261014-180727` preserved 19
+sources, zero stories/jobs at cutover, Ghost's one published post and one draft
+Page, owner, **Newsroom publisher** integration, Manfath theme and logo.
+
+Server worker is started with draft-first, approval and publishing true; generation
+configuration was privately reused from AiNews and assessment remains disabled
+like local. Local worker stays held and local app writers are currently stopped.
+Only web joins Caddy's `caddy_default` as `epinews-ui`; CD is loopback 19502 and
+existing Cloudflare wildcard is unchanged. [Recorded checks](deployment/FAYAALINK.md#recorded-checks-and-remaining-scope)
+passed backend 241 tests (two skipped), Ghost boundary, resumed all-phase synthetic
+smoke (final real-Ghost 2/2 and persistence), live HTTP privacy/three tabs/410,
+provider model presence/integration read, native owner login/editor/private
+workspace 200, live 1440/390px no overflow/canonical media and repeated remote
+database/service-recreation preflight. Final preservation checks confirmed all 49
+existing non-Caddy containers retained IDs/start times and stayed running, with
+AiNews and EpiNews health 200. Initial discovery baselined 483 URLs from 18 sources;
+the preserved UN News — Health feed returns 404. No live generated article has
+been delivered. This scoped rollout
+does not establish blanket admin-retirement acceptance or close old test-server issues.
 
 ### Authorization and ownership
 
@@ -84,13 +113,17 @@ draft → human publish issue → latest issue and archive for readers.**
 
 ### Public and staff access
 
-- Root `/` renders latest published `weekly-newsletter` by `published_at desc`,
-  not necessarily the current news week. Only two public tabs: latest at `/` and
-  archive at `/tag/weekly-newsletter/`, including the latest and native pagination.
+- Three public tabs in order: «اخبار» at `/news/`, «النشرة الوبائية الاسبوعية»
+  at `/` and «النشرات السابقة» at `/tag/weekly-newsletter/`. News lists newest
+  published Ghost posts excluding `weekly-newsletter`, by `published_at desc`.
+  Root still renders latest published `weekly-newsletter` by `published_at desc`,
+  not necessarily the current news week. Archive is unchanged, including the
+  latest issue and native pagination.
   `/weekly-newsletter/` redirects to root (302); no landing Page is required.
-- Individual news marked `published` is approval for inclusion, not public exposure.
-  Only published public-tagged weekly issues have public post URLs. Deny individual
-  news, other listing routes, Content API, search, sitemaps, preview tokens, short
+- Human publication of individual news in Ghost releases its public post URL and
+  approves it for inclusion under the existing managed-identity/news-week rules.
+  Published weekly issues remain public. Drafts and scheduled posts stay private.
+  Deny other listing routes, Content API, search, sitemaps, preview tokens, short
   URLs, AMP and native feeds, including newsletter RSS. External RSS campaigns are
   not presently supported. Keep shared images/media/files and theme assets public;
   page privacy is not media privacy. Email/subscriber delivery remains outside scope.
@@ -120,6 +153,20 @@ draft → human publish issue → latest issue and archive for readers.**
 
 ### Verification, rollout and rollback gates
 
+Local public-news evidence (2026-10-14): built Ghost route-boundary tests and local
+read-only HTTP three-tab/news/staff/API privacy checks passed. Isolated real Ghost
+with Edition and copied active `manfath-newsroom` passed 16 full public article URLs
+across two native news pages in chronological publication-date order, weekly/draft/
+scheduled exclusion and private URLs, native staff login/private data/previews,
+internal-tag privacy, latest root/archive with five issues, and canonical image
+upload/50MiB rejection. Active-theme populated news/root/archive/article and normal
+empty root were inspected at 1440/390px without overflow; mobile menu has three
+links. Fresh general finish review substituted for the unavailable named UI
+reviewer: **SHIP**, scoped to this change. This docs follow-up records supplied
+evidence, not a rerun of full smoke ingestion or backend tests. Broader gates below
+remain separate, including full admin-retirement acceptance and old test-server rollout;
+the separately authorized LIVE rollout is recorded above.
+
 1. Verify additive draft mode, stale claims, concurrency, assessment fallback,
    immutable snapshots, operator auth/retries, exact migration scope and frozen
    published-only newsletter inputs, uncapped full text, missing-LLM fallback,
@@ -131,17 +178,23 @@ draft → human publish issue → latest issue and archive for readers.**
    read-only `check_weekly_http.py`; inspect authenticated staff groups/private
    previews/native editing at desktop/mobile. In isolated smoke only, run
    `check_digest_revision.py run`, recreate retained databases/Ghost, then `verify`
-   for real PUT, uncertain acknowledgement, native-node preservation and 409 guards.
-3. Remote rollout requires explicit user authorization. Recheck live configuration,
+    for real PUT, uncertain acknowledgement, native-node preservation and 409 guards.
+   Historical newsletter-only checks asserted individual-article denial and two
+   tabs; those assertions are superseded, not public-news acceptance evidence.
+   Verify `/news/` ordering and weekly-post exclusion, three-tab order, anonymous
+   access to human-published posts, denial of draft/scheduled posts and private
+   staff routes, and unchanged weekly root/archive at desktop/mobile widths.
+3. Remote rollout requires explicit user authorization (granted for the LIVE
+   deployment above, not old test-server retirement). Recheck live configuration,
    take coherent PostgreSQL/MySQL/content backup with writers stopped, retain old
-   images/routing and use the mandated SSH helper/deployment wrapper. Keep local
+   images/routing and use the target installation's SSH/Compose procedure. Keep local
    worker held. Execute only approved migration IDs; record results and health.
 4. Verify retirement of `/admin` and all `/admin/` deep/asset links to `/ghost/`,
    absence of bundled admin assets and unconditional HTTP 410 for story
    PATCH/approve/reject in both modes. Preserve authenticated operator APIs,
    canonical Ghost proxy and upload limits; never apply former admin CSP to Ghost.
-   Local retirement runtime verification is pending. Final remote rollout requires
-   explicit user authorization after replacement and rollback readiness checks.
+   Full local retirement runtime verification is pending. Old test-server retirement
+   requires explicit user authorization after replacement and rollback readiness checks.
    Documentation changes alone do not establish deployed retirement.
 
 Rollback restores previous images/routing/configuration with writers held. Retain
