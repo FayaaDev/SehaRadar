@@ -56,9 +56,9 @@ def relevance_configuration():
     url = os.getenv("RELEVANCE_FILTER_URL", "").strip()
     if not url:
         return None
-    key = os.getenv("RELEVANCE_FILTER_API_KEY", "").strip()
+    key = os.getenv("CLASSIFY_API_KEY", "").strip() or os.getenv("RELEVANCE_FILTER_API_KEY", "").strip()
     if key and (not key.isascii() or any(ord(c) <= 32 or ord(c) == 127 for c in key)):
-        raise ServiceError("RELEVANCE_FILTER_API_KEY contains invalid characters")
+        raise ServiceError("CLASSIFY_API_KEY contains invalid characters")
     return https_url("RELEVANCE_FILTER_URL", url), key, number("RELEVANCE_SKIP_CONFIDENCE", 0.85, 0.5, 1)
 
 
@@ -104,8 +104,8 @@ def check_relevance(client, job, config):
     try:
         result = bounded_json(client, "POST", url + "/v1/classify", limit=256 * 1024, timeout=30,
                               headers={"Authorization": "Bearer " + key} if key else {},
-                              json={"input": article_text(job), "labels": [HEALTH, OTHER],
-                                    "instructions": RELEVANCE_INSTRUCTIONS})["results"][0]
+                               json={"input": article_text(job), "labels": [HEALTH, OTHER],
+                                     "instructions": RELEVANCE_INSTRUCTIONS, "share_data": False})["results"][0]
         label, confidence = result["label"], result["confidence"]
         if label not in (HEALTH, OTHER) or (confidence is not None and not 0 <= float(confidence) <= 1):
             raise ValueError

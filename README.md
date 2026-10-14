@@ -97,7 +97,7 @@ Edit `.env` before starting and set `APP_TOKEN` privately in `.env.local`, which
 | `EPINEWS_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
 | `SOCIAL_WEBHOOK_URLS` | Empty — retained configuration inventory only; individual-article sends are retired and the worker never sends them |
 | `IMAGE_OUTPUT_FORMAT` | Empty (provider default, PNG for OpenAI) — `jpeg` makes new illustrations JPEG, which Instagram publishing requires |
-| `RELEVANCE_FILTER_URL` | `https://classifier.dev` — health-relevance filter before generation; empty switches it off ([Screening](#screening-health-relevance-and-duplicates)). `RELEVANCE_FILTER_API_KEY` (optional), `RELEVANCE_SKIP_CONFIDENCE` (0.85) |
+| `RELEVANCE_FILTER_URL` | `https://classifier.dev` — health-relevance filter before generation; empty switches it off ([Screening](#screening-health-relevance-and-duplicates)). `CLASSIFY_API_KEY` (optional classifier.dev workspace key; `RELEVANCE_FILTER_API_KEY` remains a legacy fallback), `RELEVANCE_SKIP_CONFIDENCE` (0.85) |
 | `ASSESSMENT_ENABLED` | `false` — opt-in advisory health assessment; set `true` to enable or `false` to roll back ([Assessment](#advisory-health-assessment-typesafejev)); takes precedence over legacy `TYPESAFE_ENABLED` |
 | `TYPESAFE_API_KEY` | Empty — dedicated server-side TypeSafe credential; never reused from text/image providers |
 | `TYPESAFE_MODEL` | `jev-1.13.0` — pinned model; confirm account access before rollout. An explicit empty or unpinned value is invalid, not a fallback |

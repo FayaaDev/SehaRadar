@@ -48,8 +48,12 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": ""}):
             self.assertIsNone(screening.relevance_configuration())
             self.assertIsNone(screening.embedding_configuration())
-        with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "https://classifier.dev/", "RELEVANCE_SKIP_CONFIDENCE": ""}):
+        with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "https://classifier.dev/", "RELEVANCE_SKIP_CONFIDENCE": "",
+                                     "CLASSIFY_API_KEY": ""}):
             self.assertEqual(screening.relevance_configuration(), ("https://classifier.dev", "", 0.85))
+        with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "https://classifier.dev", "CLASSIFY_API_KEY": "workspace-key",
+                                     "RELEVANCE_FILTER_API_KEY": "legacy-key"}, clear=True):
+            self.assertEqual(screening.relevance_configuration(), ("https://classifier.dev", "workspace-key", 0.85))
         for env in ({"RELEVANCE_FILTER_URL": "http://classifier.dev"},
                     {"RELEVANCE_FILTER_URL": "https://user:pw@classifier.dev"},
                     {"RELEVANCE_FILTER_URL": "https://classifier.dev", "RELEVANCE_SKIP_CONFIDENCE": "0.2"},
@@ -97,6 +101,7 @@ class ConfigurationTests(unittest.TestCase):
         body = json.loads(calls[0].content)
         self.assertEqual(str(calls[0].url), "https://classifier.dev/v1/classify")
         self.assertEqual(body["labels"], [screening.HEALTH, screening.OTHER])
+        self.assertFalse(body["share_data"])
         self.assertLessEqual(len(body["input"]), screening.TEXT_LIMIT)
         self.assertNotIn("authorization", calls[0].headers)
         self.assertEqual(run(classified(screening.OTHER, 0.6))[0], (False, 0.4))  # Unsure: keep.
