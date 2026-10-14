@@ -160,11 +160,27 @@ def structured_article(soup):
     return fallback
 
 
-def publication_date(soup, structured):
+def publication_date(soup, structured, host):
     candidates = [structured.get("datePublished")]
     for node in soup.select('meta[property="article:published_time"],meta[name="datePublished"],'
                             'meta[itemprop="datePublished"],time[itemprop="datePublished"][datetime]'):
         candidates.append(node.get("content") if node.name == "meta" else node.get("datetime"))
+    # Publisher-specific bylines must exclude dates on related-story cards.
+    if host == "www.cidrap.umn.edu":
+        values = {node["datetime"] for node in soup.select(
+            '.node--view-mode-full > .group-left > .date-wrapper time.cidrap-publish-time[datetime]')}
+        if len(values) == 1:
+            candidates.extend(values)
+    if host == "www.emro.who.int":
+        body = soup.select_one('.com-content-article [itemprop="articleBody"]')
+        lead = next((p for p in body.find_all("p") if not p.find("img") and p.get_text(strip=True)), None) if body else None
+        match = re.match(r"(\d{1,2} [A-Za-z]+ \d{4}), [^–—\n]{1,120}\s[–—]\s",
+                         lead.get_text(" ", strip=True)) if lead else None
+        if match:
+            try:
+                candidates.append(datetime.strptime(match[1], "%d %B %Y").date().isoformat())
+            except ValueError:
+                pass
     for value in candidates:
         if not isinstance(value, str):
             continue
@@ -208,7 +224,7 @@ def parse_document(html, url, mode):
             "body.restricted,.restricted-content-breaker,.restricted-message-breaker"):
         raise ValueError("Article requires access")
     structured = structured_article(soup) if mode == "article" else {}
-    published = publication_date(soup, structured) if mode == "article" else None
+    published = publication_date(soup, structured, host) if mode == "article" else None
     page_title = " ".join(soup.title.stripped_strings)[:500] if soup.title else ""
     for node in soup.select("script,style,noscript,nav,footer,aside,form,button,svg,template,"
                             "[hidden],[aria-hidden=true],[role=navigation],[role=dialog],"
