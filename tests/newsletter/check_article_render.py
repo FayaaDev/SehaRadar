@@ -126,6 +126,27 @@ def check_parser():
     assert len(renderer.parse_document('<main><h1>Release</h1><p>' + TEXT * 200 + '</p></main>',
                                        "https://source.example/blog/model", "article")["text"]) == 80000
     rejects(renderer.parse_document, "x" * (renderer.MAX_DOCUMENT + 1), "https://source.example", "discover")
+    stat = '<script type="application/ld+json">' + json.dumps({
+        '@type': 'NewsArticle', 'isAccessibleForFree': 'False'}) + '</script>'
+    stat += f'<body><main><h1>Public health report</h1><div class="the-content"><p>{TEXT}</p></div>'
+    stat += '<article><h2>Related story</h2><p>Short unrelated teaser</p></article></main></body>'
+    result = renderer.parse_document(stat, 'https://www.statnews.com/2026/10/13/public-report/', 'article')
+    assert result['text'] == TEXT.strip()
+    for restriction in ('restricted-content-breaker', 'restricted-message-breaker'):
+        restricted = stat.replace('<body>', f'<body><div class="{restriction}">STAT+ Exclusive Story</div>')
+        rejects(renderer.parse_document, restricted, 'https://www.statnews.com/2026/10/13/paywalled/', 'article')
+    rejects(renderer.parse_document, stat.replace('<body>', '<body class="restricted">'),
+            'https://www.statnews.com/2026/10/13/paywalled/', 'article')
+    for kind in ('ct-landing-page', 'ct-news'):
+        ecdc = '<meta property="article:published_time" content="2026-09-28T13:56:33+0200">'
+        ecdc += f'<article class="{kind} full"><h1>Cholera worldwide overview</h1><p>{TEXT}</p>'
+        ecdc += '<article class="media"><p>Image caption</p></article>'
+        ecdc += '<div class="paragraph--type--pt-system-component"><p>Related resources</p></div>'
+        ecdc += '<div class="paragraph--type--pt-static-list"><article><p>Related story</p></article></div></article>'
+        result = renderer.parse_document(ecdc, 'https://www.ecdc.europa.eu/en/cholera-monthly', 'article')
+        assert result['text'] == TEXT.strip() and result['source_published_at'] == '2026-09-28'
+    listing = f'<main><h1>Updates</h1><article><p>{TEXT}</p></article><article><p>{TEXT}</p></article></main>'
+    rejects(renderer.parse_document, listing, 'https://www.ecdc.europa.eu/en/latest', 'article')
 
 
 def check_urls():
@@ -332,6 +353,23 @@ async def check_cleanup():
             raise AssertionError("Expected cancellation")
         browser.close.assert_awaited_once()
         context.close.side_effect = None
+        for original, final in (
+                ('https://www.bbc.co.uk/news/articles/story', 'https://www.bbc.com/news/articles/story'),
+                ('https://tools.cdc.gov/download.asp?id=1', 'https://www.cdc.gov/mmwr/report.htm')):
+            page.url = final
+            result = await renderer.render(original, 'article')
+            assert result['url'] == final
+        for original, final in (
+                ('https://source.example/news/model', 'https://elsewhere.example/news/model'),
+                ('https://tools.cdc.gov/download.asp?id=1', 'https://attacker.example/report'),
+                ('https://www.bbc.co.uk/news/articles/story', 'https://www.bbc.com.attacker.example/story')):
+            page.url = final
+            try:
+                await renderer.render(original, 'article')
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('Unapproved cross-host redirect accepted')
         page.url = "http://127.0.0.1/model"
         try:
             await renderer.render("https://source.example/news/model", "article")

@@ -211,10 +211,7 @@ def generate_story(job, columns):
         raise ServiceError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
     try:
         with httpx.Client(timeout=90, follow_redirects=False) as client:
-            response = client.post(
-                os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
-                headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
-                json={"model": os.environ["LLM_MODEL"], "response_format": {"type": "json_object"},
+            payload = {"model": os.environ["LLM_MODEL"], "response_format": {"type": "json_object"},
                       "messages": [
                           {"role": "system", "content":
                             "You write for SehaRadar, an Arabic public-health news service. "
@@ -239,13 +236,22 @@ def generate_story(job, columns):
                           {"role": "user", "content": json.dumps({
                               "source_title": job["source_title"][:500],
                               "source_url": job["source_url"][:2000],
-                              "source_content": job["raw_content"][:40000]})}]})
-            response.raise_for_status()
-            story = StoryInput.model_validate_json(response.json()["choices"][0]["message"]["content"])
-            if (len(story.headline) > 90 or len(story.body) > 700
-                    or story.column_id not in {column["id"] for column in columns}):
-                raise ValueError
-            return story
+                               "source_content": job["raw_content"][:40000]})}]}
+            for attempt in range(2):
+                response = client.post(
+                    os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
+                    headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
+                    json=payload)
+                response.raise_for_status()
+                try:
+                    story = StoryInput.model_validate_json(response.json()["choices"][0]["message"]["content"])
+                    if (len(story.headline) > 90 or len(story.body) > 700
+                            or story.column_id not in {column["id"] for column in columns}):
+                        raise ValueError
+                    return story
+                except (ValueError, KeyError, IndexError, TypeError):
+                    if attempt:
+                        raise
     except (httpx.HTTPError, httpx.InvalidURL):
         raise ServiceError("Model request failed; check endpoint, credentials, model and availability") from None
     except (ValueError, KeyError, IndexError, TypeError):

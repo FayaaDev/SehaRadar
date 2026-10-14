@@ -104,6 +104,62 @@ class GhostProtocolTests(unittest.TestCase):
                     with self.assertRaises(ServiceError):
                         generate_story(job, [{"id": 1}])
 
+    def test_generation_retries_invalid_output_once(self):
+        valid = {"headline": "خبر", "body": "نص الخبر", "column_id": 1}
+        invalid = ["not JSON: private-provider-detail", json.dumps({**valid, "column_id": 999}),
+                   json.dumps({**valid, "column_id": "1"}), json.dumps({**valid, "headline": " "}),
+                   json.dumps({**valid, "headline": "ع" * 91}), json.dumps({**valid, "body": "ب" * 701}),
+                   json.dumps({**valid, "extra": "private-provider-detail"}), None]
+        job = {"source_title": "Source", "source_url": "https://source.test", "raw_content": "a" * 50000}
+        columns = [{"id": 1}]
+        for content in invalid:
+            for recover in (True, False):
+                with self.subTest(content=content, recover=recover):
+                    calls = []
+                    def respond(request):
+                        calls.append(json.loads(request.content))
+                        output = json.dumps(valid) if recover and len(calls) == 2 else content
+                        return httpx.Response(200, json={"choices": [{"message": {"content": output}}]})
+                    def client(**kwargs):
+                        return REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)
+                    with patch.dict(os.environ, {"LLM_BASE_URL": "http://model.test", "LLM_API_KEY": "test", "LLM_MODEL": "test"}), patch(
+                            "newsletter.services.httpx.Client", side_effect=client):
+                        if recover:
+                            self.assertEqual(generate_story(job, columns), StoryInput(**valid))
+                        else:
+                            with self.assertRaises(ServiceError) as error:
+                                generate_story(job, columns)
+                            self.assertEqual(str(error.exception), "Model returned invalid story JSON or an unknown column")
+                    self.assertEqual(len(calls), 2)
+                    self.assertEqual(calls[0], calls[1])
+                    self.assertEqual(calls[0]["response_format"], {"type": "json_object"})
+                    self.assertEqual(len(json.loads(calls[0]["messages"][1]["content"])["source_content"]), 40000)
+        self.assertEqual(job["raw_content"], "a" * 50000)
+        self.assertEqual(columns, [{"id": 1}])
+
+    def test_generation_does_not_retry_valid_output_or_request_errors(self):
+        valid = {"headline": "خبر", "body": "نص الخبر", "column_id": 1}
+        for failure in (None, 401, 503, "timeout"):
+            with self.subTest(failure=failure):
+                calls = []
+                def respond(request):
+                    calls.append(request)
+                    if failure == "timeout":
+                        raise httpx.ReadTimeout("private-provider-detail", request=request)
+                    return httpx.Response(failure or 200, json={"choices": [{"message": {"content": json.dumps(valid)}}]})
+                def client(**kwargs):
+                    return REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)
+                with patch.dict(os.environ, {"LLM_BASE_URL": "http://model.test", "LLM_API_KEY": "test", "LLM_MODEL": "test"}), patch(
+                        "newsletter.services.httpx.Client", side_effect=client):
+                    job = {"source_title": "Source", "source_url": "https://source.test", "raw_content": "Content"}
+                    if failure:
+                        with self.assertRaises(ServiceError) as error:
+                            generate_story(job, [{"id": 1}])
+                        self.assertEqual(str(error.exception), "Model request failed; check endpoint, credentials, model and availability")
+                    else:
+                        self.assertEqual(generate_story(job, [{"id": 1}]), StoryInput(**valid))
+                self.assertEqual(len(calls), 1)
+
     def test_manual_story_input_preserves_long_edit_limits(self):
         story = StoryInput(headline="ع" * 255, body="ب" * 30000, column_id=1)
         self.assertEqual(len(story.headline), 255)

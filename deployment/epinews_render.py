@@ -203,6 +203,10 @@ def parse_document(html, url, mode):
     if len(html.encode("utf-8")) > MAX_DOCUMENT:
         raise ValueError("Document too large")
     soup = BeautifulSoup(html, "html.parser")
+    host = urlsplit(url).hostname
+    if mode == "article" and host == "www.statnews.com" and soup.select_one(
+            "body.restricted,.restricted-content-breaker,.restricted-message-breaker"):
+        raise ValueError("Article requires access")
     structured = structured_article(soup) if mode == "article" else {}
     published = publication_date(soup, structured) if mode == "article" else None
     page_title = " ".join(soup.title.stripped_strings)[:500] if soup.title else ""
@@ -219,15 +223,23 @@ def parse_document(html, url, mode):
         return {"url": url, "title": page_title, "text": root.get_text(" ", strip=True)[:80000],
                 "links": discovery_links(soup, url)}
     main = soup.find("main") or soup.select_one('[role="main"]')
-    root = soup.find("article") or main or soup.select_one('.post-content,.article-content,#content')
+    root = ((soup.select_one('.the-content') if host == "www.statnews.com" else None)
+            or soup.find("article") or main or soup.select_one('.post-content,.article-content,#content'))
     heading = (main.find("h1") if main else None) or (root.find(["h1", "h2"]) if root else None) or soup.find("h1")
     title = " ".join(heading.stripped_strings) if heading else structured.get("headline", "")
     if not isinstance(title, str) or not title.strip() or BLOCKED_HEADING.search(title.strip()):
         raise ValueError("Article heading unavailable")
     path = unquote(urlsplit(url).path).strip("/").lower()
     parts = path.split("/")
+    # ECDC full, dated updates contain media and related-story article cards.
+    if (host == "www.ecdc.europa.eu" and root is not None
+            and "full" in root.get("class", []) and root.find("h1") and published is not None):
+        for node in root.select('.paragraph--type--pt-system-component,.paragraph--type--pt-static-list,article'):
+            node.decompose()
     if (set(parts) & INDEX_PARTS or parts[-1] in LANDING_PARTS
-            or path == "blogs/machine-learning" or (root and len(root.find_all("article")) > 1)):
+            or path == "blogs/machine-learning" or (root and len(root.find_all("article")) > 1)
+            or (root is not None and root.name == "article" and main is not None
+                and sum(node.find_parent("article") is None for node in main.find_all("article")) > 1)):
         raise ValueError("Listing is not an article")
     if structured.get("isAccessibleForFree") in (False, "false"):
         raise ValueError("Article requires access")
@@ -350,7 +362,9 @@ async def render(url, mode):
                 await page.wait_for_load_state("networkidle", timeout=5000)
             try:
                 final_url = public_url(page.url)
-                if urlsplit(final_url).hostname.rstrip(".").lower() != urlsplit(url).hostname.rstrip(".").lower():
+                hosts = (urlsplit(url).hostname.rstrip(".").lower(), urlsplit(final_url).hostname.rstrip(".").lower())
+                if hosts[0] != hosts[1] and hosts not in {
+                        ("www.bbc.co.uk", "www.bbc.com"), ("tools.cdc.gov", "www.cdc.gov")}:
                     raise ValueError("Cross-host redirect")
                 await asyncio.to_thread(validate_dns, final_url)
             except InvalidURL:
