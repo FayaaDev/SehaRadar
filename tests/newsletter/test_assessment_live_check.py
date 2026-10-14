@@ -8,6 +8,13 @@ import check_assessment_live as live
 
 
 class LiveCalibrationCheckTests(unittest.TestCase):
+    def test_historical_labels_cannot_calibrate_new_draftability_gate(self):
+        with patch.object(live, "saved_inputs") as saved, patch.object(live.a, "assess") as assess, redirect_stdout(StringIO()):
+            self.assertEqual(live.run(), 1)
+            saved.assert_not_called()
+            assess.assert_not_called()
+
+    @patch.object(live.a, "RUBRIC_VERSION", "health-v3")
     def test_read_only_freeze_identity_and_safe_live_failure(self):
         rows = [{"story": {"id": sid, "job_id": jid, "headline": "Saved brief",
                            "body": "Saved body", "column_id": "health",

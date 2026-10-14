@@ -12,8 +12,8 @@ from newsletter.db import activate_assessments, connect
 
 def supported():
     return {"model": a.DEFAULT_MODEL, "rubric_version": a.RUBRIC_VERSION,
-            "fidelity": {"choice": "supported", "confidence": 0.9},
-            "scores": {name: {"score": 3} for name in a.WEIGHTS}, "eligible": True}
+            "fidelity": {"choice": "draftable", "confidence": 0.9},
+            "scores": {name: {"score": 3} for name in a.RUBRICS}, "eligible": True}
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required")
@@ -131,6 +131,28 @@ class AssessmentWorkerTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications").fetchone()["n"], 0)
             self.assertIsNotNone(a.retry_assessment(db, row["id"]))
 
+    def test_inconclusive_decision_retries_without_becoming_a_pass(self):
+        self.enable()
+        with connect() as db:
+            story, row = self.queued(db)
+        uncertain = supported()
+        uncertain["fidelity"]["confidence"] = 0.699
+        with patch.object(a, "assess", return_value=uncertain):
+            self.assertTrue(a.process_assessment())
+        with connect() as db:
+            state = a.assessment_status(db, story["id"])
+            self.assertEqual(state["status"], "failed")
+            self.assertFalse(state["eligible"])
+            a.retry_assessment(db, row["id"])
+        with patch.object(a, "assess", return_value=supported()):
+            self.assertTrue(a.process_assessment())
+        with connect() as db:
+            result = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone()
+            self.assertEqual(result["input_hash"], row["input_hash"])
+            self.assertIsNone(result["evidence_score"])
+            self.assertIsNone(result["overall_score"])
+            self.assertTrue(a.assessment_status(db, story["id"])["eligible"])
+
     def test_insufficient_source_never_calls_provider(self):
         self.enable()
         with connect() as db:
@@ -145,9 +167,9 @@ class AssessmentWorkerTests(unittest.TestCase):
             provider.assert_not_called()
         with connect() as db:
             for row in db.execute("SELECT * FROM newsletter_assessments"):
-                self.assertEqual(row["status"], "complete")
-                self.assertEqual(row["fidelity_verdict"], "insufficient_evidence")
-                self.assertTrue(row["result"]["unscored"])
+                self.assertEqual(row["status"], "failed")
+                self.assertIsNone(row["fidelity_verdict"])
+                self.assertIsNone(row["result"])
                 self.assertFalse(row["eligible"])
 
     def test_revision_model_rubric_and_review_invalidate_eligibility(self):
@@ -228,8 +250,9 @@ class AssessmentWorkerTests(unittest.TestCase):
             thread.start()
             try:
                 self.assertTrue(entered.wait(timeout=5))
-                with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true", "RELEVANCE_FILTER_URL": "",
+                with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true", "RELEVANCE_FILTER_URL": "https://classifier.test",
                                              "EMBEDDING_MODEL": ""}), \
+                        patch.object(worker, "check_relevance", return_value=(False, 0.95)), \
                         patch.object(worker, "llm_configured", return_value=True), \
                         patch.object(worker, "generate_story", return_value=StoryInput(
                             headline="Generated while Jev is blocked", body="Saved evidence", column_id=assessed["column_id"])):

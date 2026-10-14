@@ -261,12 +261,12 @@ class MigrationDatabaseTests(unittest.TestCase):
                 "newsletter.publication.configuration_error", return_value=None), patch("newsletter.publication.assessment.enabled", return_value=False), patch(
                 "newsletter.publication.prepare_image", return_value=True), patch("newsletter.publication.request", ghost_request):
             result = migration.resume(self.db, run_id)
-        self.assertEqual(requests, ["GET", "POST"])
+        self.assertEqual(requests, ["GET"])
         completed = self.db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (expired,)).fetchone()
         self.assertEqual(completed["integration_id"], identity)
         self.assertTrue(completed["ghost_only"])
-        self.assertEqual(completed["assessment_tags"], ["jev-original-snapshot-unavailable"])
-        self.assertIsNotNone(completed["delivered_at"])
+        self.assertIsNone(completed["assessment_tags"])
+        self.assertIsNone(completed["delivered_at"])
         self.assertFalse(completed["mutation_pending"])
         self.assertIsNone(completed["claim_token"])
         self.assertIsNone(completed["lease_until"])
@@ -275,7 +275,7 @@ class MigrationDatabaseTests(unittest.TestCase):
             WHERE e.event IN ('publication_recovered','publication_started') ORDER BY e.id""").fetchall()
         self.assertEqual(events, [{"id": expired, "event": "publication_recovered"}, {"id": expired, "event": "publication_started"}])
         self.assertEqual({int(key): value["state"] for key, value in result["outcomes"].items()},
-                         {expired: "handoff_complete", live: "processing", ambiguous: "uncertain_write_reconcile_first",
+                         {expired: "failed", live: "processing", ambiguous: "uncertain_write_reconcile_first",
                           changed: "snapshot_changed", identity_changed: "outbox_identity_changed"})
         self.assertEqual(self.db.execute("SELECT * FROM newsletter_jobs ORDER BY id").fetchall(), jobs)
         self.assertEqual(self.db.execute("SELECT * FROM newsletter_assessments ORDER BY id").fetchall(), assessments)

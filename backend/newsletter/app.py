@@ -240,8 +240,6 @@ def stories(order: Literal["newest", "recommended"] = "newest"):
             rows.sort(key=lambda row: (
                 not row["assessment"]["eligible"],
                 preference_tier(row["assessment"]["preference"]) if row["assessment"]["eligible"] else 1,
-                -(row["assessment"]["overall_score"] or 0) if row["assessment"]["eligible"] else 0,
-                -(row["assessment"]["evidence_score"] or 0) if row["assessment"]["eligible"] else 0,
                 -(row["assessment"]["significance_score"] or 0) if row["assessment"]["eligible"] else 0,
                 row["id"]))
         return rows
@@ -263,7 +261,8 @@ STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,
     a.evidence_score,a.significance_score,a.updates_score,a.overall_score,
     a.created_at AS assessment_created_at,a.completed_at,a.attempts AS assessment_attempts,
     a.available_at AS assessment_available_at,a.error AS assessment_error,
-    a.result->'preference' AS assessment_preference
+    a.result->'preference' AS assessment_preference,
+    (p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending) AS draft_pending
     FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
     LEFT JOIN newsletter_publications p ON p.story_id=s.id
     LEFT JOIN newsletter_stories d ON d.job_id=j.duplicate_of_job
@@ -286,8 +285,10 @@ def select_stories(db, suffix="", params=()):
             state = "unavailable"
         else:
             state = row["assessment_status"]
-        eligible = bool(current and row["review_status"] == "pending" and state == "complete"
-                        and row["assessment_eligible"] and row["fidelity_verdict"] == "supported"
+        draft_pending = row.pop("draft_pending")
+        eligible = bool(current and (row["review_status"] == "pending" or
+                        (row["review_status"] == "approved" and draft_pending)) and state == "complete"
+                        and row["assessment_eligible"] and row["fidelity_verdict"] == "draftable"
                         and row["fidelity_confidence"] >= assessment.MIN_FIDELITY_CONFIDENCE)
         fields = {name: row.pop(key) for name, key in (
             ("id", "assessment_id"), ("story_revision", "story_revision"), ("model", "assessment_model"),
@@ -395,8 +396,10 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
         db.execute("SELECT pg_advisory_xact_lock(710301)")
         story = require(db.execute("SELECT review_status FROM newsletter_stories WHERE id=%s FOR UPDATE",
                                    (story_id,)).fetchone())
-        if story["review_status"] != "pending":
-            raise HTTPException(409, "Only stories awaiting review can be assessed")
+        if story["review_status"] not in ("pending", "approved") or (story["review_status"] == "approved" and not db.execute("""SELECT 1 FROM newsletter_publications
+                WHERE story_id=%s AND ghost_status='draft' AND ghost_id IS NULL AND published_revision=0
+                AND NOT mutation_pending""", (story_id,)).fetchone()):
+            raise HTTPException(409, "Only pending snapshots or undelivered legacy drafts can be assessed")
         if not assessment.enabled() or assessment.configured_model() is None:
             raise HTTPException(409, "Assessment is disabled or its model is not configured")
         if payload is not None:
@@ -463,9 +466,8 @@ def retry(job_id: int):
         job = require(db.execute("SELECT status,lease_until,attempts FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
         if job["status"] == "complete":
             raise HTTPException(409, "Completed stories cannot be regenerated")
-        # Retrying a skipped article means "generate anyway": the relevance filter is bypassed.
+        # Retry rechecks the classifier; historical override flags never bypass the gate.
         updated = db.execute("""UPDATE newsletter_jobs SET status='pending',error=NULL,available_at=now(),
-            relevance_override=relevance_override OR status='skipped',
             claim_token=NULL,lease_until=NULL WHERE id=%s AND
             (status != 'processing' OR lease_until < now()) RETURNING id""", (job_id,)).fetchone()
         if not updated:

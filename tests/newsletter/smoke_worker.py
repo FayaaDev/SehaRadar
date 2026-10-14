@@ -6,7 +6,7 @@ from pathlib import Path
 import runpy
 from unittest.mock import patch
 
-from assessment_fixture import FixtureClient
+from assessment_fixture import FixtureClient, classifier_request
 
 
 state_file = Path("/home/epinews/ghost-smoke.json")
@@ -29,5 +29,5 @@ if state_file.exists():
 
             publication.finish = crash_after_accept
 
-with patch("typesafe_sdk.TypeSafeClient", FixtureClient):
+with patch("typesafe_sdk.TypeSafeClient", FixtureClient), patch("newsletter.screening.bounded_json", classifier_request):
     runpy.run_module("newsletter.worker", run_name="__main__")

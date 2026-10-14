@@ -113,7 +113,7 @@ class BackendTests(unittest.TestCase):
             "NEWSLETTER_WEEKDAY": "",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
             "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
-            "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
+            "RELEVANCE_FILTER_URL": "https://classifier.test", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
         })
         cls.env.start()
         with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
@@ -129,6 +129,9 @@ class BackendTests(unittest.TestCase):
             cls.env.stop()
 
     def setUp(self):
+        classifier = patch("newsletter.worker.check_relevance", return_value=(False, 0.95))
+        classifier.start()
+        self.addCleanup(classifier.stop)
         with connect() as db:
             db.execute("TRUNCATE newsletter_stories,newsletter_jobs,newsletter_sources,newsletter_columns,newsletter_state RESTART IDENTITY CASCADE")
         initialize()
@@ -221,12 +224,12 @@ class BackendTests(unittest.TestCase):
                                 "counts": {"pending": 0, "processing": 0, "published": 0, "failed": 0, "blocked": 0},
                                 "error": None},
                 "assessment": {"enabled": False, "configured": False, "model": "jev-1.13.0",
-                                "rubric_version": "health-v3", "activated_at": None,
+                                "rubric_version": "draftability-v1", "activated_at": None,
                                "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
                                           "complete": 0, "unavailable": 0, "outdated": 0}},
                 "review": {"required": False, "counts": {"pending": 0, "approved": 0, "rejected": 0}},
                 "newsletter": {"weekday": None, "epi_week_system": "mmwr", "timezone": "Asia/Riyadh"},
-        "screening": {"relevance": False, "duplicates": False},
+                "screening": {"relevance": True, "duplicates": False},
         "social": {"configured": False, "error": None, "targets": []}})
             with patch.dict(os.environ, {"APP_TOKEN": "test-token"}):
                 self.assertEqual(api.get("/health").status_code, 200)
@@ -686,7 +689,10 @@ class BackendTests(unittest.TestCase):
             self.fail(f"Timed out waiting for {path}; process exits: {[p.poll() for p in processes]}")
 
         backend = start(backend_command)
-        worker = start(["-m", "newsletter.worker"])
+        worker_command = ["-c", "from unittest.mock import patch; import runpy; "
+                          "p=patch('newsletter.screening.check_relevance', return_value=(False, 0.95)); "
+                          "p.start(); runpy.run_module('newsletter.worker', run_name='__main__')"]
+        worker = start(worker_command)
         with REAL_CLIENT(base_url=f"http://127.0.0.1:{port}", timeout=1,
                          headers={"Authorization": "Bearer process-test"}) as client:
             wait_for(client, "/health", lambda result: result["status"] == "ok")
@@ -699,7 +705,7 @@ class BackendTests(unittest.TestCase):
             stop(worker)
             stop(backend)
             start(backend_command)
-            start(["-m", "newsletter.worker"])
+            start(worker_command)
             persisted_stories = wait_for(client, "/api/stories", lambda result: len(result) == 3)
             self.assertEqual({item["id"] for item in persisted_stories}, {item["id"] for item in stories})
             persisted = next(item for item in persisted_stories if item["id"] == story["id"])

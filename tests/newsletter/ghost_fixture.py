@@ -15,6 +15,10 @@ class ArabicHandler(Handler):
     assessment_delay = 0
 
     def do_POST(self):
+        if self.path == "/v1/classify":
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            assert data["share_data"] is False
+            return self.reply(200, {"results": [{"label": "public health, medicine or health care", "confidence": 0.95}]})
         if self.path == "/assessment/control":
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             ArabicHandler.assessment_mode = data["mode"]

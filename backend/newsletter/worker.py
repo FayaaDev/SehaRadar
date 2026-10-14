@@ -15,7 +15,7 @@ from newsletter.services import (ServiceError, approval_required, discovery_inte
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
 from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
-                                  relevance_configuration, validate as validate_screening)
+                                  relevance_configuration, RELEVANCE_VERSION, validate as validate_screening)
 from newsletter.publication import ghost_only, publication_loop
 
 
@@ -29,17 +29,16 @@ def recover_claims(db):
 
 
 def screen(db, job, token):
-    """Relevance and duplicate checks before generation; both fail open.
+    """Positive health gate and advisory duplicate check before generation.
 
     Returns True when the job needs no generation now (skipped, or its claim was lost).
     """
     relevance, duplicates = relevance_configuration(), embedding_configuration()
-    if not relevance and not duplicates:
-        return False
+    if not relevance:
+        raise ServiceError("Health classifier disabled; generation held for retry")
     skip, score, vector, match = False, None, None, None
     with httpx.Client(timeout=60, follow_redirects=False) as client:
-        if relevance and not job["relevance_override"]:
-            skip, score = check_relevance(client, job, relevance)
+        skip, score = check_relevance(client, job, relevance)
         if duplicates and not skip and job["embedding"] is None:
             vector = embed(client, job, duplicates)
     if vector is not None:
@@ -56,7 +55,8 @@ def screen(db, job, token):
             record_event(db, job["id"], "relevance_skipped", attempt=job["attempts"] + 1)
             return True
         if score is not None:
-            db.execute("UPDATE newsletter_jobs SET relevance=%s WHERE id=%s", (score, job["id"]))
+            db.execute("UPDATE newsletter_jobs SET relevance=%s,relevance_version=%s WHERE id=%s",
+                       (score, RELEVANCE_VERSION, job["id"]))
         if vector is not None:
             db.execute("""UPDATE newsletter_jobs SET embedding=%s,embedding_model=%s,duplicate_of_job=%s,
                 duplicate_score=%s WHERE id=%s""", (pack(vector), duplicates[1], match and match[0],

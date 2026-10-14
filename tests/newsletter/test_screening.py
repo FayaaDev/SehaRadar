@@ -1,4 +1,4 @@
-"""Pre-generation screening: health relevance filter and duplicate flags, both failing open.
+"""Positive health gate and advisory duplicate flags.
 
 PYTHONPATH=backend TEST_DATABASE_URL=postgresql://... python -m unittest discover -s tests/newsletter -p test_screening.py -v
 """
@@ -41,7 +41,8 @@ class ConfigurationTests(unittest.TestCase):
                     patch("newsletter.worker.httpx.Client") as client:
                 screening.validate()
                 self.assertIsNone(screening.embedding_configuration())
-                self.assertFalse(worker.screen(None, {}, None))
+                with self.assertRaises(ServiceError):
+                    worker.screen(None, {}, None)
                 client.assert_not_called()
 
     def test_settings_are_optional_and_validated(self):
@@ -104,13 +105,20 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(body["share_data"])
         self.assertLessEqual(len(body["input"]), screening.TEXT_LIMIT)
         self.assertNotIn("authorization", calls[0].headers)
-        self.assertEqual(run(classified(screening.OTHER, 0.6))[0], (False, 0.4))  # Unsure: keep.
+        with self.assertRaises(ServiceError):
+            run(classified(screening.OTHER, 0.6))
         self.assertEqual(run(classified(screening.HEALTH, 0.99))[0], (False, 0.99))
-        self.assertEqual(run(classified(screening.OTHER, None))[0], (False, None))
+        self.assertEqual(run(classified(screening.HEALTH, 0.7))[0], (False, 0.7))
+        for confidence in (0.699, True, "0.99", float("nan")):
+            with self.subTest(confidence=confidence), self.assertRaises((ServiceError, ValueError)):
+                run(classified(screening.HEALTH, confidence))
+        with self.assertRaises(ServiceError):
+            run(classified(screening.OTHER, None))
         for failure in (httpx.Response(429), httpx.Response(200, json={"results": []}),
                         classified("sports", 0.99), httpx.ConnectError("down")):
             with self.subTest(failure=failure):
-                self.assertEqual(run(failure)[0], (False, None))
+                with self.assertRaises(ServiceError):
+                    run(failure)
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required for PostgreSQL integration")
@@ -180,7 +188,7 @@ class ScreeningTests(unittest.TestCase):
         with connect() as db:
             return db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (job["id"],)).fetchone()
 
-    def test_confident_non_health_articles_are_skipped_and_can_be_generated_anyway(self):
+    def test_confident_non_health_articles_are_skipped_and_retry_rechecks(self):
         self.label = (screening.OTHER, 0.97)
         job, token = self.job("Football final")
         with connect() as db:
@@ -195,15 +203,15 @@ class ScreeningTests(unittest.TestCase):
         self.assertEqual(api.get("/api/jobs").json()[0]["status"], "skipped")
         self.assertEqual(api.post(f"/api/jobs/{job['id']}/retry").status_code, 200)
         row = self.row(job)
-        self.assertEqual((row["status"], row["relevance_override"]), ("pending", True))
-        # The editor's decision holds: the filter is not asked again.
+        self.assertEqual((row["status"], row["relevance_override"]), ("pending", False))
+        # Even a historical override cannot bypass the classifier.
         with connect() as db:
-            db.execute("UPDATE newsletter_jobs SET status='processing',claim_token=%s,lease_until=now()+interval '5 minutes' WHERE id=%s",
+            db.execute("UPDATE newsletter_jobs SET relevance_override=true,status='processing',claim_token=%s,lease_until=now()+interval '5 minutes' WHERE id=%s",
                        (token, job["id"]))
             row = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (job["id"],)).fetchone()
             self.calls.clear()
-            self.assertFalse(worker.screen(db, row, token))
-        self.assertNotIn("classifier.test", self.calls)
+            self.assertTrue(worker.screen(db, row, token))
+        self.assertIn("classifier.test", self.calls)
 
     def test_similar_articles_are_flagged_not_dropped(self):
         pad = [0] * 5  # Real embeddings have hundreds of dimensions; at least 8 are required.
@@ -220,6 +228,7 @@ class ScreeningTests(unittest.TestCase):
         self.assertGreater(row["duplicate_score"], 0.9)
         self.assertAlmostEqual(row["relevance"], 0.97, places=5)
         self.assertEqual(row["embedding_model"], "embed-test")
+        self.assertEqual(row["relevance_version"], screening.RELEVANCE_VERSION)
         other, token = self.job("Heat wave")
         with connect() as db:
             self.assertFalse(worker.screen(db, other, token))
@@ -233,23 +242,41 @@ class ScreeningTests(unittest.TestCase):
         self.assertEqual(story["duplicate_headline"], "خبر WHO cholera")
         self.assertGreater(story["duplicate_score"], 0.9)
 
-    def test_outages_fail_open_and_lost_claims_stop(self):
+    def test_outages_hold_and_lost_claims_stop(self):
         def down(request):
             raise httpx.ConnectError("down", request=request)
         self.respond = down
         job, token = self.job("Measles")
-        with connect() as db:
-            self.assertFalse(worker.screen(db, job, token))
+        with connect() as db, self.assertRaises(ServiceError):
+            worker.screen(db, job, token)
         row = self.row(job)
         self.assertEqual((row["status"], row["embedding"], row["relevance"]), ("processing", None, None))
         lost, token = self.job("Mpox")
+        self.respond = lambda request: classified(screening.HEALTH, 0.95)
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET claim_token=%s WHERE id=%s", (uuid4(), lost["id"]))
             self.assertTrue(worker.screen(db, lost, token))
         with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": ""}), connect() as db:
             self.calls.clear()
-            self.assertFalse(worker.screen(db, job, token))
+            with self.assertRaises(ServiceError):
+                worker.screen(db, job, token)
             self.assertEqual(self.calls, [])
+
+    def test_disabled_or_uncertain_classifier_never_calls_generation(self):
+        for disabled in (True, False):
+            job, _ = self.job("Weekly health report")
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET status='pending',claim_token=NULL,lease_until=NULL WHERE id=%s", (job["id"],))
+            self.label = (screening.HEALTH, 0.69)
+            with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": "" if disabled else "https://classifier.test"}), \
+                    patch.object(worker, "llm_configured", return_value=True), \
+                    patch.object(worker, "generate_story") as generate:
+                self.assertTrue(worker.process_one(job_id=job["id"]))
+                generate.assert_not_called()
+            row = self.row(job)
+            self.assertEqual(row["status"], "failed")
+            self.assertIsNone(row["claim_token"])
+            self.assertIsNone(row["relevance_version"])
 
 
 if __name__ == "__main__":

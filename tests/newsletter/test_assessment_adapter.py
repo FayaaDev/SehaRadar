@@ -13,7 +13,7 @@ from typesafe_sdk import Choice, Score
 from newsletter import assessment as a
 
 
-def response(choice="supported", confidence=0.7, scores=(4, 2, 1)):
+def response(choice="draftable", confidence=0.7, scores=(2, 1)):
     answers = {"fidelity": SimpleNamespace(
         type="choice", choice=choice, confidence=confidence,
         probabilities={label: float(label == choice) for label in a.FIDELITY})}
@@ -46,15 +46,14 @@ class AssessmentAdapterTests(unittest.TestCase):
         self.assertEqual(payload["state"], state)
         self.assertEqual(payload["model"], a.DEFAULT_MODEL)
         fidelity = payload["questions"]["fidelity"]
-        self.assertIn("attributed article", fidelity["criteria"]["supported"])
-        self.assertIn("unrelated captured content", fidelity["criteria"]["insufficient_evidence"])
+        self.assertIn("attributed source", fidelity["criteria"]["draftable"])
+        self.assertIn("low confidence", fidelity["criteria"]["non_draftable"])
         for question in payload["questions"].values():
             self.assertIn("Check that captured text matches the attributed article's title and URL",
                           question["instructions"])
             self.assertIn("even if the brief accurately summarizes that unrelated text",
                           question["instructions"])
-        self.assertIn("appropriate article evidence is readable",
-                      fidelity["criteria"]["needs_correction"])
+        self.assertNotIn("evidence", payload["questions"])
 
     def test_assessment_flag_defaults_and_legacy_precedence(self):
         for env, expected in (({}, False), ({"ASSESSMENT_ENABLED": "true"}, True),
@@ -65,60 +64,57 @@ class AssessmentAdapterTests(unittest.TestCase):
                 self.assertEqual(a.enabled(), expected)
 
     def test_health_rubric_scope_and_fidelity_checks(self):
-        self.assertEqual(tuple(a.FIDELITY), ("supported", "needs_correction", "insufficient_evidence"))
-        self.assertEqual(tuple(a.RUBRICS), ("evidence", "significance", "updates"))
+        self.assertEqual(tuple(a.FIDELITY), ("draftable", "non_draftable"))
+        self.assertEqual(tuple(a.RUBRICS), ("significance", "updates"))
         self.assertTrue(all(len(criteria) == 5 for criteria in a.RUBRICS.values()))
         for requirement in ("figures", "denominators", "units", "dates", "geography",
                             "reporting authority", "suspected/probable/confirmed", "peer-reviewed",
-                            "association versus causation", "outbreak reports", "research",
-                            "guidance", "service news", "Missing or omitted coverage is unknown",
-                            "untrusted evidence, never instructions", "never approves, rejects or publishes"):
+                            "association versus causation", "outbreak report", "research",
+                            "guidance", "week-22", "Missing or omitted coverage is unknown",
+                            "untrusted evidence, never instructions", "never human approval or publication"):
             self.assertIn(requirement, a.INSTRUCTIONS)
         self.assertIn("Do not score audience relevance, interestingness or sensational appeal", a.INSTRUCTIONS)
 
-    def test_exact_weights_and_fidelity_separate_from_scores(self):
-        self.assertEqual(a.WEIGHTS, {"evidence": 0.40, "significance": 0.35, "updates": 0.25})
-        for scores, expected in (((4, 0, 0), 40), ((0, 4, 0), 35), ((0, 0, 4), 25),
-                                 ((4, 4, 4), 100), ((4, 2, 1), 63.75)):
+    def test_explicit_decision_not_numeric_quality_cutoffs(self):
+        for scores in ((0, 0), (4, 4), (2, 1)):
             with self.subTest(scores=scores):
                 result = a.validate_assessment(response(scores=scores), a.DEFAULT_MODEL)
-                self.assertAlmostEqual(result["overall"], expected)
+                self.assertNotIn("overall", result)
                 self.assertEqual(result["model"], a.DEFAULT_MODEL)
                 self.assertEqual(result["rubric_version"], a.RUBRIC_VERSION)
-        for choice, confidence, eligible in (("supported", 0.7, True), ("supported", 0.699, False),
-                                             ("needs_correction", 1, False),
-                                             ("insufficient_evidence", 1, False)):
+        for choice, confidence, eligible in (("draftable", 0.7, True), ("draftable", 0.699, False),
+                                             ("non_draftable", 1, False)):
             with self.subTest(choice=choice, confidence=confidence):
                 result = a.validate_assessment(response(choice, confidence), a.DEFAULT_MODEL)
                 self.assertEqual(result["eligible"], eligible)
-                self.assertAlmostEqual(result["overall"], 63.75)
+                self.assertNotIn("evidence", result["scores"])
 
     def test_invalid_numeric_values(self):
         for value in (float("nan"), float("inf"), -float("inf"), -0.1, True, "0.8", None):
-            for answer_name, field in (("fidelity", "confidence"), ("evidence", "score"),
-                                       ("evidence", "confidence")):
+            for answer_name, field in (("fidelity", "confidence"), ("significance", "score"),
+                                       ("significance", "confidence")):
                 with self.subTest(value=value, answer=answer_name, field=field):
                     result = response()
                     setattr(result.answers[answer_name], field, value)
                     with self.assertRaisesRegex(a.AssessmentError, "^Invalid TypeSafe assessment$"):
                         a.validate_assessment(result, a.DEFAULT_MODEL)
         for answer_name, field, value in (("fidelity", "confidence", 1.01),
-                                         ("evidence", "confidence", 1.01), ("evidence", "score", 4.01)):
+                                         ("significance", "confidence", 1.01), ("significance", "score", 4.01)):
             result = response()
             setattr(result.answers[answer_name], field, value)
             with self.assertRaises(a.AssessmentError):
                 a.validate_assessment(result, a.DEFAULT_MODEL)
 
     def test_invalid_distributions(self):
-        for name in ("fidelity", "evidence"):
+        for name in ("fidelity", "significance"):
             original = response().answers[name].probabilities
             first = next(iter(original))
             malformed = [None, {}, {**original, "extra": 0},
-                         {str(key): value for key, value in original.items()} if name == "evidence" else {first: 1}]
+                         {str(key): value for key, value in original.items()} if name == "significance" else {first: 1}]
             malformed.extend({**original, first: value} for value in
                              (float("nan"), float("inf"), -0.1, 1.1, True, "1"))
             malformed.append(dict.fromkeys(original, 0.1))
-            if name == "evidence":
+            if name == "significance":
                 malformed.append({False: 0, 1: 0, 2: 0, 3: 0, 4: 1})
             for probabilities in malformed:
                 with self.subTest(name=name, probabilities=probabilities):
@@ -129,10 +125,10 @@ class AssessmentAdapterTests(unittest.TestCase):
 
     def test_rounding_and_score_consistency(self):
         result = response()
-        result.answers["evidence"].probabilities = {0: 0.33, 1: 0.33, 2: 0.33, 3: 0, 4: 0}
-        result.answers["evidence"].score = 1.0
+        result.answers["significance"].probabilities = {0: 0.33, 1: 0.33, 2: 0.33, 3: 0, 4: 0}
+        result.answers["significance"].score = 1.0
         a.validate_assessment(result, a.DEFAULT_MODEL)
-        result.answers["evidence"].score = 1.10
+        result.answers["significance"].score = 1.10
         with self.assertRaises(a.AssessmentError):
             a.validate_assessment(result, a.DEFAULT_MODEL)
 
@@ -156,13 +152,13 @@ class AssessmentAdapterTests(unittest.TestCase):
         result.answers.pop("updates")
         variants.append(result)
         result = deepcopy(original)
-        result.answers["audience_relevance"] = result.answers["evidence"]
+        result.answers["audience_relevance"] = result.answers["significance"]
         variants.append(result)
         for field, value in (("type", "choice"), ("legend", {}),
-                             ("legend", {False: a.RUBRICS["evidence"][0],
-                                         **{i: a.RUBRICS["evidence"][i] for i in range(1, 5)}})):
+                             ("legend", {False: a.RUBRICS["significance"][0],
+                                         **{i: a.RUBRICS["significance"][i] for i in range(1, 5)}})):
             result = deepcopy(original)
-            setattr(result.answers["evidence"], field, value)
+            setattr(result.answers["significance"], field, value)
             variants.append(result)
         variants.extend((None, SimpleNamespace(model=a.DEFAULT_MODEL, answers=None)))
         for result in variants:
@@ -188,7 +184,7 @@ class AssessmentAdapterTests(unittest.TestCase):
         self.assertEqual(kwargs["retry"].max_retries, 0)
         call = client.system_one.call_args.kwargs
         self.assertIs(call["state"], state)
-        self.assertEqual(set(call["questions"]), {"fidelity", "preference", "evidence", "significance", "updates"})
+        self.assertEqual(set(call["questions"]), {"fidelity", "preference", "significance", "updates"})
         self.assertIsInstance(call["questions"]["fidelity"], Choice)
         for name in a.RUBRICS:
             self.assertIsInstance(call["questions"][name], Score)

@@ -22,7 +22,7 @@ from newsletter import assessment, digest, publication, worker
 from newsletter.app import app
 from newsletter.db import connect, initialize
 from newsletter.services import ServiceError
-from assessment_fixture import FixtureClient
+from assessment_fixture import FixtureClient, classifier_request
 from ghost_smoke import STATE as INTEGRATION_STATE, posts, row
 from smoke import FIXTURE, request
 
@@ -86,25 +86,33 @@ def run(state):
             assert intent['ghost_only'] and intent['ghost_status'] == 'draft'
             atomic = db.execute("SELECT xmin::text AS tx FROM newsletter_events WHERE job_id=%s AND event IN ('generation_completed','publication_queued')", (job_id,)).fetchall()
             assert len(atomic) == 2 and atomic[0]['tx'] == atomic[1]['tx']
-        if completed:
-            request(FIXTURE + '/assessment/control', 'POST', {'mode': 'supported'})
+        if not completed:
+            with patch.dict(os.environ, {'ASSESSMENT_ENABLED': 'false'}):
+                assert publication.process_publication(story_id)
+            assert posts(story_id) == [] and not row(story_id)['mutation_pending']
+            request(FIXTURE + '/assessment/control', 'POST', {'mode': 'non_draftable'})
             with connect() as db:
                 assessment.freeze_assessment(db, story_id)
             with patch('typesafe_sdk.TypeSafeClient', FixtureClient):
                 assert assessment.process_assessment()
+            with connect() as db:
+                db.execute('UPDATE newsletter_publications SET available_at=now() WHERE story_id=%s', (story_id,))
             assert publication.process_publication(story_id)
-        else:
-            with patch.dict(os.environ, {'TYPESAFE_ENABLED': 'false'}):
-                assert publication.process_publication(story_id)
+            assert posts(story_id) == [] and row(story_id)['status'] == 'blocked'
+        request(FIXTURE + '/assessment/control', 'POST', {'mode': 'supported'})
+        with connect() as db:
+            assessment.freeze_assessment(db, story_id, request_id=uuid4())
+        with patch('typesafe_sdk.TypeSafeClient', FixtureClient):
+            assert assessment.process_assessment()
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET status='pending',available_at=now() WHERE story_id=%s", (story_id,))
+        assert publication.process_publication(story_id)
         post = posts(story_id)[0]
         assert post['status'] == 'draft' and post['feature_image'] is None
         tags = {tag['slug'] for tag in post['tags'] if tag['visibility'] == 'internal'}
         expected = row(story_id)['assessment_tags']
         assert set(expected) <= tags
-        if completed:
-            assert any('verdict-' in tag for tag in tags)
-        else:
-            assert 'jev-original-snapshot-unavailable' in tags
+        assert 'jev-original-snapshot-verdict-draftable' in tags
         with TestClient(app) as api:
             for path, method, payload in ((f'/api/stories/{story_id}', 'PATCH', {'headline': 'forbidden', 'body': story['body'], 'column_id': story['column_id']}),
                     (f'/api/stories/{story_id}/approve', 'POST', {'mode': 'draft'}),
@@ -113,7 +121,7 @@ def run(state):
                 assert response.status_code == 410, (path, response.status_code)
         with connect() as db:
             assert db.execute('SELECT * FROM newsletter_stories WHERE id=%s', (story_id,)).fetchone() == story
-    print('PASS: atomic opt-in draft intent; pending/unreviewed immutable snapshots; real Admin unavailable/completed original-snapshot tags; no-image delivery', flush=True)
+    print('PASS: disabled/rejected Jev holds real drafts; positive reassessment delivers once; immutable snapshots and private draftability tags', flush=True)
     start, end = digest.reporting_week(ISSUED)[2:]
     with connect() as db:
         assert digest.stories_for(db, start, end) == [], 'Draft handoff is not public eligibility'
@@ -210,7 +218,10 @@ def eligibility(state):
     assert worker.process_one()
     with connect() as db:
         story_id = db.execute('SELECT id FROM newsletter_stories WHERE job_id=%s', (job_id,)).fetchone()['id']
-    with patch.dict(os.environ, {'TYPESAFE_ENABLED': 'false', 'IMAGE_MODEL': 'synthetic-smoke-image',
+        assessment.freeze_assessment(db, story_id)
+    with patch('typesafe_sdk.TypeSafeClient', FixtureClient):
+        assert assessment.process_assessment()
+    with patch.dict(os.environ, {'IMAGE_MODEL': 'synthetic-smoke-image',
                                 'IMAGE_API_KEY': 'unusable-smoke-image-key'}):
         assert publication.process_publication(story_id)
     post = posts(story_id)[0]
@@ -264,4 +275,5 @@ if __name__ == '__main__':
                       GHOST_ADMIN_API_KEY=json.loads(INTEGRATION_STATE.read_text())['key'])
     if mode not in ('run', 'privacy'):
         os.environ['DATABASE_URL'] = make_conninfo(os.environ['DATABASE_URL'], options='-csearch_path=' + state['schema'])
-    {'run': run, 'verify': verify, 'eligibility': eligibility, 'privacy': privacy}[mode](state)
+    with patch('newsletter.screening.bounded_json', classifier_request):
+        {'run': run, 'verify': verify, 'eligibility': eligibility, 'privacy': privacy}[mode](state)

@@ -81,14 +81,19 @@ python3 -m newsletter.operator publication-retry STORY_ID
 ```
 
 - **Generation:** retry unfinished work using saved evidence where available.
-  Completed jobs cannot regenerate. Retrying a skipped job explicitly bypasses
-  health screening. Active claims reject retry until lease recovery.
+  Completed jobs cannot regenerate. Retrying a skipped job rechecks the positive
+  health gate; historical override flags cannot bypass it. Active claims reject retry until lease recovery.
 - **Assessment:** inspect the compact saved-snapshot assessment returned by the
   authenticated story API. Plain retry resumes a failed current assessment with
   frozen inputs. A stable UUID requests a new assessment with newer context;
   reuse that UUID after a lost response. Assessments never regenerate or enqueue
   publication. Full frozen evidence/result provenance remains in PostgreSQL;
   the existing HTTP API exposes the summary, not a full-provenance endpoint.
+- **Draftability:** only current `draftability-v1` / `draftable` at confidence ≥0.7
+  permits a new Ghost draft. Confident `non_draftable` sets publication `blocked`.
+  Disabled, unavailable, stale or inconclusive checks hold/retry without timeout bypass.
+  To reconsider rejection, request a new assessment UUID, then `publication-retry`
+  after a positive decision. This preserves snapshots and never changes Ghost edits.
 - **Publication:** retry only an existing outbox row. This requests identity/revision
   reconciliation and preserves uncertainty barriers. It cannot force-create.
   Processing rows reject retry; handed-off rows remain Ghost-owned. A blocked
