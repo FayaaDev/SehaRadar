@@ -1,4 +1,4 @@
-"""Read-only live calibration of editor-approved saved normal-volume samples."""
+"""Historical fidelity calibration; refuses new rubrics without fresh approved labels."""
 import hashlib
 import json
 import os
@@ -56,6 +56,9 @@ def saved_inputs():
 
 
 def run():
+    if a.RUBRIC_VERSION != "health-v3":
+        print("BLOCKED: historical fidelity labels do not establish draftability; approve fresh significance/newsworthiness samples before live calibration", flush=True)
+        return 1
     print(json.dumps({"scope": "partial live calibration; no database writes",
                       "expected_label_status": "editor-approved",
                       "expected_updates": "unknown", "expected_order": "unknown",

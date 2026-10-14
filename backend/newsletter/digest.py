@@ -235,7 +235,7 @@ def stories_for(db, start, end, cutoff=None):
             'fidelity',result->'fidelity','scores',result->'scores','overall',overall_score,
             'eligible',eligible) AS prediction FROM newsletter_assessments
             WHERE story_id=s.id AND story_revision=p.published_revision AND status='complete'
-            AND rubric_version='health-v3' AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
+            AND rubric_version IN ('health-v3','draftability-v1') AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
             AND completed_at<=%s ORDER BY completed_at DESC,id DESC LIMIT 1) a ON true
         WHERE p.status='published' AND p.delivered_at IS NOT NULL
         AND COALESCE(j.source_published_at, (s.created_at AT TIME ZONE %s)::date) BETWEEN %s AND %s

@@ -1,4 +1,4 @@
-"""Advisory health assessment; eligibility concerns ranking, never publication."""
+"""Versioned Jev draftability gate over immutable source/brief snapshots."""
 
 import logging
 import json
@@ -16,26 +16,17 @@ from newsletter.preferences import EXAMPLE_BYTES, NEUTRAL, PREFERENCE, preferenc
 
 
 DEFAULT_MODEL = "jev-1.13.0"
-RUBRIC_VERSION = "health-v3"
+RUBRIC_VERSION = "draftability-v1"
 MIN_FIDELITY_CONFIDENCE = 0.7
 # Conservative UTF-8 budgets for the pinned Jev model, including JSON escaping.
 SOURCE_BYTES = 48000
 BRIEF_BYTES = 8000
 CONTEXT_BYTES = 16000
 FIDELITY = {
-    "supported": "Readable evidence from the attributed article supports the brief's material claims and qualifications.",
-    "needs_correction": "The appropriate article evidence is readable, but contradicts or fails to support a material claim or qualification in the brief.",
-    "insufficient_evidence": "Missing context, paywall, access error, boilerplate, truncation or unrelated captured content prevents reliable assessment of the attributed article.",
+    "draftable": "Draftable: the attributed source supports every material brief claim and qualification AND reports a substantive, meaningful public-health development, supported by the significance and updates rubric.",
+    "non_draftable": "Non-draftable: a material claim is unsupported or misleading, OR there is no meaningful public-health consequence, OR this is routine reporting without a substantive development. Missing or unreadable source context requires low confidence and retry, not a definitive rejection.",
 }
-WEIGHTS = {"evidence": 0.40, "significance": 0.35, "updates": 0.25}
 RUBRICS = {
-    "evidence": [
-        "No evaluable evidence for the reported development",
-        "Weak or unverified evidence with major limitations",
-        "Credible but preliminary or limited evidence, appropriately qualified",
-        "Strong evidence from accountable sources with clear methods and limitations",
-        "Robust, well-corroborated evidence appropriate to the news type",
-    ],
     "significance": [
         "No demonstrated public-health consequence",
         "Small, localized consequence or speculative benefit",
@@ -61,20 +52,23 @@ INSTRUCTIONS = (
     "Detect paywalls, access errors, boilerplate, truncation and essential missing context. "
     "Check that captured text matches the attributed article's title and URL; metadata alone "
     "is not evidence of the article's claims. If the capture contains only unrelated content, "
-    "choose insufficient_evidence, even if the brief accurately summarizes that unrelated text. "
+    "return a low-confidence non_draftable decision, even if the brief accurately summarizes that unrelated text. "
     "Different wording between a title and its article is not by itself a capture mismatch. "
-    "Evaluate evidence appropriately to the news type: outbreak reports use authoritative "
-    "surveillance, case definitions and reporting limitations, without requiring a trial; research "
-    "uses study design, sample size, peer review, replication and uncertainty; guidance uses "
-    "issuing authority, supporting evidence, scope and recommendation changes; service news "
-    "uses accountable official documentation, actual availability, capacity and implementation. "
-    "Score evidence strength, public-health significance and meaningful updates independently "
-    "of brief fidelity; a flawed brief can describe a significant, well-evidenced development. "
+    "Do not assess evidence strength or demand a trial for an outbreak report. "
+    "Rate public-health significance and substantive newsworthiness (updates) as descriptive context. "
+    "The explicit fidelity/draftability choice decides delivery, not numeric score cutoffs. "
+    "Draftable requires faithful reporting AND an actual meaningful public-health development. "
+    "Routine periodic surveillance, influenza/vaccination week-22 reports, administrative activity, "
+    "or repeated statistics without a meaningful development are non_draftable. A routine report "
+    "can qualify only when it identifies a consequential change such as an outbreak escalation, "
+    "material trend change, changed guidance or meaningful service/policy development. "
     "Updates compare supplied recent coverage and other story IDs, not phrasing changes. "
     "Missing or omitted coverage is unknown, never evidence of novelty. "
     "Do not score audience relevance, interestingness or sensational appeal. "
-    "Supported confidence at least 0.7 is provisional ranking eligibility only; "
-    "assessment never approves, rejects or publishes a story."
+    "Confidence expresses certainty in the complete draftability decision, not news quality. "
+    "If source context or the decision is inconclusive, use confidence below 0.7. "
+    "A confident non_draftable decision rejects initial delivery; draftable at confidence at least "
+    "0.7 permits a Ghost draft, never human approval or publication."
 )
 
 
@@ -103,7 +97,7 @@ def _date(value):
 def freeze_assessment(db, story_id, *, model=None, request_id=None):
     """Enqueue bounded saved inputs; return original row on replay, None if ineligible.
 
-    Caller owns the transaction when used during an editorial edit. No fetches.
+    Caller owns the transaction; saved snapshots are never edited or fetched again.
     """
     model = model or configured_model()
     if model is None or not re.fullmatch(r"jev-\d+\.\d+\.\d+", model):
@@ -114,7 +108,7 @@ def freeze_assessment(db, story_id, *, model=None, request_id=None):
             j.captured_at,j.source_published_at FROM newsletter_stories s
             JOIN newsletter_jobs j ON j.id=s.job_id
             WHERE s.id=%s FOR UPDATE OF s""", (story_id,)).fetchone()
-        if story is None or story["review_status"] != "pending":
+        if story is None or story["review_status"] not in ("pending", "approved"):
             return None
         existing = db.execute("""SELECT * FROM newsletter_assessments WHERE
             (request_id=%s::uuid AND %s::uuid IS NOT NULL) OR
@@ -136,7 +130,7 @@ def freeze_assessment(db, story_id, *, model=None, request_id=None):
             source = {"evidence_status": "oversized_source", "omitted_bytes": _bytes(source)}
         brief = {"id": story_id, "revision": story["revision"], "headline": story["headline"],
                  "body": story["body"], "column_id": story["column_id"],
-                 "created_at": _date(story["created_at"]), "editorial_state": "pending"}
+                 "created_at": _date(story["created_at"]), "editorial_state": story["review_status"]}
         if _bytes(brief) > BRIEF_BYTES:
             brief = {"id": story_id, "revision": story["revision"],
                      "evidence_status": "oversized_brief", "omitted_bytes": _bytes(brief)}
@@ -166,13 +160,18 @@ def freeze_assessment(db, story_id, *, model=None, request_id=None):
 
 
 def enqueue_new_assessments(db, *, limit=10):
-    """Poll new pending snapshots only, independent of publication intent."""
+    """Poll post-activation snapshots and existing undelivered draft intent."""
     model = configured_model()
     if not enabled() or model is None:
         return 0
     activate_assessments(db)
     stories = db.execute("""SELECT s.id FROM newsletter_stories s CROSS JOIN newsletter_state n
-        WHERE n.id=1 AND s.review_status='pending' AND s.created_at>=n.assessment_activated_at
+        WHERE n.id=1 AND s.review_status IN ('pending','approved')
+        AND ((s.review_status='pending' AND s.created_at>=n.assessment_activated_at)
+            OR EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id
+                AND p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending))
+        AND NOT EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id
+            AND (p.ghost_id IS NOT NULL OR p.published_revision>0 OR p.mutation_pending))
         AND NOT EXISTS (SELECT 1 FROM newsletter_assessments a WHERE a.story_id=s.id
             AND a.story_revision=s.revision AND a.model=%s AND a.rubric_version=%s
             AND a.request_id IS NULL) ORDER BY s.id LIMIT %s""", (model, RUBRIC_VERSION, limit)).fetchall()
@@ -195,7 +194,7 @@ def claim_assessment(db):
     with db.transaction():
         row = db.execute("""SELECT a.* FROM newsletter_assessments a
             JOIN newsletter_stories s ON s.id=a.story_id AND s.revision=a.story_revision
-            WHERE s.review_status='pending' AND a.model=%s AND a.rubric_version=%s
+            WHERE s.review_status IN ('pending','approved') AND a.model=%s AND a.rubric_version=%s
             AND a.status IN ('pending','failed') AND a.available_at<=clock_timestamp()
             ORDER BY a.available_at,a.id FOR UPDATE OF a SKIP LOCKED LIMIT 1""",
             (model, RUBRIC_VERSION)).fetchone()
@@ -212,12 +211,14 @@ def finish_assessment(db, row, result):
         lease_until=NULL,error=NULL,fidelity_verdict=%s,fidelity_confidence=%s,
         evidence_score=%s,significance_score=%s,updates_score=%s,
         eligible=%s AND EXISTS (SELECT 1 FROM newsletter_stories s WHERE s.id=a.story_id
-            AND s.revision=a.story_revision AND s.review_status='pending'),
+            AND s.revision=a.story_revision AND (s.review_status='pending' OR (s.review_status='approved' AND EXISTS (
+                SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id AND p.ghost_status='draft'
+                AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending)))),
         result=%s,completed_at=clock_timestamp()
         WHERE a.id=%s AND a.claim_token=%s AND a.status='processing'
         AND a.lease_until>clock_timestamp() RETURNING id""",
         (result["fidelity"]["choice"], result["fidelity"]["confidence"],
-         *(result["scores"][name]["score"] for name in WEIGHTS),
+         None, *(result["scores"][name]["score"] for name in RUBRICS),
          result["eligible"] and row["model"] == configured_model() and row["rubric_version"] == RUBRIC_VERSION,
          Jsonb(result), row["id"], row["claim_token"])).fetchone()
 
@@ -236,13 +237,16 @@ def retry_assessment(db, assessment_id):
     return db.execute("""UPDATE newsletter_assessments a SET status='pending',error=NULL,
         available_at=clock_timestamp() FROM newsletter_stories s
         WHERE a.id=%s AND a.status='failed' AND s.id=a.story_id AND s.revision=a.story_revision
-        AND s.review_status='pending' AND a.model=%s AND a.rubric_version=%s RETURNING a.*""",
+        AND s.review_status IN ('pending','approved') AND a.model=%s AND a.rubric_version=%s RETURNING a.*""",
         (assessment_id, configured_model(), RUBRIC_VERSION)).fetchone()
 
 
 def assessment_status(db, story_id):
-    """Current model/rubric projection; historical or unfinished results cannot rank."""
-    row = db.execute("""SELECT a.*,s.revision AS current_revision,s.review_status FROM newsletter_assessments a
+    """Current snapshot/model/rubric decision; historical results cannot grant a pass."""
+    row = db.execute("""SELECT a.*,s.revision AS current_revision,s.review_status,
+        EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id AND p.ghost_status='draft'
+            AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending) AS draft_pending
+        FROM newsletter_assessments a
         JOIN newsletter_stories s ON s.id=a.story_id WHERE s.id=%s
         ORDER BY (a.story_revision=s.revision AND a.model=%s AND a.rubric_version=%s) DESC,
         a.created_at DESC,a.id DESC LIMIT 1""", (story_id, configured_model(), RUBRIC_VERSION)).fetchone()
@@ -251,8 +255,10 @@ def assessment_status(db, story_id):
     current = (row["story_revision"] == row["current_revision"] and row["model"] == configured_model()
                and row["rubric_version"] == RUBRIC_VERSION)
     return {"id": row["id"], "status": row["status"] if current else "stale",
-            "eligible": bool(current and row["review_status"] == "pending" and row["status"] == "complete"
-                             and row["eligible"] and row["fidelity_verdict"] == "supported"
+            "eligible": bool(current and (row["review_status"] == "pending" or
+                             (row["review_status"] == "approved" and row["draft_pending"]))
+                             and row["status"] == "complete"
+                             and row["eligible"] and row["fidelity_verdict"] == "draftable"
                              and row["fidelity_confidence"] >= MIN_FIDELITY_CONFIDENCE),
             "attempts": row["attempts"], "available_at": row["available_at"], "error": row["error"]}
 
@@ -269,14 +275,11 @@ def process_assessment():
         reason = row["source"].get("evidence_status") or row["brief"].get("evidence_status")
         try:
             if reason:
-                # Schema requires numeric scores; these zeros are explicitly unscored, never ranking eligible.
-                result = {"model": row["model"], "rubric_version": row["rubric_version"],
-                          "fidelity": {"choice": "insufficient_evidence", "confidence": 1.0},
-                          "scores": {name: {"score": 0} for name in WEIGHTS},
-                          "eligible": False, "unscored": True, "reason": reason,
-                          "preference": {**NEUTRAL, "reason": "unscored"}}
+                raise AssessmentError("Saved assessment context unavailable")
             else:
                 result = assess(row, state)
+            if result["fidelity"]["confidence"] < MIN_FIDELITY_CONFIDENCE:
+                raise AssessmentError("Draftability inconclusive")
             finish_assessment(db, row, result)
         except Exception:
             # Provider/validation errors never leak credentials or block another story.
@@ -285,7 +288,7 @@ def process_assessment():
 
 
 def assessment_loop(interval):
-    """Dedicated daemon: provider latency never holds generation, social or Ghost."""
+    """Dedicated daemon keeps provider latency out of generation and reconciliation."""
     while True:
         if enabled():
             try:
@@ -318,7 +321,7 @@ def _distribution(value, labels):
 
 
 def validate_assessment(response, model, threshold=MIN_FIDELITY_CONFIDENCE):
-    """Return validated SDK primitives; eligible means advisory ranking only."""
+    """Validate explicit draftability; descriptive scores never determine eligibility."""
     try:
         threshold = _number(threshold, 1)
         if (not isinstance(model, str) or not re.fullmatch(r"jev-\d+\.\d+\.\d+", model)
@@ -334,7 +337,7 @@ def validate_assessment(response, model, threshold=MIN_FIDELITY_CONFIDENCE):
         result = {"model": model, "rubric_version": RUBRIC_VERSION,
                   "fidelity": {"choice": fidelity.choice, "confidence": confidence,
                                "probabilities": probabilities},
-                  "scores": {}, "eligible": fidelity.choice == "supported" and confidence >= threshold}
+                  "scores": {}, "eligible": fidelity.choice == "draftable" and confidence >= threshold}
         for name, criteria in RUBRICS.items():
             answer = response.answers[name]
             if (answer.type != "score" or answer.legend != dict(enumerate(criteria))
@@ -348,7 +351,6 @@ def validate_assessment(response, model, threshold=MIN_FIDELITY_CONFIDENCE):
                 raise AssessmentError("Invalid TypeSafe assessment")
             result["scores"][name] = {"score": score, "confidence": _number(answer.confidence, 1),
                                       "probabilities": probabilities}
-        result["overall"] = 25 * sum(WEIGHTS[name] * result["scores"][name]["score"] for name in WEIGHTS)
         preference = response.answers["preference"]
         if preference.type != "choice" or preference.choice not in PREFERENCE:
             raise AssessmentError("Invalid TypeSafe assessment")

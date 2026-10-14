@@ -45,8 +45,8 @@ class PreferenceTests(unittest.TestCase):
                       "probabilities": {key: float(key == choice) for key in a.PREFERENCE}}
         if reason:
             preference.update(reason=reason, confidence=1.0)
-        a.finish_assessment(db, row, {"fidelity": {"choice": "supported", "confidence": 0.9},
-            "scores": {name: {"score": 3} for name in a.WEIGHTS}, "eligible": True,
+        a.finish_assessment(db, row, {"fidelity": {"choice": "draftable", "confidence": 0.9},
+            "scores": {name: {"score": 3} for name in a.RUBRICS}, "eligible": True,
             "preference": preference})
         return row
 
@@ -95,7 +95,7 @@ class PreferenceTests(unittest.TestCase):
         stats = self.api.get('/api/preferences/calibration').json()
         self.assertEqual((stats["labelled"], stats["predicted"], stats["false_favour"], stats["agreement"]),
                          (2, 1, 1, 0))
-        self.assertEqual(stats["breakdown"][0]["rubric_version"], "health-v3")
+        self.assertEqual(stats["breakdown"][0]["rubric_version"], "draftability-v1")
 
     def test_weekly_first_label_dates_and_neutral_are_not_directional_evidence(self):
         with patch.dict(os.environ, {"EPINEWS_TIMEZONE": "Asia/Riyadh"}), connect() as db:
@@ -152,8 +152,8 @@ class PreferenceTests(unittest.TestCase):
                 pid.append(db.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"])
                 completing.set()
                 return a.finish_assessment(db, claim, {
-                    "fidelity": {"choice": "supported", "confidence": 0.9},
-                    "scores": {name: {"score": 3} for name in a.WEIGHTS}, "eligible": True,
+                    "fidelity": {"choice": "draftable", "confidence": 0.9},
+                    "scores": {name: {"score": 3} for name in a.RUBRICS}, "eligible": True,
                     "preference": {"choice": "favour", "confidence": 0.9}})
 
         with ThreadPoolExecutor(max_workers=2) as pool, patch.object(app_module, "select_stories", hold_feedback):

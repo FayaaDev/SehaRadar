@@ -24,7 +24,7 @@ x-smoke-environment: &smoke-environment
   DISCOVERY_INTERVAL_HOURS: "0"
   DISCOVERY_NEW_ONLY: "false"
   EPINEWS_REQUIRE_APPROVAL: "false"
-  RELEVANCE_FILTER_URL: ""
+  RELEVANCE_FILTER_URL: https://classifier.fixture
   EMBEDDING_MODEL: ""
   SOCIAL_WEBHOOK_URLS: ""
   NEWSLETTER_WEEKDAY: ""

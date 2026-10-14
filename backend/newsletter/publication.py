@@ -25,6 +25,7 @@ from newsletter.db import connect, record_event
 from newsletter import assessment
 from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
 from newsletter.services import ServiceError
+from newsletter.screening import check_relevance, relevance_configuration, RELEVANCE_VERSION, MIN_HEALTH_CONFIDENCE
 
 
 def enabled():
@@ -35,15 +36,15 @@ def ghost_only():
     return os.getenv("EPINEWS_GHOST_ONLY", "false").lower() == "true"
 
 
-def compact_assessment_tags(current, *, enabled, expired):
+def compact_assessment_tags(current, *, enabled):
     """None defers handoff; tags describe only the original generated snapshot."""
     prefix = "jev-original-snapshot-"
-    if enabled and current and current["status"] == "complete":
+    if (enabled and current and current["status"] == "complete" and current["eligible"]
+            and current["fidelity_verdict"] == "draftable"
+            and current["fidelity_confidence"] >= assessment.MIN_FIDELITY_CONFIDENCE):
         return [prefix + "verdict-" + current["fidelity_verdict"].replace("_", "-"),
-                prefix + f"score-{current['overall_score']:.2f}".replace(".", "-"),
+                prefix + assessment.RUBRIC_VERSION,
                 prefix + f"confidence-{current['fidelity_confidence']:.2f}".replace(".", "-")]
-    if not enabled or expired or (current and current["status"] == "failed"):
-        return [prefix + "unavailable"]
     return None
 
 
@@ -357,29 +358,50 @@ def process_publication(story_id=None):
                 if post:
                     finish(db, row, token, post)
                     return True
-                if row["ghost_only"] and row["assessment_tags"] is None:
-                    current = db.execute("""SELECT a.status,a.fidelity_verdict,a.overall_score,a.fidelity_confidence,
-                        clock_timestamp()>=p.created_at+interval '5 minutes' AS expired
+                relevance = relevance_configuration()
+                if relevance is None:
+                    raise ServiceError("Health classifier disabled; delivery held for retry")
+                job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
+                if (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
+                        or job["relevance"] < MIN_HEALTH_CONFIDENCE):
+                    skip, score = check_relevance(client, job, relevance)
+                    if skip:
+                        raise ServiceError("Health classifier rejected initial delivery")
+                    db.execute("""UPDATE newsletter_jobs SET relevance=%s,relevance_version=%s WHERE id=%s
+                        AND EXISTS (SELECT 1 FROM newsletter_publications WHERE story_id=%s AND claim_token=%s
+                            AND status='processing' AND lease_until>clock_timestamp())""",
+                        (score, RELEVANCE_VERSION, job["id"], row["story_id"], token))
+                if row["ghost_only"] or row["ghost_status"] == "draft":
+                    current = db.execute("""SELECT a.status,a.fidelity_verdict,a.eligible,a.fidelity_confidence
                         FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
-                        LEFT JOIN LATERAL (SELECT status,fidelity_verdict,overall_score,fidelity_confidence
+                        LEFT JOIN LATERAL (SELECT status,fidelity_verdict,eligible,fidelity_confidence
                             FROM newsletter_assessments WHERE story_id=s.id AND story_revision=s.revision
                             AND model=%s AND rubric_version=%s ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
                         WHERE p.story_id=%s""",
                         (assessment.configured_model(), assessment.RUBRIC_VERSION, row["story_id"])).fetchone()
-                    tags = compact_assessment_tags(current, enabled=assessment.enabled(),
-                                                   expired=current["expired"])
+                    tags = compact_assessment_tags(current, enabled=assessment.enabled())
                     with db.transaction():
                         if tags is None:
+                            rejected = bool(assessment.enabled() and current and current["status"] == "complete"
+                                and current["fidelity_verdict"] == "non_draftable"
+                                and current["fidelity_confidence"] >= assessment.MIN_FIDELITY_CONFIDENCE)
                             # Release the claim and move behind other due deliveries, without consuming a retry.
-                            db.execute("""UPDATE newsletter_publications SET status='pending',claim_token=NULL,
+                            held = db.execute("""UPDATE newsletter_publications SET status=%s,claim_token=NULL,
                                 lease_until=NULL,attempts=attempts-1,
-                                available_at=LEAST(clock_timestamp()+interval '15 seconds',created_at+interval '5 minutes')
+                                error=%s,
+                                available_at=clock_timestamp()+interval '30 seconds'
                                 WHERE story_id=%s AND claim_token=%s AND status='processing'
-                                AND lease_until>clock_timestamp()""", (row["story_id"], token))
+                                AND lease_until>clock_timestamp() RETURNING story_id""",
+                                ("blocked" if rejected else "pending",
+                                 "Jev rejected initial draft: non_draftable" if rejected else
+                                 "Jev draftability gate held: positive current assessment required", row["story_id"], token)).fetchone()
+                            if held and rejected:
+                                record_event(db, row["job_id"], "publication_blocked", revision=row["revision"],
+                                             detail="jev_non_draftable")
                             return True
                         saved = db.execute("""UPDATE newsletter_publications SET assessment_tags=%s
                             WHERE story_id=%s AND claim_token=%s AND status='processing'
-                            AND lease_until>clock_timestamp() AND assessment_tags IS NULL RETURNING assessment_tags""",
+                            AND lease_until>clock_timestamp() RETURNING assessment_tags""",
                             (tags, row["story_id"], token)).fetchone()
                         if not saved:
                             return True
@@ -396,11 +418,17 @@ def process_publication(story_id=None):
                 # Lock snapshot then outbox before recording the creation barrier.
                 with db.transaction():
                     story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
-                        c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
+                        j.relevance,j.relevance_version,c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
                         JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s FOR UPDATE OF s""",
                                        (row["story_id"],)).fetchone()
                     if len(story["headline"]) > 255:
                         raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
+                    if (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
+                            or story["relevance"] is None or story["relevance"] < MIN_HEALTH_CONFIDENCE):
+                        raise ServiceError("Health classifier pass unavailable; delivery held for retry")
+                    if (row["ghost_only"] or row["ghost_status"] == "draft") and (
+                            not assessment.enabled() or not assessment.assessment_status(db, row["story_id"])["eligible"]):
+                        raise ServiceError("Jev decision changed; delivery held for retry")
                     owned = db.execute("""UPDATE newsletter_publications SET mutation_pending=true,sent_revision=revision
                         WHERE story_id=%s AND claim_token=%s AND status='processing' AND lease_until>clock_timestamp()
                         RETURNING sent_revision""", (row["story_id"], token)).fetchone()

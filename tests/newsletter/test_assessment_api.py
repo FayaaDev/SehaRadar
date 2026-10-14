@@ -43,13 +43,13 @@ class AssessmentApiTests(unittest.TestCase):
     def retry(self, story, **kwargs):
         return self.api.post(f'/api/stories/{story["id"]}/assessment/retry', **kwargs)
 
-    def complete(self, db, scores=(3, 3, 3), *, verdict="supported", confidence=0.9):
+    def complete(self, db, scores=(3, 3), *, verdict="draftable", confidence=0.9):
         claim = a.claim_assessment(db)
         self.assertIsNotNone(claim)
         a.finish_assessment(db, claim, {
             "fidelity": {"choice": verdict, "confidence": confidence},
-            "scores": {name: {"score": score} for name, score in zip(a.WEIGHTS, scores)},
-            "eligible": verdict == "supported" and confidence >= 0.7})
+            "scores": {name: {"score": score} for name, score in zip(a.RUBRICS, scores)},
+            "eligible": verdict == "draftable" and confidence >= 0.7})
         return claim
 
     def test_auth_and_request_validation(self):
@@ -102,8 +102,8 @@ class AssessmentApiTests(unittest.TestCase):
             db.execute("UPDATE newsletter_stories SET headline='Historical correction',revision=2 WHERE id=%s",
                        (story["id"],))
             a.freeze_assessment(db, story["id"])
-            a.finish_assessment(db, claim, {"fidelity": {"choice": "supported", "confidence": 0.9},
-                "scores": {name: {"score": 4} for name in a.WEIGHTS}, "eligible": True})
+            a.finish_assessment(db, claim, {"fidelity": {"choice": "draftable", "confidence": 0.9},
+                "scores": {name: {"score": 4} for name in a.RUBRICS}, "eligible": True})
             old = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone()
             self.assertFalse(old["eligible"])
             self.assertEqual(old["brief"]["headline"], "Headline")
@@ -136,7 +136,7 @@ class AssessmentApiTests(unittest.TestCase):
             self.complete(db)
         result = self.listed(story)["assessment"]
         self.assertEqual((result["status"], result["fidelity_verdict"], result["overall_score"]),
-                         ("complete", "supported", 75))
+                         ("complete", "draftable", None))
         self.assertEqual(result["fidelity_confidence"], 0.9)
         self.assertTrue(result["eligible"])
         self.assertIsNotNone(result["completed_at"])
@@ -191,16 +191,16 @@ class AssessmentApiTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchall(), jobs)
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications").fetchone()["n"], 0)
 
-    def test_recommended_total_evidence_significance_id_retains_every_story(self):
+    def test_recommended_significance_id_retains_every_story(self):
         with connect() as db:
             rows = []
-            # First two tie on total/evidence; significance breaks tie. Next ties break on ID.
-            for scores in ((3, 2, 3.4), (3, 3, 2), (3, 3, 2), (2, 4, 2.2), (4, 4, 4)):
+            # Significance is descriptive ranking, never a draftability threshold.
+            for scores in ((2, 3.4), (3, 2), (3, 2), (1, 2.2), (4, 4)):
                 story, row = self.queued(db)
                 rows.append(story)
                 self.complete(db, scores)
             flagged, row = self.queued(db)
-            self.complete(db, (4, 4, 4), verdict="needs_correction")
+            self.complete(db, (4, 4), verdict="non_draftable")
             low, row = self.queued(db)
             self.complete(db, (4, 4, 4), confidence=0.6)
             missing = self.story(db)

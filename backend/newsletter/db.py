@@ -19,7 +19,7 @@ Event = Literal[
 ]
 EVENTS = frozenset(Event.__args__)
 EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
-                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled"))
+                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable"))
 
 
 # Public-health topics seeded once on a fresh database; editors own them afterwards.
@@ -75,10 +75,10 @@ def enqueue_assessment(db, story_id: int, story_revision: int, *, model: str,
     """Return durable row (including original inputs on replay), or None if ineligible.
 
     Caller supplies bounded, JSON-compatible inputs and a stable UUID for each explicit
-    reassessment. Automatic work requires a pending story created after activation;
-    explicit requests may assess historical pending stories. Neither path changes review
-    or publication state. Call within the story-edit transaction for atomic enqueue.
-    Acquire advisory lock 710301 before locking the story in that transaction.
+    reassessment. Automatic work covers pending post-activation snapshots or existing
+    undelivered draft intent; explicit requests may assess historical pending stories.
+    Neither path changes snapshots or creates publication intent. Acquire advisory
+    lock 710301 before locking the story in the caller's transaction.
     """
     state = {"source": source, "brief": brief, "context": context}
     serialized = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -87,8 +87,10 @@ def enqueue_assessment(db, story_id: int, story_revision: int, *, model: str,
         db.execute("SELECT pg_advisory_xact_lock(710301)")
         story = db.execute("""SELECT s.id FROM newsletter_stories s
             CROSS JOIN newsletter_state n WHERE s.id=%s AND s.revision=%s
-            AND s.review_status='pending' AND n.id=1
-            AND (%s::uuid IS NOT NULL OR s.created_at >= n.assessment_activated_at)
+            AND s.review_status IN ('pending','approved') AND n.id=1
+            AND ((s.review_status='pending' AND (%s::uuid IS NOT NULL OR s.created_at >= n.assessment_activated_at))
+                OR EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id
+                    AND p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending))
             FOR UPDATE OF s""", (story_id, story_revision, request_id)).fetchone()
         if story is None:
             return None
@@ -260,6 +262,17 @@ def initialize():
             CREATE UNIQUE INDEX IF NOT EXISTS newsletter_assessments_automatic
                 ON newsletter_assessments(story_id,story_revision,model,rubric_version)
                 WHERE request_id IS NULL;
+            ALTER TABLE newsletter_assessments DROP CONSTRAINT IF EXISTS newsletter_assessments_fidelity_verdict_check;
+            ALTER TABLE newsletter_assessments ADD CONSTRAINT newsletter_assessments_fidelity_verdict_check
+                CHECK (fidelity_verdict IN ('supported','needs_correction','insufficient_evidence','draftable','non_draftable'));
+            ALTER TABLE newsletter_assessments DROP CONSTRAINT IF EXISTS newsletter_assessments_check;
+            ALTER TABLE newsletter_assessments ADD CONSTRAINT newsletter_assessments_check
+                CHECK (status <> 'complete' OR (fidelity_verdict IS NOT NULL
+                    AND fidelity_confidence IS NOT NULL
+                    AND (evidence_score IS NOT NULL OR rubric_version='draftability-v1')
+                    AND significance_score IS NOT NULL AND updates_score IS NOT NULL
+                    AND eligible IS NOT NULL AND result IS NOT NULL AND completed_at IS NOT NULL));
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS relevance_version text;
             CREATE INDEX IF NOT EXISTS newsletter_assessments_ready
                 ON newsletter_assessments(status,available_at);
             CREATE INDEX IF NOT EXISTS newsletter_assessments_story

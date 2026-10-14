@@ -1,4 +1,4 @@
-"""Read-only newsletter-only privacy checks on retained Ghost-only smoke.
+"""Read-only public-news/internal-tag privacy checks on retained Ghost-only smoke.
 
 Run in the smoke backend with /checks mounted, existing smoke_state, and the
 isolated GHOST_CONTENT_API_KEY in environment. Never prints either API key.
@@ -63,7 +63,7 @@ def check():
             'order': 'published_at DESC', 'limit': 'all', 'formats': 'html', 'include': 'tags,authors'})
         individuals = publication.request(client, 'GET', '', params={'filter': 'status:published+type:post+tag:-weekly-newsletter',
             'limit': 'all', 'formats': 'html', 'include': 'tags,authors'})
-        assert any(p['id'] == post['id'] for p in individuals), 'Retained fixture must exercise a private published article'
+        assert any(p['id'] == post['id'] for p in individuals), 'Retained fixture must exercise a public published article'
         internal = {t['slug']: t for p in [*individuals, *issues] for t in p['tags'] if t['visibility'] == 'internal'}
         internal = list(internal.values())
         assert any(t['slug'].startswith('jev-original-snapshot-') for t in internal)
@@ -74,7 +74,7 @@ def check():
             '/page/2/', '/search/', '/p/preview-token/', '/tag/weekly-newsletter/rss/'}
         for individual in individuals:
             path = urlsplit(individual['url']).path
-            private.update((path, path + 'amp/', '/r/' + individual['id'] + '/', '/p/' + individual['uuid'] + '/'))
+            private.update((path + 'amp/', '/r/' + individual['id'] + '/', '/p/' + individual['uuid'] + '/'))
             for tag in individual['tags']:
                 private.update(('/tag/' + tag['slug'] + '/', '/tag/' + tag['slug'] + '/rss/'))
         for item in [*individuals, *issues]:
@@ -86,14 +86,17 @@ def check():
                 assert response.status_code == 404, ('private surface', method, index, response.status_code)
                 assert 'jev-original-snapshot-' not in response.text
                 assert all(t['slug'] not in response.text and t['name'] not in response.text for t in internal)
-        print(f'PASS: {len(private) * 4} private individual/article/preview/AMP/short-link/topic/author/feed/sitemap/discovery requests denied; GET/HEAD/POST/OPTIONS', flush=True)
+        print(f'PASS: {len(private) * 4} private preview/AMP/short-link/topic/author/feed/sitemap/discovery requests denied; GET/HEAD/POST/OPTIONS', flush=True)
 
         def public_page(path, route_class):
             response = client.get(UI + path)
             assert response.status_code == 200, (path, response.status_code)
             text = html.unescape(response.text)
             assert 'jev-original-snapshot-' not in text, path
-            assert all(t['slug'] not in text and t['name'] not in text for t in internal), path
+            # Uploaded image filenames historically contain the delivery identity;
+            # public media is allowed, while tag labels/classes/metadata remain private.
+            tag_text = re.sub(r'/content/images/[^\s"\'<>]+', '', text)
+            assert all(t['slug'] not in tag_text and t['name'] not in tag_text for t in internal), path
             metadata = re.findall(r'<meta\b[^>]*>', response.text)
             structured = re.findall(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>', response.text, re.S)
             assert metadata and structured, path
@@ -111,6 +114,9 @@ def check():
                 assert 'jev-original-snapshot-' not in css.text
             return parsed, text
 
+        for individual in individuals:
+            public_page(urlsplit(individual['url']).path, 'post-template')
+        print(f'PASS: {len(individuals)} human-published articles expose no internal Jev or identity tags', flush=True)
         root, text = public_page('/', 'home-template')
         assert 'النشرة الوبائية الاسبوعية' in text and 'النشرات السابقة' in text
         if issues:

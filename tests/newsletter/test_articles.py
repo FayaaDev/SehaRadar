@@ -63,7 +63,7 @@ class ArticleTests(unittest.TestCase):
             "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
             "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
-            "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
+            "RELEVANCE_FILTER_URL": "https://classifier.test", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
         })
         cls.env.start()
         with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as db:
@@ -79,6 +79,9 @@ class ArticleTests(unittest.TestCase):
             cls.env.stop()
 
     def setUp(self):
+        classifier = patch("newsletter.worker.check_relevance", return_value=(False, 0.95))
+        classifier.start()
+        self.addCleanup(classifier.stop)
         with connect() as db:
             db.execute("TRUNCATE newsletter_sources,newsletter_columns,newsletter_state RESTART IDENTITY CASCADE")
         initialize()

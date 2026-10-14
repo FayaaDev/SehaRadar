@@ -44,19 +44,16 @@ class GhostProtocolTests(unittest.TestCase):
                 os.environ["EPINEWS_GHOST_ONLY"] = value
                 self.assertEqual(ghost_only(), expected)
 
-    def test_original_assessment_tags_and_bounded_fallback(self):
-        complete = {"status": "complete", "fidelity_verdict": "needs_correction",
-                    "overall_score": 2.75, "fidelity_confidence": 0.91}
-        self.assertEqual(compact_assessment_tags(complete, enabled=True, expired=False), [
-            "jev-original-snapshot-verdict-needs-correction", "jev-original-snapshot-score-2-75",
+    def test_original_assessment_tags_require_positive_decision(self):
+        complete = {"status": "complete", "fidelity_verdict": "draftable",
+                    "eligible": True, "fidelity_confidence": 0.91}
+        self.assertEqual(compact_assessment_tags(complete, enabled=True), [
+            "jev-original-snapshot-verdict-draftable", "jev-original-snapshot-draftability-v1",
             "jev-original-snapshot-confidence-0-91"])
         for current in (None, {"status": "pending"}, {"status": "processing"}):
-            self.assertIsNone(compact_assessment_tags(current, enabled=True, expired=False))
-            self.assertEqual(compact_assessment_tags(current, enabled=True, expired=True),
-                             ["jev-original-snapshot-unavailable"])
+            self.assertIsNone(compact_assessment_tags(current, enabled=True))
         for current, enabled in (({"status": "failed"}, True), (complete, False)):
-            self.assertEqual(compact_assessment_tags(current, enabled=enabled, expired=False),
-                             ["jev-original-snapshot-unavailable"])
+            self.assertIsNone(compact_assessment_tags(current, enabled=enabled))
 
     def test_optional_image_generation_without_usable_credentials(self):
         for status in (None, 401, 403, 503):
@@ -242,7 +239,7 @@ class PublicationTests(unittest.TestCase):
             "LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "",
             # Legacy cadence for existing suites; dedicated tests cover the defaults.
             "DISCOVERY_INTERVAL_HOURS": "0", "DISCOVERY_NEW_ONLY": "false", "EPINEWS_REQUIRE_APPROVAL": "false",
-            "RELEVANCE_FILTER_URL": "", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
+            "RELEVANCE_FILTER_URL": "https://classifier.test", "EMBEDDING_MODEL": "", "SOCIAL_WEBHOOK_URLS": "", "IMAGE_OUTPUT_FORMAT": "",
             "EPINEWS_GHOST_ONLY": "false", "ASSESSMENT_ENABLED": "false",
         })
         cls.env.start()
@@ -281,10 +278,12 @@ class PublicationTests(unittest.TestCase):
 
     def client(self, **kwargs):
         self.assertFalse(kwargs["follow_redirects"])
-        self.assertEqual(kwargs["timeout"], 30)
+        self.assertIn(kwargs["timeout"], (30, 60))
         return REAL_CLIENT(transport=httpx.MockTransport(self.respond), **kwargs)
 
     def respond(self, request):
+        if request.url.host == "classifier.test":
+            return httpx.Response(200, json={"results": [{"label": "public health, medicine or health care", "confidence": 0.95}]})
         self.assertEqual(request.url.host, "ghost")
         self.assertEqual(request.headers["Host"], "news.test:8443")
         self.assertEqual(request.headers["X-Forwarded-Host"], "news.test:8443")
@@ -447,8 +446,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(self.api.post(f"/api/stories/{story['id']}/{action}").status_code, 410)
         self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json={}).status_code, 410)
         self.assertTrue(process_publication(story_id=story["id"]))
-        self.assertEqual(self.remote["status"], "draft")
-        self.assertEqual(self.row(story)["assessment_tags"], ["jev-original-snapshot-unavailable"])
+        self.assertIsNone(self.remote)
+        self.assertIsNone(self.row(story)["assessment_tags"])
         self.assertEqual(self.review(story)["review_status"], "pending")
         self.assertIsNone(self.review(story)["reviewed_at"])
 
@@ -460,8 +459,8 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(assessment.enqueue_new_assessments(db), 1)
             claimed = assessment.claim_assessment(db)
             result = {"model": assessment.DEFAULT_MODEL, "rubric_version": assessment.RUBRIC_VERSION,
-                      "fidelity": {"choice": "supported", "confidence": 0.9},
-                      "scores": {name: {"score": 3} for name in assessment.WEIGHTS}, "eligible": True}
+                      "fidelity": {"choice": "draftable", "confidence": 0.9},
+                      "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}
             self.assertIsNotNone(assessment.finish_assessment(db, claimed, result))
             self.assertTrue(assessment.assessment_status(db, story["id"])["eligible"])
         return story
@@ -474,16 +473,19 @@ class PublicationTests(unittest.TestCase):
             self.assertTrue(process_publication(story_id=story["id"]))
             first = json.loads(self.calls[-1].content)["posts"][0]
             tags = self.row(story)["assessment_tags"]
-            self.assertEqual(tags, ["jev-original-snapshot-verdict-supported", "jev-original-snapshot-score-75-00",
+            self.assertEqual(tags, ["jev-original-snapshot-verdict-draftable", "jev-original-snapshot-draftability-v1",
                                     "jev-original-snapshot-confidence-0-90"])
             self.assertFalse(self.row(story)["mutation_pending"])
             initialize()
             self.assertEqual(self.row(story)["assessment_tags"], tags)
-            # A new assessment/model setting cannot alter the frozen initial write metadata.
+            # A cached tag cannot bypass a changed model after a proven non-write.
             with patch.dict(os.environ, {"TYPESAFE_MODEL": "changed-model"}):
                 self.mode = "ok"
                 self.due(story)
                 self.assertTrue(process_publication(story_id=story["id"]))
+                self.assertIsNone(self.remote)
+            self.due(story)
+            self.assertTrue(process_publication(story_id=story["id"]))
             second = json.loads(self.calls[-1].content)["posts"][0]
             self.assertEqual(first["tags"], second["tags"])
             self.assertNotIn("jev-original", second["html"])
@@ -494,7 +496,7 @@ class PublicationTests(unittest.TestCase):
             self.assertFalse(process_publication(story_id=story["id"]))
             self.assertEqual(len(self.calls), before)
 
-    def test_assessment_wait_releases_claim_and_expires_without_blocking_others(self):
+    def test_assessment_wait_releases_claim_without_timeout_bypass_or_blocking_others(self):
         with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
             self.activate()
             waiting = self.generate()
@@ -515,14 +517,14 @@ class PublicationTests(unittest.TestCase):
                 db.execute("UPDATE newsletter_publications SET created_at=now()-interval '5 minutes',available_at=now() WHERE story_id=%s",
                            (waiting["id"],))
             self.assertTrue(process_publication(story_id=waiting["id"]))
-            self.assertEqual(self.row(waiting)["assessment_tags"], ["jev-original-snapshot-unavailable"])
-            self.assertEqual(self.remote["status"], "draft")
+            self.assertIsNone(self.row(waiting)["assessment_tags"])
+            self.assertIsNone(self.remote)
 
     def test_scoped_delivery_recovery_and_uncertainty_never_touch_other_rows(self):
         self.activate()
         other = self.generate()
-        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
-            story = self.generate()
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
+            story = self.assessed_draft()
         with connect() as db:
             db.execute("""UPDATE newsletter_publications SET status='processing',claim_token=%s,
                 lease_until=now()-interval '1 second' WHERE story_id=%s""", (uuid4(), other["id"]))
@@ -530,7 +532,8 @@ class PublicationTests(unittest.TestCase):
                 lease_until=now()-interval '1 second' WHERE story_id=%s""", (uuid4(), story["id"]))
         before = self.row(other)
         self.mode = "timeout-before"
-        self.assertTrue(process_publication(story_id=story["id"]))
+        with patch.dict(os.environ, {"ASSESSMENT_ENABLED": "true"}):
+            self.assertTrue(process_publication(story_id=story["id"]))
         self.assertTrue(self.row(story)["mutation_pending"])
         self.assertEqual(self.row(other), before)
         tags = self.row(story)["assessment_tags"]
@@ -544,7 +547,7 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(process_publication(story_id=9223372036854775807))
         self.assertEqual(self.row(other), before)
 
-    def test_current_failed_assessment_hands_off_but_stale_completed_result_waits(self):
+    def test_current_failed_and_stale_completed_assessments_hold(self):
         with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
                                      "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
             story = self.assessed_draft()
@@ -558,7 +561,89 @@ class PublicationTests(unittest.TestCase):
                            (failed["id"],))
             self.due(story)
             self.assertTrue(process_publication(story_id=story["id"]))
-            self.assertEqual(self.row(story)["assessment_tags"], ["jev-original-snapshot-unavailable"])
+            self.assertIsNone(self.row(story)["assessment_tags"])
+            self.assertIsNone(self.remote)
+
+    def test_jev_rejects_even_high_scores_and_retry_cannot_bypass(self):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
+            story = self.assessed_draft()
+            with connect() as db:
+                assessment.freeze_assessment(db, story["id"], request_id=uuid4())
+                claimed = assessment.claim_assessment(db)
+                assessment.finish_assessment(db, claimed, {
+                    "fidelity": {"choice": "non_draftable", "confidence": 0.9},
+                    "scores": {name: {"score": 4} for name in assessment.RUBRICS}, "eligible": False})
+                snapshot = db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone()
+            for _ in range(2):
+                self.api.post(f"/api/stories/{story['id']}/publication/retry")
+                self.assertTrue(process_publication(story_id=story["id"]))
+                self.assertEqual(self.row(story)["status"], "blocked")
+                self.assertIn("non_draftable", self.row(story)["error"])
+                self.assertFalse(self.row(story)["mutation_pending"])
+                self.assertIsNone(self.remote)
+            self.image_generator.assert_not_called()
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), snapshot)
+                assessment.freeze_assessment(db, story["id"], request_id=uuid4())
+                assessment.finish_assessment(db, assessment.claim_assessment(db), {
+                    "fidelity": {"choice": "draftable", "confidence": 0.7},
+                    "scores": {name: {"score": 2} for name in assessment.RUBRICS}, "eligible": True})
+            self.api.post(f"/api/stories/{story['id']}/publication/retry")
+            self.assertTrue(process_publication(story_id=story["id"]))
+            self.assertEqual(self.remote["status"], "draft")
+
+    def test_legacy_pass_and_cached_tags_cannot_authorize_new_delivery(self):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
+            self.activate()
+            story = self.generate()
+            with connect() as db:
+                with patch.object(assessment, "RUBRIC_VERSION", "health-v3"):
+                    assessment.freeze_assessment(db, story["id"], request_id=uuid4())
+                db.execute("""UPDATE newsletter_assessments SET status='complete',fidelity_verdict='supported',
+                    fidelity_confidence=1,evidence_score=4,significance_score=4,updates_score=4,
+                    eligible=true,result='{}',completed_at=now() WHERE story_id=%s""", (story["id"],))
+                db.execute("""UPDATE newsletter_publications SET assessment_tags=ARRAY['jev-original-snapshot-unavailable'],
+                    created_at=now()-interval '1 day' WHERE story_id=%s""", (story["id"],))
+                db.execute("UPDATE newsletter_jobs SET relevance=1,relevance_version=NULL WHERE id=%s", (story["job_id"],))
+            with patch("newsletter.publication.check_relevance", side_effect=ServiceError("Classifier unavailable")) as classifier:
+                process_publication(story_id=story["id"])
+                classifier.assert_called_once()
+            self.assertIsNone(self.remote)
+            self.due(story)
+            process_publication(story_id=story["id"])
+            self.assertIsNone(self.remote)
+            self.assertEqual(self.row(story)["status"], "pending")
+            with connect() as db:
+                self.assertEqual(assessment.enqueue_new_assessments(db), 1)
+
+    def test_disabled_classifier_and_new_assessment_during_upload_hold_delivery(self):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true"}):
+            story = self.assessed_draft()
+            with patch.dict(os.environ, {"RELEVANCE_FILTER_URL": ""}):
+                process_publication(story_id=story["id"])
+            self.assertIsNone(self.remote)
+            self.image_generator.assert_not_called()
+            def supersede():
+                with connect() as db:
+                    assessment.freeze_assessment(db, story["id"], request_id=uuid4())
+            self.on_upload = supersede
+            self.due(story)
+            process_publication(story_id=story["id"])
+            self.assertIsNone(self.remote)
+            self.assertFalse(self.row(story)["mutation_pending"])
+
+    def test_classifier_pass_rechecked_before_write_barrier(self):
+        self.activate()
+        story = self.generate()
+        def invalidate():
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET relevance_version=NULL WHERE id=%s", (story["job_id"],))
+        self.on_upload = invalidate
+        process_publication(story_id=story["id"])
+        self.assertIsNone(self.remote)
+        self.assertFalse(self.row(story)["mutation_pending"])
+        self.assertEqual(self.row(story)["status"], "failed")
+        self.assertIn("classifier pass", self.row(story)["error"])
 
     def test_expired_publication_claim_cannot_freeze_assessment_or_write(self):
         with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true"}):
@@ -614,7 +699,7 @@ class PublicationTests(unittest.TestCase):
                 VALUES (%s,%s,1,%s)""", (story["id"], uuid4(), status))
 
     def test_historical_draft_intent_preserves_content_and_reconciles_published_handoff(self):
-        with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true"}):
+        with patch.dict(os.environ, {"EPINEWS_REQUIRE_APPROVAL": "true", "ASSESSMENT_ENABLED": "true"}):
             self.activate()
             story = self.generate()
             with connect() as db:
@@ -624,6 +709,12 @@ class PublicationTests(unittest.TestCase):
                 db.execute("UPDATE newsletter_stories SET headline=%s,body=%s,column_id=%s WHERE id=%s",
                            (edit["headline"], edit["body"], other, story["id"]))
             self.historical_intent(story)
+            with connect() as db:
+                assessment.enqueue_new_assessments(db)
+            with patch("newsletter.assessment.assess", return_value={
+                    "fidelity": {"choice": "draftable", "confidence": 0.9},
+                    "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}):
+                assessment.process_assessment()
             self.assertEqual(self.api.patch(f"/api/stories/{story['id']}", json=edit).status_code, 410)
             self.assertEqual(self.row(story)["ghost_status"], "draft")
             self.assertTrue(process_publication())
@@ -636,6 +727,12 @@ class PublicationTests(unittest.TestCase):
             # An editor may publish the draft before EpiNews confirms the handoff.
             later = self.generate()
             self.historical_intent(later)
+            with connect() as db:
+                assessment.enqueue_new_assessments(db)
+            with patch("newsletter.assessment.assess", return_value={
+                    "fidelity": {"choice": "draftable", "confidence": 0.9},
+                    "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}):
+                assessment.process_assessment()
             self.remote = None
             self.mode = "timeout-after"
             process_publication()
@@ -1462,6 +1559,10 @@ class PublicationTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("GHOST_REAL_TEST_STATE"), "Retained newsroom-smoke integration required")
 class RealGhostTests(unittest.TestCase):
     def setUp(self):
+        from assessment_fixture import classifier_request
+        classifier = patch("newsletter.screening.bounded_json", classifier_request)
+        classifier.start()
+        self.addCleanup(classifier.stop)
         self.assertEqual(os.getenv("APP_TOKEN"), "smoke-token")
         state = json.loads(Path(os.environ["GHOST_REAL_TEST_STATE"]).read_text())
         self.env = patch.dict(os.environ, {"GHOST_ADMIN_API_KEY": state["key"], "GHOST_PUBLISHING_ENABLED": "true"})

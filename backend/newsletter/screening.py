@@ -1,11 +1,10 @@
 """Pre-generation screening: health relevance and possible duplicates.
 
-Both checks run after an article is captured and before the model writes a story. Both
-fail open: if a service is down or misconfigured, the article is generated as before, so
-news is never lost to a screening outage.
+Both checks run after capture. Health relevance requires a positive classifier pass;
+unavailable or inconclusive results hold generation for retry. Duplicates remain advisory.
 
 - Relevance: a zero-shot classifier (classifier.dev by default) labels the article; only a
-  confident "not health" answer skips generation. Editors can generate a skipped article.
+  confident "not health" answer skips generation. Retry always rechecks the classifier.
 - Duplicates: a text embedding of the article is compared with articles captured in the last
   days; the closest match above the threshold is shown on the story for the editor to decide.
   Nothing is dropped automatically.
@@ -27,6 +26,8 @@ OTHER = "not about health"
 RELEVANCE_INSTRUCTIONS = ("Decide whether this news article is mainly about public health, disease, medicine, "
                           "health care, health policy or health research.")
 TEXT_LIMIT = 6000
+RELEVANCE_VERSION = "positive-health-v1"
+MIN_HEALTH_CONFIDENCE = 0.7
 
 
 def https_url(name, value):
@@ -99,7 +100,7 @@ def article_text(job):
 
 
 def check_relevance(client, job, config):
-    """Return (skip, confidence). Any failure answers (False, None): generate as usual."""
+    """Return (skip, health confidence); uncertain/unavailable checks raise for retry."""
     url, key, threshold = config
     try:
         result = bounded_json(client, "POST", url + "/v1/classify", limit=256 * 1024, timeout=30,
@@ -107,14 +108,15 @@ def check_relevance(client, job, config):
                                json={"input": article_text(job), "labels": [HEALTH, OTHER],
                                      "instructions": RELEVANCE_INSTRUCTIONS, "share_data": False})["results"][0]
         label, confidence = result["label"], result["confidence"]
-        if label not in (HEALTH, OTHER) or (confidence is not None and not 0 <= float(confidence) <= 1):
+        if label not in (HEALTH, OTHER) or type(confidence) not in (int, float) or not 0 <= confidence <= 1:
             raise ValueError
     except (httpx.HTTPError, httpx.InvalidURL, ServiceError, ValueError, KeyError, IndexError, TypeError):
-        logging.warning("Relevance check unavailable; generating without it")
-        return False, None
-    confidence = None if confidence is None else float(confidence)
-    health = confidence if label == HEALTH or confidence is None else 1 - confidence
-    return label == OTHER and confidence is not None and confidence >= threshold, health
+        raise ServiceError("Health classifier unavailable; retry scheduled") from None
+    if label == OTHER and confidence >= threshold:
+        return True, 1 - confidence
+    if label == HEALTH and confidence >= MIN_HEALTH_CONFIDENCE:
+        return False, confidence
+    raise ServiceError("Health classifier inconclusive; retry scheduled")
 
 
 def embed(client, job, config):

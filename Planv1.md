@@ -67,17 +67,42 @@ does not establish blanket admin-retirement acceptance or close old test-server 
 - Images remain optional. Preserve evidence, attribution, source dates, identities,
   volumes, assessment history, feedback examples and uncertain-write barriers.
 
-### Initial Jev context
+### Initial Jev gate — draftability-v1 (2026-10-15)
 
-- Wait at most five minutes from initial outbox creation for the current snapshot
-  assessment. Completed assessment may hand off immediately; disabled, failed or
-  expired assessment hands off with an explicit unavailable marker. Deferrals must
-  release the claim and allow other due deliveries to proceed.
-- Freeze compact original-snapshot verdict, score and confidence before the first
+- Health/classifier is one positive gate before generation: health label confidence
+  ≥0.7, persisted as `positive-health-v1`. Disabled, failed or uncertain checks retry;
+  confident non-health skips. Retry and historical override flags cannot bypass it.
+- Jev `draftability-v1` explicitly decides `draftable` / `non_draftable`: faithful
+  source-grounded brief AND meaningful public-health significance/substantive news.
+  Routine week-22 influenza/vaccination reporting fails without a consequential change.
+  Significance/updates scores describe the decision; no numeric quality threshold,
+  weighted total or evidence-strength assessment. Confidence ≥0.7 concerns certainty
+  of the decision, not its quality. Confident rejection blocks initial drafts.
+- Disabled, missing, failed, stale or inconclusive Jev checks hold for retry without
+  timeout bypass. Deferrals release claims. Current passes are required even with
+  cached tags; historic `health-v3` decisions cannot pass. Existing undelivered draft
+  intent can receive new assessments without creating historical outboxes. Delivered
+  content and uncertain-write reconciliation remain protected; no snapshot edits.
+- Freeze compact original-snapshot verdict, rubric and confidence before the first
   write barrier. Display through native internal Ghost tags only if public theme,
   feeds, structured metadata and exposed Content API checks confirm privacy.
   Never label this as validation of later Ghost edits or refresh handed-off posts.
   Full results and provenance remain private in PostgreSQL/operator inspection.
+
+### Gate verification
+
+**Gate verification — 2026-10-15:** implemented locally, not deployed remotely.
+Final built backend suite: 250 tests, 248 passed / two real-Ghost tests skipped;
+those two passed separately against isolated real Ghost. Full synthetic smoke
+passed ingestion, renderer/browser boundaries, retries, reconciliation and service
+recreation using `epinews-smoke-draftability-20261015` volumes. Real draft-only
+checks passed disabled/rejected holds, positive reassessment delivery, immutable
+snapshots, weekly inclusion and restart persistence. Public checks passed 256
+private-surface denials, six public articles with no internal tag exposure, weekly
+root/archive, and 2,456 Content API denials. Normal worker stayed Created; smoke
+worker is stopped. Historical fidelity-only live samples cannot calibrate the new
+newsworthiness decision; fresh editor-labelled routine/development pairs remain
+needed. No live-provider quality claim, remote deployment or normal worker resume.
 
 ### Newsletter policy
 
