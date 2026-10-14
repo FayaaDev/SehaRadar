@@ -106,6 +106,40 @@ def check_parser():
     result = renderer.parse_document(f'<article><h1>Release</h1><p>{TEXT}</p><div><p>September 16, 2026</p></div></article>',
                                      'https://source.example/blog/model', 'article')
     assert result['source_published_at'] is None, result
+    # CIDRAP's primary byline is separate from related-story publication times.
+    for day in ('2026-07-02', '2026-08-03', '2026-10-07'):
+        article = f'''<main><div class="node--view-mode-full"><div class="group-left">
+        <div><h1>Vaccine study</h1></div><div class="date-wrapper"><div>
+        <time class="cidrap-publish-time" datetime="{day}T14:44:00-05:00">&nbsp;</time>
+        </div></div><p>{TEXT}</p></div></div>
+        <div><time class="cidrap-publish-time" datetime="2026-10-12T15:35:00-05:00">October 12</time></div></main>'''
+        result = renderer.parse_document(article, 'https://www.cidrap.umn.edu/vaccines/study', 'article')
+        assert result['source_published_at'] == day, result
+        result = renderer.parse_document(article.replace('date-wrapper', 'related-stories'),
+                                         'https://www.cidrap.umn.edu/vaccines/study', 'article')
+        assert result['source_published_at'] is None, result
+        conflicting = article.replace('</div></div><p>',
+            '<time class="cidrap-publish-time" datetime="2026-10-13T12:00:00-05:00"></time></div></div><p>')
+        result = renderer.parse_document(conflicting, 'https://www.cidrap.umn.edu/vaccines/study', 'article')
+        assert result['source_published_at'] is None, result
+        result = renderer.parse_document('<meta property="article:published_time" content="2026-06-01">' + article,
+                                         'https://www.cidrap.umn.edu/vaccines/study', 'article')
+        assert result['source_published_at'] == '2026-06-01', result
+        result = renderer.parse_document(article, 'https://source.example/vaccines/study', 'article')
+        assert result['source_published_at'] is None, result
+    for day in (13, 14):
+        article = f'''<main><div class="com-content-article"><div><h1>Health update</h1></div>
+        <div itemprop="articleBody"><p><img src="photo.jpg"><span>Photo caption</span></p>
+        <p><strong>{day} October 2026, Aden/Cairo, Yemen/Egypt</strong> – {TEXT}</p>
+        <p>12 October 2026, Cairo, Egypt – An earlier event.</p></div></div></main>'''
+        result = renderer.parse_document(article, 'https://www.emro.who.int/media/news/update.html', 'article')
+        assert result['source_published_at'] == f'2026-10-{day}', result
+        for replacement in ('30 February 2026, Cairo – ', 'An event on 14 October 2026, Cairo – ',
+                            '14 October 2026 saw an event. '):
+            result = renderer.parse_document(article.replace(
+                f'<strong>{day} October 2026, Aden/Cairo, Yemen/Egypt</strong> – ', replacement),
+                'https://www.emro.who.int/media/news/update.html', 'article')
+            assert result['source_published_at'] is None, result
     for html in (f'<body><h1>Release</h1>{TEXT}</body>',
                  f'<main><h1>Sign in to continue</h1><p>{TEXT}</p></main>',
                  f'<main><h1>Access denied</h1><p>{TEXT}</p></main>',
