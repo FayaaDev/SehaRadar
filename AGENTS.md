@@ -64,6 +64,8 @@ The Python package remains `newsletter` at `/app/newsletter` inside the applicat
 
 ### Public navigation
 
+**Confirmed routing update — 2026-10-15, deployed to production:** `/` now returns 301 to `/news/`; the latest weekly issue is at `/weekly-newsletter/`, including its navigation link and empty/error states. Archive and article URLs are unchanged. Production persists the two routing scripts as read-only source mounts in its Compose overlay and the navigation partial in its exported production theme. Backup: `/srv/backups/epinews-home-20261015-155811`. Public routing/privacy and 1440/390px rendered checks passed; Ghost is healthy and worker resumed. The root-as-newsletter details below describe the earlier acceptance checkpoint.
+
 Public-news contract, accepted locally on 2026-10-14 before production cutover: public news alongside weekly issues. Scoped acceptance evidence is recorded below, separately from historical newsletter-only checks and pending full admin-retirement acceptance. The entire normal Mac stack now remains stopped; current testing uses smoke.
 
 - **اخبار** (`/news/`): first public tab, listing newest published Ghost posts excluding the `weekly-newsletter` tag, ordered by `published_at desc`. Individual published news URLs are public after human publication in Ghost; drafts and scheduled posts remain private.

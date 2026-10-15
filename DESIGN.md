@@ -170,6 +170,8 @@ This evidence covers the extension only; normal/local rollout remains unauthoriz
 
 ## Current public news and weekly views — 2026-10-14
 
+**2026-10-15 routing update (deployed):** `/` permanently redirects to `/news/`. Latest weekly issue and its navigation link move to `/weekly-newsletter/`, preserving the same layout and empty/error states. Archive stays unchanged. Production news and empty weekly page passed rendered 1440/390px checks without horizontal overflow; the following describes the earlier acceptance checkpoint.
+
 `/news/` reuses the active theme's existing loop rows and native pagination for
 published non-weekly articles, ordered by `published_at desc`. Three tabs appear
 in order: «اخبار» (`/news/`), «النشرة الوبائية الاسبوعية» (`/`, latest published

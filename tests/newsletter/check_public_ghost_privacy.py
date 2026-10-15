@@ -104,7 +104,8 @@ def check():
                 json.loads(data)
             parsed = Classes()
             parsed.feed(response.text)
-            assert route_class in parsed.body, (path, parsed.body)
+            if route_class:
+                assert route_class in parsed.body, (path, parsed.body)
             styles = re.findall(r'<link\b[^>]*href="([^"]+)"[^>]*>', response.text)
             styles = [s for s in styles if '.css' in s]
             assert styles, path
@@ -117,12 +118,15 @@ def check():
         for individual in individuals:
             public_page(urlsplit(individual['url']).path, 'post-template')
         print(f'PASS: {len(individuals)} human-published articles expose no internal Jev or identity tags', flush=True)
-        root, text = public_page('/', 'home-template')
+        redirect = client.get(UI + '/')
+        assert redirect.status_code == 301 and redirect.headers['location'] == '/news/'
+        weekly, text = public_page('/weekly-newsletter/', None)
         assert 'النشرة الوبائية الاسبوعية' in text and 'النشرات السابقة' in text
+        assert '/weekly-newsletter/' in weekly.links
         if issues:
             newest = max(p['published_at'] for p in issues)
-            assert any(p['title'] in root.headings for p in issues if p['published_at'] == newest), 'Root must display latest published issue'
-            assert any('single' in classes for classes in root.articles), 'Root must display a complete issue'
+            assert any(p['title'] in weekly.headings for p in issues if p['published_at'] == newest), 'Weekly page must display latest published issue'
+            assert any('single' in classes for classes in weekly.articles), 'Weekly page must display a complete issue'
             pending, visited, links = ['/tag/weekly-newsletter/'], set(), set()
             while pending:
                 path = pending.pop()
@@ -140,13 +144,11 @@ def check():
                 parsed, _ = public_page(urlsplit(issue['url']).path, 'post-template')
                 assert issue['title'] in parsed.headings
                 assert any('single' in classes for classes in parsed.articles)
-            print(f'PASS: latest published weekly issue at root; {len(issues)} public weekly issues across {len(visited)} archive pages; HTML/classes/metadata/JSON-LD/shared CSS omit internal tags', flush=True)
+            print(f'PASS: latest published issue at /weekly-newsletter/; {len(issues)} public weekly issues across {len(visited)} archive pages; HTML/classes/metadata/JSON-LD/shared CSS omit internal tags', flush=True)
         else:
-            assert 'لم تُنشر نشرة بعد' in text, 'Root must show the genuine empty state'
+            assert 'لم تُنشر نشرة بعد' in text, 'Weekly page must show the genuine empty state'
             assert client.get(UI + '/tag/weekly-newsletter/').status_code == 404
-            print('PASS: genuine empty latest root and legitimate HTTP 404 weekly archive; metadata/JSON-LD/shared CSS omit internal tags', flush=True)
-        redirect = client.get(UI + '/weekly-newsletter/')
-        assert redirect.status_code == 302 and redirect.headers['location'] == '/'
+            print('PASS: genuine empty latest weekly page and legitimate HTTP 404 weekly archive; metadata/JSON-LD/shared CSS omit internal tags', flush=True)
 
         routes = ['posts/' + post['id'] + '/?include=tags', 'posts/?include=tags',
                   'tags/', 'tags/?filter=visibility:internal']

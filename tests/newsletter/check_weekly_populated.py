@@ -52,7 +52,7 @@ def main(markup):
 
 
 def navigation(markup):
-    expected = [('/news/', 'اخبار'), ('/', 'النشرة الوبائية الاسبوعية'),
+    expected = [('/news/', 'اخبار'), ('/weekly-newsletter/', 'النشرة الوبائية الاسبوعية'),
                 ('/tag/weekly-newsletter/', 'النشرات السابقة')]
     menus = [Links(nav).links for nav in re.findall(r'<nav\b[^>]*>(.*?)</nav>', markup, re.S)]
     menus = [links for links in menus if expected[0] in links]
@@ -175,13 +175,15 @@ def run():
         articles = [p for p in posts if p not in issues]
         assert len(issues) >= 2 and articles, 'Populated issues and articles required'
         root = anon.get(base + '/')
+        assert root.status_code == 301 and root.headers['location'] == '/news/'
+        weekly = anon.get(base + '/weekly-newsletter/')
         archive = anon.get(base + '/tag/weekly-newsletter/')
-        assert root.status_code == archive.status_code == 200
-        assert issues[0]['title'] in root.text
-        assert issues[0]['html'] in root.text, 'Latest root must include the complete issue'
-        assert not re.search(r'<div\b[^>]*class="[^"]*\bcover\b', root.text), 'Home cover must not overlay the weekly issue'
-        assert 'private, no-store' in root.headers['cache-control']
-        for response in [root, archive]:
+        assert weekly.status_code == archive.status_code == 200
+        assert issues[0]['title'] in weekly.text
+        assert issues[0]['html'] in weekly.text, 'Latest weekly page must include the complete issue'
+        assert not re.search(r'<div\b[^>]*class="[^"]*\bcover\b', weekly.text), 'Home cover must not overlay the weekly issue'
+        assert 'private, no-store' in weekly.headers['cache-control']
+        for response in [weekly, archive]:
             assert 'النشرة الوبائية الاسبوعية' in response.text and 'النشرات السابقة' in response.text
             assert 'مسودة الاسبوع' not in response.text and 'الرئيسية' not in response.text
             assert 'data-key=' not in response.text
@@ -206,7 +208,7 @@ def run():
                     assert story['source_url'] in page.text, 'Original source link missing'
                     for paragraph in story['body'].split('\n\n'):
                         assert paragraph in page.text, 'Full source article missing from public issue'
-        print(f'PASS: newest published root; archive and {len(issues)} issue URLs; full retained article inclusion; three public navigation tabs', flush=True)
+        print(f'PASS: permanent root redirect to news; newest published weekly page; archive and {len(issues)} issue URLs; full retained article inclusion; three public navigation tabs', flush=True)
 
         denied = ['/rss/', '/sitemap.xml', '/sitemap-posts.xml', '/sitemap-pages.xml',
                   '/sitemap-tags.xml', '/sitemap-authors.xml', '/robots.txt', '/llms.txt', '/llms-full.txt',

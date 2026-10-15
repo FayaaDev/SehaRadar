@@ -30,8 +30,8 @@ function createAccess({Post}) {
         noStore(res);
         if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404);
         if (/^\/(?:rss|sitemap[^/]*|llms[^/]*|robots\.txt|p|r|members|email|unsubscribe|search)(?:\/|$)/.test(route)) return res.sendStatus(404);
-        if (route === '/weekly-newsletter/') return res.redirect(302, '/');
-        if (route === '/' || /^\/news\/(?:page\/[1-9]\d*\/)?$/.test(route) || /^\/tag\/weekly-newsletter\/(?:page\/[1-9]\d*\/)?$/.test(route)) return next();
+        if (route === '/') return res.redirect(301, '/news/');
+        if (route === '/weekly-newsletter/' || /^\/news\/(?:page\/[1-9]\d*\/)?$/.test(route) || /^\/tag\/weekly-newsletter\/(?:page\/[1-9]\d*\/)?$/.test(route)) return next();
         const match = /^\/([^/]+)\/$/.exec(route);
         if (!match) return res.sendStatus(404);
         try {

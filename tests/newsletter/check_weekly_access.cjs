@@ -72,12 +72,14 @@ async function request(route, method = 'GET', query = {}) {
     for (const route of ['/ghost/staff-weekly/', '/ghost/staff-weekly/data', '/ghost/staff-data/', '/ghost/staff-preview/article/']) {
         for (const method of ['GET', 'POST', 'HEAD']) assert.equal((await request(route, method)).res.code, 410);
     }
-    assert((await request('/')).res.next);
+    const root = await request('/');
+    assert.equal(root.res.code, 301);
+    assert.equal(root.res.target, '/news/');
     assert((await request('/news/')).res.next);
     assert((await request('/news/page/2/')).res.next);
     for (const route of ['/news/page/0/', '/news/page/-1/', '/news/page/1.5/', '/news/rss/']) assert.equal((await request(route)).res.code, 404, route);
     assert((await request('/tag/weekly-newsletter/page/2/')).res.next);
-    assert.equal((await request('/weekly-newsletter/')).res.target, '/');
+    assert((await request('/weekly-newsletter/')).res.next);
     assert(queries > 5);
     console.log('Weekly route boundary: public classification, revocation, native session gating, bypass routes, pagination and final no-store passed');
 })().catch(err => {console.error(err); process.exitCode = 1;});

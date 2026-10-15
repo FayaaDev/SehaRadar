@@ -276,7 +276,7 @@ def verify(state, *, retained=False):
     expected = set(state["initial_posts"]) | set(state["published"].values())
     actual = {p["id"] for p in remote}
     assert expected <= actual and (retained or actual == expected), "Missing, unexpected or duplicate Ghost posts"
-    page = request(UI + "/")
+    page = request(UI + "/weekly-newsletter/")
     assert 'lang="ar"' in page and 'dir="rtl"' in page
     news = request(UI + "/news/")
     assert 'lang="ar"' in news and 'dir="rtl"' in news and "newsroom-pagination" in news

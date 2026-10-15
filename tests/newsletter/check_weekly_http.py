@@ -23,12 +23,14 @@ def read(route, cookie=None):
 
 
 status, headers, body = read("/")
+assert status == 301 and headers["Location"] == "/news/"
+status, headers, body = read("/weekly-newsletter/")
 assert status == 200, status
 assert "private, no-store" in headers["Cache-Control"]
 assert "النشرة الوبائية الاسبوعية" in body and "النشرات السابقة" in body
 assert "الرئيسية" not in body and "مسودة الاسبوع" not in body
 assert "data-key=" not in body
-assert body.index('/news/\">اخبار') < body.index('/\">النشرة الوبائية الاسبوعية') < body.index('/tag/weekly-newsletter/\">النشرات السابقة')
+assert body.index('/news/\">اخبار') < body.index('/weekly-newsletter/\">النشرة الوبائية الاسبوعية') < body.index('/tag/weekly-newsletter/\">النشرات السابقة')
 status, headers, body = read('/news/')
 assert status == 200, status
 assert '<h1 class="single-title">اخبار</h1>' in body
@@ -47,9 +49,7 @@ for route in ["/ghost/staff-weekly/", "/ghost/staff-data/", "/ghost/staff-previe
 for route in ["/admin", "/admin/", "/admin/deep/link", "/admin/assets/main.js"]:
     status, headers, _ = read(route)
     assert status == 308 and headers["Location"] == "/ghost/", route
-status, headers, _ = read("/weekly-newsletter/")
-assert status == 302 and headers["Location"] == "/"
 assert read("/ghost/")[0] == 200
 assert read("/health")[0] == 200
 assert read("/assets/built/screen.css")[0] == 200
-print("Live anonymous routing: three public tabs, news feed, latest-only root, retired staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")
+print("Live anonymous routing: permanent root redirect to news, three public tabs, news feed, latest-only weekly page, retired staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")

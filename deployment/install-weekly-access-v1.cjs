@@ -5,12 +5,14 @@ const routesFile = '/var/lib/ghost/content/settings/routes.yaml';
 const originalRoutes = fs.existsSync(routesFile) ? fs.readFileSync(routesFile, 'utf8') : null;
 const routes = originalRoutes ? yaml.load(originalRoutes) : {routes: null, taxonomies: {tag: '/tag/{slug}/', author: '/author/{slug}/'}};
 const collections = routes.collections || {};
+const weeklyCollection = collections['/weekly-newsletter/'] || collections['/'];
+delete collections['/'];
 const newsCollection = {permalink: '/{slug}/', template: 'news', filter: 'tag:-weekly-newsletter', order: 'published_at desc'};
 // Native collections provide public pagination without exposing the Content API.
 routes.collections = {
     '/news/': newsCollection,
     ...collections,
-    '/': {...collections['/'], permalink: '/{slug}/', template: 'index', filter: 'tag:weekly-newsletter', order: 'published_at desc'}
+    '/weekly-newsletter/': {...weeklyCollection, permalink: '/{slug}/', template: 'index', filter: 'tag:weekly-newsletter', order: 'published_at desc'}
 };
 routes.collections['/news/'] = newsCollection;
 const updatedRoutes = yaml.dump(routes);

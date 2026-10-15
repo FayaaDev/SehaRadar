@@ -1,5 +1,37 @@
 # EpiNews on FayaaLink
 
+## Homepage routing — 2026-10-15
+
+User authorized deployment of `/` → HTTP 301 `/news/`. Latest weekly issue now
+renders at `/weekly-newsletter/`, with header/footer navigation updated. Native
+news pagination, article URLs and weekly archive remain unchanged.
+
+- Updated only `deployment/{weekly-access-v1.cjs,install-weekly-access-v1.cjs,weekly-navigation-v1.hbs}`
+  in `/srv/apps/source/SehaRadar`. Production's Compose overlay mounts both CJS
+  files read-only at their matching `/opt/` paths, retaining the existing image.
+  Preserve these mounts when replacing the overlay. The navigation partial is
+  persisted in `/srv/docker/epinews/production-theme/edition-epinews-ea97608/partials/`.
+- Held worker, recreated Ghost with the explicit production root/overlay/private
+  environment files, then resumed worker after public routing/privacy passed.
+  Ghost is healthy; all 58 other running containers retained IDs/start times.
+- Public HTTP checks passed root 301, news/weekly navigation and pages, retired
+  staff 410, blocked feeds/Content APIs, admin redirects, shared assets and health.
+  Cloudflare blocks urllib's default user agent (1010); checks passed with a
+  browser user agent and real browser navigation, without changing Cloudflare.
+  Rendered news and genuine empty weekly page passed at 1440/390px with no
+  horizontal overflow. Populated weekly content was verified in isolated smoke.
+- Configuration backup: `/srv/backups/epinews-home-20261015-155811` (0700), preserving
+  the prior overlay/startup script, source files, native `routes.yaml`, exported
+  and installed navigation partials, and container inventory. No database/content
+  migration or full image build was performed.
+
+Rollback: hold the worker; restore the backed-up overlay, three source files,
+`routes.yaml` and both navigation partials to their original absolute paths
+(backup retains the path tree). Recreate only Ghost using the explicit production
+Compose files and private environment file; verify `/` renders weekly and
+`/weekly-newsletter/` redirects there, then resume worker. Preserve all volumes
+and current article/content state.
+
 ## Production runtime update — 2026-10-15
 
 - On `fayaalink`, new-article discovery now runs every hour per source:
