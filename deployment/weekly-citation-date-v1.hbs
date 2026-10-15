@@ -1,0 +1,11 @@
+<script>
+document.querySelectorAll('.gh-content p > time[datetime]').forEach(time => {
+    const label = time.previousSibling;
+    if (!label || label.nodeType !== Node.TEXT_NODE || !/(?:وقت الالتقاط|تاريخ النشر في المصدر):\s*$/.test(label.textContent)) return;
+    const date = /^(\d{4})-(\d{2})-(\d{2})(?:T|$)/.exec(time.getAttribute('datetime'));
+    if (!date) return;
+    label.textContent = label.textContent.replace(/(?:وقت الالتقاط|تاريخ النشر في المصدر):\s*$/, '');
+    time.textContent = `${date[3]}-${date[2]}-${date[1]}`;
+    time.dir = 'ltr';
+});
+</script>

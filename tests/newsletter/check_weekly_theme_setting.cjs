@@ -40,7 +40,12 @@ function install() {
     assert.deepEqual(JSON.parse(fs.readFileSync(manifest, 'utf8')), expected);
     if (name === 'edition-epinews-ea97608') assert.equal(fs.existsSync(path.join(theme, 'partials/cover.hbs')), false);
     const first = fs.readFileSync(manifest, 'utf8');
+    const layout = fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8');
+    assert.equal(layout.split('{{> "weekly-citation-date-v1"}}').length, 2);
+    assert.equal(fs.readFileSync(path.join(theme, 'partials/weekly-citation-date-v1.hbs'), 'utf8'),
+        fs.readFileSync('/work/deployment/weekly-citation-date-v1.hbs', 'utf8'));
     install();
+    assert.equal(fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8'), layout, 'citation installation is idempotent');
     assert.equal(fs.readFileSync(manifest, 'utf8'), first, 'manifest update is idempotent');
     const result = await gscan.check(theme, {checkVersion: 'v6'});
     assert.deepEqual(result.results.fail, {}, 'Ghost theme validation must pass');

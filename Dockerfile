@@ -48,7 +48,7 @@ RUN node /tmp/check-edition.cjs && rm /tmp/check-edition.cjs
 COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/epinews-ghost
 COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
-COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-news.hbs deployment/weekly-navigation-v1.hbs /opt/
+COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-news.hbs deployment/weekly-navigation-v1.hbs deployment/weekly-citation-date-v1.hbs /opt/
 COPY deployment/feedback-bridge-v1.cjs deployment/install-feedback-v1.cjs deployment/epinews-feedback-v1.js deployment/epinews-feedback-v1.css /opt/
 COPY docs/brand/seharadar-logo-circle.png /opt/epiweeks-logo.png
 RUN chmod 755 /usr/local/bin/epinews-ghost

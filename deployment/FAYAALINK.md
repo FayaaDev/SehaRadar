@@ -1,5 +1,40 @@
 # EpiNews on FayaaLink
 
+## Article citation dates — 2026-10-15
+
+User authorized date-only citations on existing and future published articles.
+`weekly-citation-date-v1.hbs` formats recognized capture/source citations as
+`DD-MM-YYYY` and removes their labels in the public browser view. Original Ghost
+content, source links and machine-readable `datetime` values remain intact;
+raw HTML and native Ghost editing retain the saved citation. Calendar dates are
+formatted without timezone conversion. The shared content selector also covers
+article citations included in weekly issues.
+
+- Weekly installer adds the partial idempotently; Dockerfile packages it.
+  Production persists it in the exported theme alongside its `default.hbs`
+  reference. The deployed overlay additionally mounts the new source partial
+  read-only at `/opt/weekly-citation-date-v1.hbs`; preserve this mount until an
+  image containing the partial replaces the current image.
+- Backup: `/srv/backups/epinews-citation-date-20261015-165355`, preserving original
+  installer, overlay, exported layout and container inventory. Held worker,
+  recreated only Ghost with explicit production Compose/environment files,
+  verified public pages, then resumed worker. All 59 other container IDs stayed
+  unchanged; no post or database updates.
+- Smoke: runnable `check_citation_date.mjs` browser checks passed capture/source
+  dates, leap day, attribution/timestamp preservation, unrelated content and
+  idempotency. Theme installer repeat-install and Ghost 6 gscan passed. Refreshed
+  the older smoke runtime routing/navigation scripts to current repository
+  versions; public HTTP routing/privacy checks passed. Smoke worker stayed held.
+- Production: all ten articles on the first news page displayed date-only
+  citations. The reported capture timestamp displays `15-10-2026` at 1440/390px
+  without horizontal overflow. Public pages, staff/API/feed/preview privacy,
+  health and installed Ghost 6 gscan passed.
+
+Rollback: hold worker; restore backed-up overlay, installer and exported layout,
+remove the exported citation partial, recreate only Ghost using explicit
+production Compose/environment files, verify public pages, then resume worker.
+Keep Ghost content/database state intact.
+
 ## Unused theme settings — 2026-10-15
 
 User authorized fixing the active theme's `GS100-NO-UNUSED-CUSTOM-THEME-SETTING`

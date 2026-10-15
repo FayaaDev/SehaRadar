@@ -52,8 +52,11 @@ for (const name of ['edition-epinews-ea97608', 'epinews', 'manfath-newsroom']) {
     text = text.replace(/<button\b[^>]*data-ghost-search[^>]*>.*?<\/button>/gs, '');
     text = text.replace('{{> "cover"}}', '');
     text = text.replace('{{ghost_head}}', '{{ghost_head exclude="search,portal,announcement,comment_counts,admin_toolbar"}}');
+    const citation = '{{> "weekly-citation-date-v1"}}';
+    if (!text.includes(citation)) text = text.replace('</body>', `${citation}\n</body>`);
     fs.writeFileSync(layout, text);
     fs.copyFileSync('/opt/weekly-navigation-v1.hbs', path.join(theme, 'partials/weekly-navigation-v1.hbs'));
+    fs.copyFileSync('/opt/weekly-citation-date-v1.hbs', path.join(theme, 'partials/weekly-citation-date-v1.hbs'));
     // Custom feature-image templates also use these shared partials. Keep their
     // layouts, but never let an issue recommend or paginate individual articles.
     const content = path.join(theme, 'partials/content.hbs');
