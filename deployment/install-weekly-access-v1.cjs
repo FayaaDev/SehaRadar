@@ -33,14 +33,16 @@ if (!original.includes(marker)) {
 for (const name of ['edition-epinews-ea97608', 'epinews', 'manfath-newsroom']) {
     const theme = `/var/lib/ghost/content/themes/${name}`;
     if (!fs.existsSync(theme)) continue;
-    if (name === 'manfath-newsroom') {
-        // The weekly homepage replaced the legacy feed that used this setting.
+    if (name === 'manfath-newsroom' || name === 'edition-epinews-ea97608') {
+        // Weekly templates replace the original homepage feed and cover.
         const manifest = path.join(theme, 'package.json');
         const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-        if (Object.hasOwn(pkg.config.custom, 'feed_title')) {
-            delete pkg.config.custom.feed_title;
+        const unused = name === 'manfath-newsroom' ? ['feed_title'] : ['feed_title', 'publication_cover_style'];
+        if (unused.some(setting => Object.hasOwn(pkg.config.custom, setting))) {
+            for (const setting of unused) delete pkg.config.custom[setting];
             fs.writeFileSync(manifest, JSON.stringify(pkg, null, 2) + '\n');
         }
+        if (name === 'edition-epinews-ea97608') fs.rmSync(path.join(theme, 'partials/cover.hbs'), {force: true});
     }
     for (const file of ['index.hbs', 'post.hbs']) fs.copyFileSync(`/opt/weekly-${file}`, path.join(theme, file));
     fs.copyFileSync('/opt/weekly-news.hbs', path.join(theme, 'news.hbs'));

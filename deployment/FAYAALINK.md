@@ -1,5 +1,33 @@
 # EpiNews on FayaaLink
 
+## Unused theme settings — 2026-10-15
+
+User authorized fixing the active theme's `GS100-NO-UNUSED-CUSTOM-THEME-SETTING`
+error. Removed unused `feed_title` and `publication_cover_style` declarations and
+the unreferenced `partials/cover.hbs` from the persistent production theme artifact.
+Updated `deployment/install-weekly-access-v1.cjs` to apply the same cleanup to
+`edition-epinews-ea97608` during normal theme installation; legacy Manfath cleanup
+remains scoped to `feed_title`.
+
+- Backup: `/srv/backups/epinews-theme-settings-20261015-164112`, containing the
+  prior installer, exported theme, installed theme and container inventory.
+- Held worker, restarted only Ghost using the explicit production Compose files
+  and private environment, then resumed worker after validation. No image rebuild
+  or database/content migration. Only the manifest and unused cover partial
+  changed in the exported theme; all other manifest values were preserved.
+- Isolated smoke: installer regression, repeat-install idempotency, installed
+  Ghost 6 gscan and anonymous public routing/privacy checks passed; worker held.
+- Production: reproduced exactly the two reported failures before deployment;
+  installed Ghost 6 gscan now has zero errors. Public routing/privacy checks passed
+  with a browser User-Agent; Ghost healthy and worker running. All 58 other
+  running containers retained their IDs/start times.
+
+Rollback: hold worker, restore the backed-up installer to its source path and
+`exported-theme` to `/srv/docker/epinews/production-theme/edition-epinews-ea97608`,
+restart Ghost with the explicit production Compose/private environment files,
+verify public pages and resume worker. Startup installs the restored artifact;
+preserve current databases and content.
+
 ## Generation retry retirement — 2026-10-15
 
 User authorized deployment of the two-attempt generation-job limit: initial
