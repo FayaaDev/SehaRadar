@@ -130,6 +130,68 @@ Compose files and private environment file; verify `/` renders weekly and
 `/weekly-newsletter/` redirects there, then resume worker. Preserve all volumes
 and current article/content state.
 
+## Production domain — 2026-10-15
+
+User authorized `https://seharadar.com` as the canonical production origin, with
+`https://epinews.fayaa92.sa` returning HTTP 308 to the same path and query on the
+new domain, including the shared Caddy and Cloudflare Tunnel restarts.
+
+- Cloudflare zone `seharadar.com` has active Universal SSL. Its proxied apex CNAME
+  points to `b7e1266e-5289-4ccd-8687-0bad03ed37c1.cfargotunnel.com`; DNS record ID
+  is `8d53fe9c7e94293f084fc2a68dbc64c5`. The existing old-domain DNS is preserved.
+  Cloudflare Always Use HTTPS was changed from `off` to `on` for the new zone.
+- `/srv/data/cloudflared/config.yml` adds exact hostname `seharadar.com` through
+  `http://caddy:80`. `/srv/docker/caddy/Caddyfile` routes that host to
+  `epinews-ui:8080` and redirects the old hostname using
+  `redir https://seharadar.com{uri} 308`. No `www` record was added.
+- `/srv/docker/epinews/.env` persists `GHOST_PUBLIC_URL=https://seharadar.com`.
+  The deployed overlay persists `BASE_URL=https://seharadar.com/changedetection`.
+  Backend, Ghost, UI, ChangeDetection and worker were recreated without builds;
+  the worker was stopped during canonical-origin mismatch, then resumed after
+  an authenticated Ghost integration read returned new-origin post URLs.
+  Hourly discovery, Jev and draft-first settings were preserved.
+- Source/build context remains `/srv/apps/source/SehaRadar`; use the deployed
+  root/overlay/private environment explicitly from `/srv/docker/epinews`.
+  Historical source paths and old public URLs below describe earlier checkpoints.
+
+### Domain cutover checks
+
+- Caddy, tunnel ingress and production Compose validation passed before activation.
+- HTTPS root/health and path/query-preserving old-domain redirects passed.
+  Backend, Ghost, UI and ChangeDetection report healthy; worker is running with
+  the new origin. All 53 other running containers retained their IDs/start times;
+  AiNews health returned 200.
+- Read-only `check_weekly_http.py` passed against the new public origin: three
+  tabs, news/root, retired staff 410s, Content API/feed/sitemap privacy, admin
+  redirects and shared assets. Cloudflare rejects the default Python-urllib
+  User-Agent with 403; this run used `curl/8.7.1` as its User-Agent without
+  changing Cloudflare security settings or the test file.
+- Authenticated integration read and five published article URLs passed; no draft
+  posts were returned by the scoped draft inventory. Anonymous operator access
+  returned 401; ChangeDetection redirected to login and its anonymous API was
+  denied. Browser news/root/article rendering at 1440/390px had canonical new-domain links,
+  no horizontal overflow or broken images. Native Ghost's new-origin sign-in
+  form and assets loaded; an owner login/edit/upload cycle was not performed.
+  The weekly archive returned the expected 404 with no published weekly issue.
+
+### Domain rollback
+
+Private configuration copies are in
+`/srv/backups/epinews-domain-20261015-120525` (`0700` directory): `Caddyfile`,
+`tunnel.yml`, `epinews.env`, root/overlay Compose copies, `files.json` with source
+paths, and the pre-cutover container inventory. This is a configuration backup,
+not a database/content backup; no content migration was performed.
+
+If rollback is needed, stop the production worker; restore those configuration
+files to their recorded paths, preserving permissions; validate Compose, Caddy
+and tunnel ingress; recreate backend/Ghost/UI/ChangeDetection using the explicit
+production Compose files and private environment; restart Caddy and cloudflared;
+verify the old origin and authenticated integration before resuming the worker.
+Remove only the apex DNS record identified above if withdrawing the new domain.
+Restore the new zone's Always Use HTTPS setting to `off` if fully reverting it.
+Shared routing restarts require user authorization. Keep all data volumes,
+integration IDs, publication markers and the persistent production theme intact.
+
 ## Production runtime update — 2026-10-15
 
 - On `fayaalink`, new-article discovery now runs every hour per source:
@@ -202,9 +264,9 @@ follow-up records supplied evidence, without rerunning deployment or tests.
 
 ## Paths and configuration
 
-- Source/build context: `/srv/apps/source/EpiNews`. Transfer the current working
-  tree, including uncommitted public-news changes and `deployment/weekly-news.hbs`;
-  a checkout of HEAD alone is insufficient. Exclude local secrets, backups and data.
+- Source/build context: `/srv/apps/source/SehaRadar`. Deploy the user-approved,
+  tested source revision; exclude local secrets, backups and data. Preserve the
+  deployed overlay's persistent production-theme mounts when updating Compose.
 - Configuration: `/srv/docker/epinews/docker-compose.yml` (root Compose copy),
   `/srv/docker/epinews/fayaalink.compose.yml` (overlay copy), and
   `/srv/docker/epinews/.env` (private, mode `0600`).
@@ -217,7 +279,8 @@ Use Compose 2.24.4+ for `!override`/`!reset`. Always supply both files and the
 private interpolation file explicitly:
 
 ```sh
-docker compose --env-file /srv/docker/epinews/.env \
+docker compose --project-directory /srv/docker/epinews -p epinews \
+  --env-file /srv/docker/epinews/.env \
   -f /srv/docker/epinews/docker-compose.yml \
   -f /srv/docker/epinews/fayaalink.compose.yml config --quiet
 ```
@@ -226,7 +289,7 @@ Start from `.env.example`, set real credentials privately, and run
 `chmod 0600 /srv/docker/epinews/.env`. Set:
 
 ```dotenv
-GHOST_PUBLIC_URL=https://epinews.fayaa92.sa
+GHOST_PUBLIC_URL=https://seharadar.com
 EPINEWS_GHOST_ONLY=true
 EPINEWS_REQUIRE_APPROVAL=true
 GHOST_PUBLISHING_ENABLED=true
@@ -239,6 +302,12 @@ remains intact; explicit root `environment` values take precedence over service
 env files. Backend and worker replace `.env.local` with the private deployment
 `.env`. Avoid printing resolved configuration containing secrets.
 
+The deployed overlay must also set ChangeDetection's
+`BASE_URL=https://seharadar.com/changedetection`; it is independent of
+`GHOST_PUBLIC_URL`. Keep the internal Ghost and ChangeDetection service URLs
+unchanged. Staff use `https://seharadar.com/ghost/`; sign in again on the new
+domain because old-domain browser sessions do not transfer.
+
 Native Ghost `/ghost/` is the sole editor. Draft-first delivery plus human
 publication governs public news and weekly inclusion; newsletter email sending
 is external. Preserve the active theme and public-news navigation.
@@ -248,7 +317,8 @@ is external. Preserve the active theme and public-news navigation.
 Build/start only non-processing services:
 
 ```sh
-docker compose --env-file /srv/docker/epinews/.env \
+docker compose --project-directory /srv/docker/epinews -p epinews \
+  --env-file /srv/docker/epinews/.env \
   -f /srv/docker/epinews/docker-compose.yml \
   -f /srv/docker/epinews/fayaalink.compose.yml \
   up -d --build --wait database ghost-db browser changedetection backend ghost ui
@@ -272,7 +342,7 @@ password login opens the preserved watch list. All 19 watches survived container
 recreation; ChangeDetection/UI are healthy and `nginx -t` passed. Read-only check:
 
 ```sh
-python3 tests/newsletter/check_changedetection_proxy.py
+python3 tests/newsletter/check_changedetection_proxy.py --url https://seharadar.com
 ```
 
 On the server, add `--password-file /srv/docker/epinews/changedetection-password`
@@ -290,7 +360,8 @@ fabricated articles or drain the outbox to test credentials.
 After verification and explicit processing approval:
 
 ```sh
-docker compose --env-file /srv/docker/epinews/.env \
+docker compose --project-directory /srv/docker/epinews -p epinews \
+  --env-file /srv/docker/epinews/.env \
   -f /srv/docker/epinews/docker-compose.yml \
   -f /srv/docker/epinews/fayaalink.compose.yml \
   --profile processing up -d --build worker
@@ -301,14 +372,28 @@ development worker held; these instructions do not authorize resuming it.
 
 ## Caddy route and rollback
 
-In the existing Caddy configuration, preserve `admin off` and unrelated routes.
-Add the canonical site:
+In `/srv/docker/caddy/Caddyfile`, preserve `auto_https off`, `admin off`, the
+existing `proxy_headers` snippet and unrelated routes. Inside the existing `:80`
+block, the production handlers are:
 
 ```caddyfile
-epinews.fayaa92.sa {
-    reverse_proxy epinews-ui:8080
+@epinews_legacy host epinews.fayaa92.sa
+handle @epinews_legacy {
+    redir https://seharadar.com{uri} 308
+}
+
+@epinews host seharadar.com
+handle @epinews {
+    reverse_proxy epinews-ui:8080 {
+        import proxy_headers
+    }
 }
 ```
+
+Cloudflare terminates public TLS; the existing tunnel forwards the canonical
+hostname to Caddy over HTTP. Retain the tunnel's old wildcard ingress and DNS
+for the legacy redirect. See [domain rollback](#domain-rollback) for the actual
+cutover backup and Cloudflare changes.
 
 Back up the current Caddy configuration. Validate the candidate using the
 installed Caddy binary/container (`caddy validate --config <candidate-path>

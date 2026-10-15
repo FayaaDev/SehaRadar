@@ -1,5 +1,11 @@
 # Ghost deployment and operator setup
 
+**Production — 2026-10-15:** staff use `https://seharadar.com/ghost/`.
+`https://epinews.fayaa92.sa` permanently redirects to the same path and query
+on `seharadar.com`. Ghost and the integration use the canonical new origin;
+staff must sign in again on the new domain. See
+[domain cutover, scoped checks and rollback](FAYAALINK.md#production-domain--2026-10-15).
+
 Ghost `/ghost/` is the sole editorial dashboard. Admin retirement is unconditional:
 `/admin`, `/admin/` and every admin deep/asset link redirect to `/ghost/`, and story
 PATCH/approve/reject endpoints return HTTP 410 in both modes. `frontend/` remains
@@ -29,7 +35,8 @@ acceptance, remote rollout, live-provider generation or SMTP delivery.
 
 ### Authorized LIVE Ghost deployment — 2026-10-14
 
-`https://epinews.fayaa92.sa` is deployed separately from `/opt/seharadar-test`.
+At this checkpoint, production was deployed at `https://epinews.fayaa92.sa`,
+separately from `/opt/seharadar-test`; the current canonical origin is above.
 The coordinated migration preserved Ghost's one published post and one draft Page,
 existing owner, **Newsroom publisher** integration, active Manfath theme and logo.
 MySQL/content are paired under `/srv/data/epinews/{mysql,ghost-content}`; backup is
