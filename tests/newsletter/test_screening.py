@@ -274,7 +274,7 @@ class ScreeningTests(unittest.TestCase):
                 self.assertTrue(worker.process_one(job_id=job["id"]))
                 generate.assert_not_called()
             row = self.row(job)
-            self.assertEqual(row["status"], "failed")
+            self.assertEqual(row["status"], "retired")
             self.assertIsNone(row["claim_token"])
             self.assertIsNone(row["relevance_version"])
 

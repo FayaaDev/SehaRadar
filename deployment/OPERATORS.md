@@ -84,8 +84,11 @@ python3 -m newsletter.operator assessment-retry STORY_ID --request-id STABLE_UUI
 python3 -m newsletter.operator publication-retry STORY_ID
 ```
 
-- **Generation:** retry unfinished work using saved evidence where available.
-  Completed jobs cannot regenerate. Retrying a skipped job rechecks the positive
+- **Generation:** each job gets at most two attempts: the initial attempt and one retry after 30 seconds.
+  Capture, screening and generation failures, including expired worker leases, consume this budget.
+  Exhausted jobs become `retired`, retaining saved evidence, errors and events; existing over-budget
+  failures retire on the next worker pass. Neither completed nor retired/exhausted jobs can be retried.
+  Retrying an eligible skipped job rechecks the positive
   health gate; historical override flags cannot bypass it. Active claims reject retry until lease recovery.
 - **Assessment:** inspect the compact saved-snapshot assessment returned by the
   authenticated story API. Plain retry resumes a failed current assessment with

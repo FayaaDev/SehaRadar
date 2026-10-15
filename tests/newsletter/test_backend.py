@@ -218,7 +218,7 @@ class BackendTests(unittest.TestCase):
             columns = api.get("/api/columns").json()
             self.assertEqual([(row["name"], row["description"]) for row in columns], list(DEFAULT_COLUMNS))
             self.assertEqual(api.get("/api/status").json(), {
-                "llm_configured": True, "counts": {"pending": 0, "processing": 0, "failed": 0, "complete": 0, "skipped": 0},
+                "llm_configured": True, "counts": {"pending": 0, "processing": 0, "failed": 0, "complete": 0, "skipped": 0, "retired": 0},
                 "last_sync": None, "sync_error": None,
                 "publication": {"enabled": False, "configured": False, "activated_at": None,
                                 "counts": {"pending": 0, "processing": 0, "published": 0, "failed": 0, "blocked": 0},
@@ -481,7 +481,7 @@ class BackendTests(unittest.TestCase):
         # Even an administratively requeued completed job must retain its snapshot.
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET status='pending',available_at=now()")
-        process_one()
+        self.assertFalse(process_one())
         initialize()
         sync_sources()
         final = self.api.get("/api/stories").json()
@@ -492,13 +492,102 @@ class BackendTests(unittest.TestCase):
         events = self.api.get(f"/api/jobs/{job['id']}/events").json()
         self.assertEqual([e["event"] for e in events], [
             "capture_saved", "generation_started", "llm_started", "generation_failed", "generation_retry_requested",
-            "generation_started", "llm_started", "generation_completed", "generation_started", "llm_started", "generation_completed"])
-        self.assertEqual([e["attempt"] for e in events if e["event"] == "generation_started"], [1, 2, 3])
-        self.assertEqual(events[-1]["detail"], "story_retained")
+            "generation_started", "llm_started", "generation_completed", "generation_retired"])
+        self.assertEqual([e["attempt"] for e in events if e["event"] == "generation_started"], [1, 2])
         self.assertEqual(story["job_id"], job["id"])
         self.assertNotIn("llm-secret", json.dumps(events))
         self.assertEqual([e["id"] for e in events], sorted(e["id"] for e in events))
         self.assertTrue(all(set(e) == {"id", "created_at", "event", "attempt", "revision", "detail"} for e in events))
+
+    def test_generation_retires_after_one_retry_and_preserves_evidence(self):
+        self.history = {"1700000000": "Preserved input"}
+        sync_sources()
+        self.mode = "provider-failure"
+        self.assertTrue(process_one())
+        job = self.api.get("/api/jobs").json()[0]
+        self.assertEqual((job["status"], job["attempts"]), ("failed", 1))
+        self.assertFalse(process_one())
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET available_at=now()")
+        self.assertTrue(process_one())
+        retired = self.api.get("/api/jobs").json()[0]
+        self.assertEqual((retired["status"], retired["attempts"]), ("retired", 2))
+        self.assertEqual(retired["error"], job["error"])
+        requests = len(self.requests)
+        self.assertFalse(process_one())
+        self.assertFalse(process_one(job_id=job["id"]))
+        self.assertEqual(len(self.requests), requests)
+        self.assertEqual(self.api.post(f"/api/jobs/{job['id']}/retry").status_code, 409)
+        initialize()
+        sync_sources()
+        with connect() as db:
+            row = db.execute("SELECT * FROM newsletter_jobs").fetchone()
+        self.assertEqual((row["status"], row["attempts"], row["raw_content"]), ("retired", 2, "Preserved input"))
+        self.assertIsNone(row["claim_token"])
+        self.assertIsNone(row["lease_until"])
+        self.assertEqual(self.api.get("/api/status").json()["counts"]["retired"], 1)
+        events = self.api.get(f"/api/jobs/{job['id']}/events").json()
+        self.assertEqual([e["event"] for e in events].count("generation_retired"), 1)
+        self.assertEqual(events[-1]["attempt"], 2)
+
+    def test_exhausted_jobs_retire_but_live_claims_and_completed_jobs_survive(self):
+        self.history = {str(1700000000 + i): f"Saved input {i}" for i in range(6)}
+        sync_sources()
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET status='failed',attempts=7,error='Original failure' WHERE id=1")
+            db.execute("UPDATE newsletter_jobs SET status='pending',attempts=2 WHERE id=2")
+            db.execute("""UPDATE newsletter_jobs SET status='processing',attempts=2,claim_token=%s,
+                lease_until=now()-interval '1 second' WHERE id=3""", (uuid4(),))
+            live_token = uuid4()
+            db.execute("""UPDATE newsletter_jobs SET status='processing',attempts=2,claim_token=%s,
+                lease_until=now()+interval '5 minutes' WHERE id=4""", (live_token,))
+            db.execute("UPDATE newsletter_jobs SET status='complete',attempts=3 WHERE id=5")
+            db.execute("UPDATE newsletter_jobs SET status='skipped',attempts=2 WHERE id=6")
+        for job_id in (1, 2, 3, 4, 5, 6):
+            self.assertEqual(self.api.post(f"/api/jobs/{job_id}/retry").status_code, 409)
+        with patch("newsletter.worker.llm_configured", return_value=False):
+            self.assertFalse(process_one())
+            self.assertFalse(process_one())
+        with connect() as db:
+            jobs = db.execute("SELECT * FROM newsletter_jobs ORDER BY id").fetchall()
+        self.assertEqual([j["status"] for j in jobs], ["retired", "retired", "retired", "processing", "complete", "skipped"])
+        self.assertEqual(jobs[0]["error"], "Original failure")
+        self.assertEqual(jobs[3]["claim_token"], live_token)
+        for job_id in (1, 2, 3):
+            self.assertEqual(self.api.get(f"/api/jobs/{job_id}/events").json()[-1]["event"], "generation_retired")
+
+    def test_second_expired_attempt_cannot_write_after_retirement(self):
+        self.history = {"1700000000": "Saved input"}
+        sync_sources()
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET attempts=1")
+        from newsletter.services import StoryInput
+        def expire_and_retire(job, columns):
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET lease_until=now()-interval '1 second'")
+            self.assertFalse(process_one())
+            return StoryInput(headline="Stale worker", body="Stale body", column_id=1)
+        with patch("newsletter.worker.generate_story", side_effect=expire_and_retire):
+            self.assertTrue(process_one())
+        self.assertEqual(self.api.get("/api/stories").json(), [])
+        job = self.api.get("/api/jobs").json()[0]
+        self.assertEqual((job["status"], job["attempts"]), ("retired", 2))
+        self.assertEqual(self.api.get("/api/jobs/1/events").json()[-1]["event"], "generation_retired")
+
+    def test_retired_status_migrates_existing_schema_without_changing_jobs(self):
+        self.history = {"1700000000": "Saved input"}
+        sync_sources()
+        with connect() as db:
+            db.execute("ALTER TABLE newsletter_jobs DROP CONSTRAINT newsletter_jobs_status_check")
+            db.execute("""ALTER TABLE newsletter_jobs ADD CONSTRAINT newsletter_jobs_status_check
+                CHECK (status IN ('pending','processing','failed','complete','skipped'))""")
+            before = db.execute("SELECT * FROM newsletter_jobs").fetchall()
+        initialize()
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT * FROM newsletter_jobs").fetchall(), before)
+            db.execute("UPDATE newsletter_jobs SET status='retired',attempts=2")
+        initialize()
+        self.assertEqual(self.api.get("/api/jobs").json()[0]["status"], "retired")
 
     def test_events_auth_not_found_and_no_invented_history(self):
         self.history = {"1700000000": "Source"}

@@ -9,7 +9,7 @@ import httpx
 
 from newsletter.articles import render_page
 from newsletter.assessment import assessment_loop
-from newsletter.db import connect, initialize, record_event
+from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
 from newsletter.services import (ServiceError, approval_required, discovery_interval_hours, generate_story,
                                  llm_configured, sync_sources)
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
@@ -21,11 +21,16 @@ from newsletter.publication import ghost_only, publication_loop
 
 def recover_claims(db):
     with db.transaction():
-        recovered = db.execute("""UPDATE newsletter_jobs SET status='pending', claim_token=NULL,
-            lease_until=NULL, available_at=now(), error='Worker lease expired; queued again'
-            WHERE status='processing' AND lease_until < now() RETURNING id,attempts""").fetchall()
+        recovered = db.execute("""UPDATE newsletter_jobs
+            SET status=CASE WHEN attempts >= %s THEN 'retired' ELSE 'pending' END,
+            claim_token=NULL,lease_until=NULL,available_at=now(),
+            error=CASE WHEN status='processing' THEN 'Worker lease expired' ELSE error END
+            WHERE (status='processing' AND lease_until < clock_timestamp())
+                OR (status IN ('pending','failed') AND attempts >= %s)
+            RETURNING id,attempts,status""", (MAX_GENERATION_ATTEMPTS, MAX_GENERATION_ATTEMPTS)).fetchall()
         for job in recovered:
-            record_event(db, job["id"], "generation_recovered", attempt=job["attempts"])
+            record_event(db, job["id"], "generation_retired" if job["status"] == "retired" else "generation_recovered",
+                         attempt=job["attempts"])
 
 
 def screen(db, job, token):
@@ -77,8 +82,9 @@ def process_one(job_id=None):
                 JOIN newsletter_sources s ON s.id=j.source_id
                 WHERE j.status IN ('pending','failed') AND j.available_at <= now() AND s.enabled AND s.present
                 AND (NOT s.article_mode OR j.article_url IS NOT NULL)
-                AND (%s::bigint IS NULL OR j.id=%s)
-                ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""", (job_id, job_id)).fetchone()
+                AND j.attempts < %s AND (%s::bigint IS NULL OR j.id=%s)
+                ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""",
+                             (MAX_GENERATION_ATTEMPTS, job_id, job_id)).fetchone()
             if job is None:
                 return False
             db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+1,
@@ -146,14 +152,16 @@ def process_one(job_id=None):
                         record_event(db, job["id"], "publication_queued", revision=queued["revision"])
         except (ServiceError, psycopg.Error) as exc:
             error = str(exc) if isinstance(exc, ServiceError) else "Could not save story; column may have changed"
-            delay = min(3600, 30 * 2 ** min(job["attempts"], 7))
+            retired = job["attempts"] + 1 >= MAX_GENERATION_ATTEMPTS
             with db.transaction():
-                failed = db.execute("""UPDATE newsletter_jobs SET status='failed', error=%s,
+                failed = db.execute("""UPDATE newsletter_jobs SET status=%s, error=%s,
                     available_at=now()+(%s * interval '1 second'), claim_token=NULL, lease_until=NULL
                     WHERE id=%s AND claim_token=%s AND status='processing'
-                    AND lease_until>clock_timestamp() RETURNING id""", (error, delay, job["id"], token)).fetchone()
+                    AND lease_until>clock_timestamp() RETURNING id""",
+                                    ("retired" if retired else "failed", error, 0 if retired else 30, job["id"], token)).fetchone()
                 if failed:
-                    record_event(db, job["id"], "generation_failed", attempt=job["attempts"] + 1,
+                    record_event(db, job["id"], "generation_retired" if retired else "generation_failed",
+                                 attempt=job["attempts"] + 1,
                                  detail="generation_error" if isinstance(exc, ServiceError) else "story_save_error")
         return True
 

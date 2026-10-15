@@ -6,6 +6,7 @@ EpiNews is the self-hosted automated public-health news application. FireLink (S
 
 ### Current workflow — 2026-10-15
 
+- **Production retry limit — 2026-10-15:** user authorized deployment of initial generation attempt plus one retry after 30 seconds, then terminal `retired`. All eight previously over-budget failed jobs retired without another attempt; saved evidence/errors and historical attempt counts remain. Backend/worker run the updated image with hourly discovery, Jev, approval-required draft-first mode and Sunday newsletter scheduling preserved. Coherent rollback backup: `/srv/backups/epinews-retry-20261015-161738`. See `deployment/FAYAALINK.md` for verification and recovery.
 - **Develop on this Mac:** edit the repository, then run automated, integration, Ghost, browser/layout and persistence checks in `epinews-smoke` at `http://localhost:19080`. The normal local `epinews` stack stays stopped with its data preserved. Hold the smoke worker unless processing is required by the test procedure or requested by the user.
 - **Deploy to FireLink only when requested:** connect with `ssh fayaalink`. Production is `https://epinews.fayaa92.sa`; use `/srv/apps/source/SehaRadar` for repository source and `/srv/docker/epinews` for image builds and Compose operations. Supply its deployed root/overlay Compose files and private `.env` explicitly. Smoke is for testing on the Mac, not a production deployment target.
 - **Verify production after deployment:** check affected services, public pages and privacy boundaries; preserve unrelated applications, content and delivery markers. Smoke acceptance does not itself authorize deployment or production worker/configuration changes.
@@ -79,7 +80,7 @@ Public-news contract, accepted locally on 2026-10-14 before production cutover: 
 
 - ChangeDetection owns watch configuration. Its abbreviated watch list omits paused state in the pinned version; retrieve watch details for authoritative state.
 - Persist captured content before calling the model. Deduplicate by source and snapshot identity.
-- Failed historical captures must remain retryable without blocking newer captures or other sources.
+- Generation jobs allow two attempts total (initial plus one retry after 30 seconds), including capture/screening failures and expired claims. Exhausted jobs become terminal `retired`; preserve evidence/errors and reject operator retries. Historical over-budget failures retire on the next worker pass without blocking newer captures or other sources. Publication, Jev assessment and discovery retries remain independent.
 - Paused sources must stay paused through synchronization and be excluded from generation.
 - Retain database-backed claim fencing, lease recovery and atomic story/completion writes. Retries must never overwrite editorial edits.
 - Treat source content and model output as untrusted. Validate structured output and allowed column IDs; preserve attribution and capture time independently of the model.

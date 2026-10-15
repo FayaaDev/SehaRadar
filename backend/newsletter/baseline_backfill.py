@@ -59,7 +59,7 @@ def resume(db, run_id):
         for article in run["articles"]:
             url = article["article_url"]
             previous = run["outcomes"].get(url, {})
-            if previous.get("state") in ("complete", "skipped", "failed"):
+            if previous.get("state") in ("complete", "skipped", "failed", "retired"):
                 continue
             with db.transaction():
                 source = db.execute("SELECT id,title,enabled,present FROM newsletter_sources WHERE id=%s FOR UPDATE", (article["source_id"],)).fetchone()

@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
 
-from newsletter.db import connect, initialize, record_event
+from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
@@ -130,7 +130,7 @@ def staff_weekly(path: str = ""):
 @api.get("/status")
 def status():
     with connect() as db:
-        counts = dict.fromkeys(("pending", "processing", "failed", "complete", "skipped"), 0)
+        counts = dict.fromkeys(("pending", "processing", "failed", "complete", "skipped", "retired"), 0)
         for row in db.execute("SELECT status,count(*) AS count FROM newsletter_jobs GROUP BY status"):
             counts[row["status"]] = row["count"]
         state = db.execute("SELECT last_sync,sync_error FROM newsletter_state WHERE id=1").fetchone()
@@ -479,6 +479,8 @@ def retry(job_id: int):
         job = require(db.execute("SELECT status,lease_until,attempts FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
         if job["status"] == "complete":
             raise HTTPException(409, "Completed stories cannot be regenerated")
+        if job["status"] == "retired" or job["attempts"] >= MAX_GENERATION_ATTEMPTS:
+            raise HTTPException(409, "Job generation attempt limit reached; retired jobs cannot be retried")
         # Retry rechecks the classifier; historical override flags never bypass the gate.
         updated = db.execute("""UPDATE newsletter_jobs SET status='pending',error=NULL,available_at=now(),
             claim_token=NULL,lease_until=NULL WHERE id=%s AND

@@ -153,7 +153,7 @@ def main():
         assert story["column_id"] == 1 and story["headline"].startswith("SYNTHETIC SMOKE STORY")
         assert first_job["raw_content"].strip() in story["body"] and story["source_title"].startswith("SYNTHETIC SMOKE SOURCE")
 
-        # Hold failures until observed; automatic retries cannot hide this state.
+        # Observe the first failure and recover before its single automatic retry.
         request(FIXTURE + "/control", "POST", {"fail": True})
         time.sleep(2)  # CD history identifiers have one-second resolution.
         revision = request(FIXTURE + "/revision", "POST")["revision"]
@@ -170,17 +170,17 @@ def main():
         failed = wait("worker records provider failure", lambda:
                       next((j for j in jobs(watch) if j["id"] != first_job["id"]
                             and j["status"] == "failed"), None))
-        assert f"Revision {revision}" in failed["raw_content"] and failed["attempts"] >= 1
+        assert f"Revision {revision}" in failed["raw_content"] and failed["attempts"] == 1
         assert failed["article_captured_at"] and failed["article_url"] != first_job["article_url"]
-        assert wait("second listing snapshot archived", lambda: archived(watch, second_snapshot))["raw_content"] == second_raw
         assert "Model request failed" in failed["error"] and "smoke-model-key" not in failed["error"]
         assert any(j["id"] == failed["id"] and j["status"] == "failed" for j in api("jobs"))
         assert len([s for s in api("stories") if s["job_id"] in {j["id"] for j in jobs(watch)}]) == 1
         request(FIXTURE + "/control", "POST", {"fail": False})
         api(f"jobs/{failed['id']}/retry", "POST")
+        assert wait("second listing snapshot archived", lambda: archived(watch, second_snapshot))["raw_content"] == second_raw
         wait("explicit retry completes through worker", lambda:
              len(rows := jobs(watch)) == 2 and all(j["status"] == "complete" for j in rows))
-        assert next(j for j in jobs(watch) if j["id"] == failed["id"])["attempts"] > failed["attempts"]
+        assert next(j for j in jobs(watch) if j["id"] == failed["id"])["attempts"] == 2
 
         edit = {"headline": "SYNTHETIC edited headline", "body": "SYNTHETIC editorial revision", "column_id": 2}
         rejected = api(f"stories/{story['id']}", "PATCH", edit, expected=410)
@@ -206,6 +206,15 @@ def main():
         assert generated["column_id"] == 1 and failed["raw_content"].strip() in generated["body"]
         source = next(s for s in api("sources") if s["id"] == watch)
         assert source["last_capture"] and source["error"] is None
+        request(FIXTURE + "/control", "POST", {"fail": True})
+        request(FIXTURE + "/revision", "POST")
+        request(CD + f"/{watch}?recheck=true", headers=CD_AUTH)
+        retired = wait("persistent provider failure retires after one automatic retry", lambda:
+                       next((j for j in jobs(watch) if j["status"] == "retired"), None))
+        assert retired["attempts"] == 2 and retired["raw_content"].strip()
+        api(f"jobs/{retired['id']}/retry", "POST", expected=409)
+        assert api(f"jobs/{retired['id']}/events")[-1]["event"] == "generation_retired"
+        before = [(j["id"], j["snapshot_id"], j["raw_content"], j["attempts"]) for j in jobs(watch)]
         print("PASS: listing archive, two distinct article captures, synthetic classification, failure/retry, dedup, authenticated retired mutations and unchanged snapshot", flush=True)
     finally:
         # Pause this run's watch even if an earlier assertion fails.

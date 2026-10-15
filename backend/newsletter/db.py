@@ -9,9 +9,11 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 
+MAX_GENERATION_ATTEMPTS = 2
+
 Event = Literal[
     "capture_saved", "generation_started", "llm_started", "generation_completed", "generation_failed",
-    "generation_recovered", "generation_retry_requested", "publication_queued",
+    "generation_recovered", "generation_retired", "generation_retry_requested", "publication_queued",
     "publication_started", "publication_write_started", "publication_published",
     "publication_failed", "publication_blocked", "publication_recovered",
     "publication_retry_requested", "story_edited", "story_approved", "story_rejected",
@@ -372,10 +374,10 @@ def initialize():
             -- Pre-generation screening: health relevance (skipped jobs) and possible duplicates.
             DO $$ BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='newsletter_jobs'::regclass
-                        AND conname='newsletter_jobs_status_check' AND pg_get_constraintdef(oid) LIKE '%skipped%') THEN
+                        AND conname='newsletter_jobs_status_check' AND pg_get_constraintdef(oid) LIKE '%retired%') THEN
                     ALTER TABLE newsletter_jobs DROP CONSTRAINT IF EXISTS newsletter_jobs_status_check;
                     ALTER TABLE newsletter_jobs ADD CONSTRAINT newsletter_jobs_status_check
-                        CHECK (status IN ('pending', 'processing', 'failed', 'complete', 'skipped'));
+                        CHECK (status IN ('pending', 'processing', 'failed', 'complete', 'skipped', 'retired'));
                 END IF;
             END $$;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS relevance real;

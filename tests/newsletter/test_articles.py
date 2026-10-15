@@ -480,7 +480,7 @@ class ArticleTests(unittest.TestCase):
             with connect() as db:
                 self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s AND event='llm_started'",
                                             (job_id,)).fetchone()["n"], 0)
-                db.execute("UPDATE newsletter_jobs SET status='pending',claim_token=NULL,lease_until=NULL WHERE id=%s", (job_id,))
+                db.execute("UPDATE newsletter_jobs SET status='pending',attempts=0,claim_token=NULL,lease_until=NULL WHERE id=%s", (job_id,))
         self.assertEqual(len(self.renders("article")), 1)
 
     def test_capture_fencing_expired_or_replaced_claim(self):
@@ -503,7 +503,7 @@ class ArticleTests(unittest.TestCase):
             self.assertIsNone(job["source_published_at"])
             self.assertEqual(self.model_inputs, [])
             with connect() as db:
-                db.execute("UPDATE newsletter_jobs SET status='pending',claim_token=NULL,lease_until=NULL WHERE id=%s", (job_id,))
+                db.execute("UPDATE newsletter_jobs SET status='pending',attempts=0,claim_token=NULL,lease_until=NULL WHERE id=%s", (job_id,))
         self.capture_hook = None
         process_one()
         self.assertEqual(self.jobs()[0]["status"], "complete")

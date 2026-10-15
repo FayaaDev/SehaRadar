@@ -1,5 +1,40 @@
 # EpiNews on FayaaLink
 
+## Generation retry retirement — 2026-10-15
+
+User authorized deployment of the two-attempt generation-job limit: initial
+attempt plus one retry after 30 seconds, then terminal `retired`. Capture,
+screening and expired claims consume the same budget. Publication, assessment
+and discovery retries remain independent.
+
+- Deployed only `backend/newsletter/{app,db,worker,services,baseline_backfill}.py`;
+  rebuilt the backend target from `/srv/apps/source/SehaRadar` and recreated
+  backend/worker with the explicit production Compose files and private `.env`.
+- Coherent backup: `/srv/backups/epinews-retry-20261015-161738` (0700), containing
+  `source-config.tar.gz`, `data.tar.gz`, the predeployment container inventory and
+  data-verification records. All EpiNews writers and both databases were stopped
+  for the four-store backup. Rollback image: `epinews-backend:before-retry-20261015-161738`.
+- Worker retired jobs 522, 738, 739, 746, 753, 759, 765 and 766 on its first pass,
+  without another attempt. Historical counts (8 for 522, 7 for the others), saved
+  evidence and errors remain intact; each received one `generation_retired` event.
+  A subsequent synchronization left these states unchanged; retry returned 409.
+- Before worker resumption, all 418 completed jobs, all story rows and existing
+  delivered Ghost identity markers matched the saved baseline. Hourly discovery,
+  Jev, approval-required draft-first mode and Sunday newsletter schedule remain
+  enabled. Backend/worker have zero restarts; affected services are healthy.
+- Public health/news/weekly/Ghost pages, root/admin redirects, operator
+  authentication and retired staff/feed/Content API boundaries passed. All 52
+  unrelated running containers retained IDs/start times. Local evidence: 276
+  backend tests (2 skipped), actual ingestion/retirement smoke and job persistence
+  across database/backend recreation. Full smoke runner's Ghost rebuild remains
+  blocked by the separately missing `docs/brand/seharadar-logo-circle.png` asset.
+
+Rollback requires holding writers, restoring the matching four-store backup
+coherently, restoring source/configuration and the rollback image, then verifying
+non-processing services before resuming the worker. Do not run the old worker
+against retired rows: its source synchronization can requeue them. Restore only
+before accounting for any content or delivery changes made after this checkpoint.
+
 ## Homepage routing — 2026-10-15
 
 User authorized deployment of `/` → HTTP 301 `/news/`. Latest weekly issue now

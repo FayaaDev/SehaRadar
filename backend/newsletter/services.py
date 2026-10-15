@@ -129,7 +129,7 @@ def sync_sources(force=False):
                     if source["article_mode"]:
                         db.execute("""UPDATE newsletter_jobs SET status='failed',claim_token=NULL,lease_until=NULL,
                             error='Listing job superseded by article discovery; excluded from generation'
-                            WHERE source_id=%s AND article_url IS NULL AND status<>'complete'""", (watch_id,))
+                            WHERE source_id=%s AND article_url IS NULL AND status NOT IN ('complete','retired')""", (watch_id,))
                     error = ("ChangeDetection watch failed; inspect the watch in ChangeDetection"
                              if summary.get("last_error") or watch.get("last_error") else None)
                     if watch["paused"]:
