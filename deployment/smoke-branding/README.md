@@ -10,7 +10,8 @@ by `/srv/docker/epinews/single-theme.sh`; it retains only that theme.
 
 The footer always shows the branded wordmark and the three public navigation
 links, including when Ghost has an uploaded logo or empty secondary navigation.
-The uploaded logo continues to override the header.
+The header always shows the radar icon and «رادار صحة», matching smoke even
+when Ghost has an uploaded logo or a publication title with an English suffix.
 
 The fonts are the supplied ManFath Arsenica Arabic Antiqua Demibold and
 digit-only Thmanyah Sans Bold. Brand PNGs and canonical swatches remain in
