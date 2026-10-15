@@ -9,6 +9,19 @@ EpiNews is an Arabic public-health news and newsletter publication. It discovers
 **Authorized LIVE deployment — 2026-10-14:** `https://epinews.fayaa92.sa` is deployed separately from `/opt/seharadar-test`. Source is `/srv/apps/source/EpiNews`; root/overlay Compose files and private `.env` are in `/srv/docker/epinews`; data is in `/srv/data/epinews/{postgres,mysql,changedetection,ghost-content}`. Coordinated backup `/srv/backups/epinews-migration-20261014-180727` preserved 19 sources, zero stories/jobs at cutover, Ghost's one published post and one draft Page, owner, **Newsroom publisher** integration, Manfath theme and logo. Server worker was explicitly authorized and started after checks with draft-first, approval and publishing true; generation configuration was privately reused from AiNews and assessment remains disabled like local. Local worker stays held and local app writers are currently stopped. See [LIVE evidence and operations](deployment/FAYAALINK.md#authorized-live-deployment--2026-10-14) for backend/smoke, live HTTP/privacy, provider/integration, native staff, layout/media and repeated recreation checks. Only web joins Caddy as `epinews-ui` on `caddy_default`; CD is loopback 19502; existing Cloudflare wildcard is unchanged. Final checks confirmed all 49 existing non-Caddy containers retained IDs/start times and stayed running; AiNews/EpiNews health returned 200. Initial discovery baselined 483 URLs from 18 sources; the preserved UN News — Health feed returns 404 and needs follow-up. No live generated article has been delivered. Old test-server issues remain open.
 
 
+## Feature testing — smoke only
+
+Use the isolated **`epinews-smoke` Docker project for all new-feature testing**: automated checks, manual Ghost testing, browser/layout checks and persistence checks. Build it from the feature branch, verify the change, then merge the PR and deploy the tested commit only when requested.
+
+**The entire normal local `epinews` stack remains stopped**, including its databases, Ghost, ChangeDetection, backend, UI and worker. Preserve its containers and volumes. Do not start, rebuild or recreate normal local services for testing without an explicit user override. Older local acceptance records below are historical, not startup instructions.
+
+| Environment | Public site / Ghost | ChangeDetection |
+| --- | --- | --- |
+| Smoke — feature testing | `http://localhost:19080/` / `http://localhost:19080/ghost/` | `http://localhost:19500` |
+| Normal local — stopped | `http://localhost:8080/` / `http://localhost:8080/ghost/` | `http://localhost:5000` |
+
+Every test Compose command must supply `-p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml`. A branch or worktree alone does not isolate Docker resources. See [Tests](#tests) for commands. LIVE is separate; passing smoke or merging a PR does not deploy it.
+
 ## How it works
 
 ![SehaRadar workflow: sources are checked daily, screened, written by AI, reviewed by you, illustrated and published in Ghost, then shared to social media and summarised in a weekly email](docs/workflow/seharadar-workflow.png)
@@ -69,6 +82,8 @@ EpiNews uses `EPINEWS_*` environment settings, an `epinews` Compose project and 
 ## Getting started
 
 Requires Docker Engine/Desktop with Docker Compose v2 supporting `--wait`. Run commands from the repository root.
+
+For feature testing, follow [Tests](#tests) using smoke only. The configuration defaults below describe the normal installation for reference; they do not authorize starting it. Normal local setup or maintenance requires an explicit user override of the stopped-stack policy.
 
 ```sh
 cp .env.example .env
@@ -134,17 +149,13 @@ Keep OpenAI for illustrations unless your image provider offers `POST /images/ge
 
 `.env.example` contains only the settings listed above. Keep `.env` private and uncommitted.
 
-```sh
-docker compose up -d --build --wait database ghost-db browser changedetection backend ghost ui
-docker compose ps
-docker compose ps -a worker
-```
+Start the isolated test stack with the [dedicated smoke runner](#dedicated-docker-smoke-test). Its browser entry points are:
 
-- Public news (locally deployed and accepted): <http://localhost:8080/news/>
-- Latest published weekly issue: <http://localhost:8080/>
-- Sole editorial dashboard: <http://localhost:8080/ghost/> (legacy `/admin` and all deep/asset links redirect here)
-- Native editorial dashboard and managed-draft feedback: <http://localhost:8080/ghost/>
-- ChangeDetection (CD): <http://localhost:5000>
+- Public news: <http://localhost:19080/news/>
+- Latest published weekly issue: <http://localhost:19080/>
+- Sole editorial dashboard: <http://localhost:19080/ghost/> (legacy `/admin` and all deep/asset links redirect here)
+- Native editorial dashboard and managed-draft feedback: <http://localhost:19080/ghost/>
+- ChangeDetection (CD): <http://localhost:19500>
 
 Both published ports bind to loopback. PostgreSQL (`database:5432`) and MySQL (`ghost-db:3306`) have no host ports. Ghost listens internally at `ghost:2368`. Compose supplies `DATABASE_URL`, `CHANGEDETECTION_URL`, and `GHOST_API_URL=http://ghost:2368`; backend/worker also receive the trusted `GHOST_PUBLIC_URL` for canonical headers on internal Ghost requests. Backend and worker initialize PostgreSQL on startup; Ghost initializes MySQL after its authenticated readiness check passes. The eight-service stack retains the original PostgreSQL/CD volumes and adds `ghost_mysql` and `ghost_content`.
 
@@ -168,7 +179,7 @@ Compose interpolates `POSTGRES_PASSWORD` directly into `DATABASE_URL`. Special c
 
 Changing `POSTGRES_PASSWORD` after the database volume exists does **not** change the stored PostgreSQL role password. Update the `newsroom` role password in PostgreSQL as well (for example, interactively using `docker compose exec database psql -U newsroom -d newsroom`, then `\password newsroom`), align `.env`, and recreate the services. Do not delete the data volume to rotate a password.
 
-After changing environment settings, recreate only affected services, for example `docker compose up -d --build --wait backend ghost ui`; a plain restart does not reload `.env` into existing containers. Keep the local worker held and verify with `docker compose ps -a worker`; resume only when explicitly requested.
+After changing smoke environment settings, recreate only affected smoke services, for example `docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml up -d --build --wait backend ghost ui`; a plain restart does not reload environment settings into existing containers. The normal local stack remains fully stopped.
 
 ## Editorial workflow
 
@@ -318,24 +329,24 @@ News agencies (health sections only; check each feed and the publisher's terms f
 ## Health and operations
 
 ```sh
-curl --fail http://localhost:8080/health
-docker compose ps
-docker compose logs --tail=100 backend worker changedetection
+curl --fail http://localhost:19080/health
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml ps
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml logs --tail=100 backend worker changedetection
 ```
 
 `GET /health` is unauthenticated and checks backend/database connectivity; nginx proxies it from the UI port to `backend:8000/health`. CD's container health check requests `http://localhost:5000/`. `GET /api/status` reports model configuration presence, queue counts and last synchronization/error, and requires the bearer token when configured. A healthy stack or `llm_configured: true` does not prove provider credentials or live model generation work. The worker has no HTTP health endpoint; check its logs and queue progress.
 
 ```sh
-docker compose down
-docker compose up -d --build --wait database ghost-db browser changedetection backend ghost ui
-docker compose ps -a worker
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml stop
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml up -d --build --wait database ghost-db browser changedetection backend ghost ui
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml ps -a worker
 ```
 
 Normal `down` retains named volumes. `database` stores PostgreSQL at `/var/lib/postgresql/data`; `changedetection` stores watches/snapshots at `/datastore`; `ghost_mysql` stores MySQL at `/var/lib/mysql`; `ghost_content` stores themes, images and files at `/var/lib/ghost/content`. Their default names begin `newsroom_`. Do not use `down -v` or remove these volumes when updating or restarting. Published health `/health` checks EpiNews/PostgreSQL, not Ghost; inspect both `ghost` and `ghost-db` health separately.
 
 ### Backups
 
-For a coordinated backup, pause all writers while leaving both databases running. Use a fresh private directory; commands below do not print passwords or put them in process arguments:
+The following is normal-installation maintenance, not a feature-testing procedure. Since the normal local stack is stopped, do not start its databases or services to run it without an explicit user override. For an authorized coordinated backup, pause all writers while leaving both databases running. Use a fresh private directory; commands below do not print passwords or put them in process arguments:
 
 ```sh
 umask 077
@@ -345,34 +356,38 @@ docker compose exec -T database pg_dump -U newsroom -d newsroom -Fc > backups/ne
 docker compose exec -T ghost-db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u "$MYSQL_USER" --single-transaction --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"' > backups/ghost.sql
 docker compose cp changedetection:/datastore/. backups/changedetection/
 docker compose cp ghost:/var/lib/ghost/content/. backups/ghost-content/
-docker compose up -d --wait database ghost-db browser changedetection backend ghost ui
-docker compose ps -a worker
+docker compose stop
 ```
+
+Leave the normal local stack stopped after maintenance; restarting it requires an explicit user override.
 
 Check each command succeeds before treating the backup as complete. Protect dumps and both copied directories: they include account/integration data and CD secrets. Retain `.env` separately in secure storage. Restore PostgreSQL with `pg_restore`, MySQL with `mysql`, CD at `/datastore`, and Ghost content at `/var/lib/ghost/content`, preserving ownership with writers stopped. Restore the same coordinated snapshot, including publication identities, revisions and activation state; restoring only PostgreSQL or only Ghost can create ambiguous publication state. First restart with publishing disabled, inspect identities and settings, then enable. Test restores in an isolated project before relying on backups. See [safe publication recovery](deployment/GHOST.md#publication-and-recovery).
 
 ## Tests
 
+All checks below run against isolated smoke images, services and data. Keep the normal local stack stopped. Use the [dedicated runner](#dedicated-docker-smoke-test) for a fresh end-to-end run; use targeted checks against an existing smoke stack for iteration.
+
 ### Unit/integration checks with PostgreSQL
 
-With the normal stack built and its database running:
+With the smoke backend image built and smoke PostgreSQL healthy, stop the smoke worker to avoid database-wide advisory-lock contention, then run:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml stop worker
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
 ```
 
 These checks use real PostgreSQL in a unique disposable schema, removed on teardown, with controlled HTTP responses. `TEST_DATABASE_URL` is required for the database tests; the command supplies it from the container environment.
 
 ### Public access and weekly revisions
 
-The suite above includes `test_digest.py` and `test_staff.py`: full-text inclusion beyond 40 stories, deterministic missing-LLM preparation, managed revision/reconciliation behavior and staff inclusion provenance. Check the built Ghost access middleware with controlled models/sessions, then run the read-only anonymous routing check against the local deployment:
+The suite above includes `test_digest.py` and `test_staff.py`: full-text inclusion beyond 40 stories, deterministic missing-LLM preparation, managed revision/reconciliation behavior and staff inclusion provenance. Check the smoke Ghost access middleware with controlled models/sessions, then run the read-only anonymous routing check against smoke:
 
 ```sh
-docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-ghost:local /checks/check_weekly_access.cjs
-python3 tests/newsletter/check_weekly_http.py
+docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-smoke-ghost:local /checks/check_weekly_access.cjs
+EPINEWS_TEST_ORIGIN=http://localhost:19080 python3 tests/newsletter/check_weekly_http.py
 ```
 
-`EPINEWS_TEST_ORIGIN` overrides the HTTP check's default `http://localhost:8080`. Historical newsletter-only individual-article-denial/two-tab results are superseded; the [local public-news acceptance record](deployment/GHOST.md#local-public-news-acceptance--2026-10-14) covers the built route-boundary and read-only HTTP checks plus isolated real-Ghost access/layout checks. Retain news ordering and weekly-post exclusion, three-tab order, public human-published articles, private draft/scheduled URLs and staff routes, and latest weekly root/archive at desktop/mobile widths. Retain discovery/API blocks, the legacy latest-page redirect, admin redirects, shared assets and health checks. Anonymous checks alone do not prove staff login, private previews, inclusion groups or native editing. Full admin-retirement acceptance remains pending; this docs follow-up records supplied evidence without rerunning full smoke ingestion or backend tests.
+Always set `EPINEWS_TEST_ORIGIN=http://localhost:19080`; do not use the HTTP check's normal-local default `http://localhost:8080`. Historical newsletter-only individual-article-denial/two-tab results are superseded; the [local public-news acceptance record](deployment/GHOST.md#local-public-news-acceptance--2026-10-14) covers the built route-boundary and read-only HTTP checks plus isolated real-Ghost access/layout checks. Retain news ordering and weekly-post exclusion, three-tab order, public human-published articles, private draft/scheduled URLs and staff routes, and latest weekly root/archive at desktop/mobile widths. Retain discovery/API blocks, the legacy latest-page redirect, admin redirects, shared assets and health checks. Anonymous checks alone do not prove staff login, private previews, inclusion groups or native editing. Full admin-retirement acceptance remains pending; this docs follow-up records supplied evidence without rerunning full smoke ingestion or backend tests.
 
 For actual Ghost update acceptance, response-loss reconciliation, concurrent-edit 409 protection and persistence across recreation, run `check_digest_revision.py` only in an isolated `epinews-smoke` stack with current backend/checks mounted, healthy PostgreSQL/Ghost and its worker stopped. Using that stack's Compose files and project on every command:
 
@@ -387,20 +402,20 @@ The revision check creates smoke-only posts and a retained isolated schema; `ver
 Check the ChangeDetection fetch guard in its own image:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
 ```
 
 Check the render endpoint's HTML and RSS/Atom parsing, URL guards, authentication and error handling in the same image:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
 ```
 
 Check the running browser's public HTTPS access, JavaScript rendering, private subresource/navigation blocking, redirect blocking and simulated late DNS resolution to loopback:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py
-docker compose exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
 ```
 
 The first check needs public access to `https://example.com`. Redirect/JavaScript responses are synthetic; the DNS case maps a public-looking hostname to loopback inside Chromium, rather than operating a live rebinding DNS server. The kernel check verifies the running controller has dropped network capabilities and a real Chromium process has an unprivileged UID, no capabilities and no-new-privileges. The smoke-only `--watch` option also creates and removes a real CD browser watch and verifies its persisted snapshot.
@@ -409,7 +424,7 @@ Recorded verification and browser evidence: [docs/newsletter-verification.md](do
 
 ### Dedicated Docker smoke test
 
-Run one smoke test at a time from the repository root, using **fresh `newsroom-smoke` volumes**. Requires Docker Compose with `!override` support and Node.js. The override fixes isolated image tags, disposable credentials and loopback ports; normal-stack services and volumes remain untouched.
+Run one smoke test at a time from the repository root, using **fresh `epinews-smoke` volumes**. Requires Docker Compose with `!override` support and Node.js. The override fixes isolated image tags, disposable credentials and loopback ports; normal-stack services stay stopped and its volumes remain untouched.
 
 The runner builds the stack, runs the full PostgreSQL-backed suite and fetch/browser/kernel boundary checks, then exercises ingestion and actual Ghost publication:
 
@@ -417,7 +432,7 @@ The runner builds the stack, runs the full PostgreSQL-backed suite and fetch/bro
 sh tests/newsletter/run_smoke.sh
 ```
 
-To preserve existing smoke evidence, select a fresh volume namespace, for example `SMOKE_VOLUME_PREFIX=newsroom-smoke-ghost-editing sh tests/newsletter/run_smoke.sh`. The prefix must start with `newsroom-smoke`; use the same prefix for later inspection or cleanup. Containers and ports remain in the fixed `newsroom-smoke` project. Normal-stack volumes are unaffected.
+To preserve existing smoke evidence, select a fresh volume namespace, for example `SMOKE_VOLUME_PREFIX=epinews-smoke-ghost-editing sh tests/newsletter/run_smoke.sh`. The prefix must start with `epinews-smoke`; use the same prefix for later inspection or cleanup. Containers and ports remain in the fixed `epinews-smoke` project. Normal-stack volumes are unaffected.
 
 The synthetic article fixture uses `11.203.0.2:8090` on an internal smoke-only bridge. This public-classified address is locally routed, never internet-hosted; it lets the unchanged URL/DNS/kernel guards exercise real article discovery and capture. Model/control traffic and other services retain the private default network.
 
@@ -428,5 +443,5 @@ While running, the smoke Ghost dashboard is at <http://localhost:19080/ghost/>, 
 After inspecting results, optional destructive cleanup removes **only** the disposable project's containers and volumes:
 
 ```sh
-docker compose -p newsroom-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml down -v
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml down -v
 ```

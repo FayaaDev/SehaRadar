@@ -112,30 +112,33 @@ The local `epinews` stack explicitly attaches external volumes `newsroom_databas
 
 ## Run and verify
 
-Run from the project root:
+**Current testing policy — 2026-10-15:** use only the isolated `epinews-smoke` Docker project for all new-feature automated, integration, manual Ghost, browser/layout and persistence testing. The entire normal local `epinews` stack remains stopped, not just its worker. Preserve its data; do not start, rebuild or recreate normal local services without an explicit user override. Historical local acceptance and worker-resume instructions do not override this policy. LIVE remains separate and deployment requires a user request.
+
+Run from the feature branch's project root. Every test Compose command must target smoke explicitly; a branch/worktree alone does not isolate Docker. Define this helper in the current shell:
 
 ```sh
-docker compose config --quiet
-docker compose up -d --build --wait database ghost-db browser changedetection backend ghost ui
-docker compose ps -a worker
-curl --fail http://localhost:8080/health
+smoke() { docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"; }
+smoke config --quiet
+smoke ps -a
+curl --fail http://localhost:19080/health
 ```
 
-Backend checks require the built backend image and running PostgreSQL. They create and remove an isolated test schema:
+For a fresh end-to-end run, use `sh tests/newsletter/run_smoke.sh` as documented in `README.md`; preserve retained smoke evidence with a fresh `epinews-smoke-*` volume prefix. For targeted checks, use current smoke images and healthy smoke services. Backend checks create and remove an isolated test schema; stop the smoke worker first to avoid database-wide advisory-lock contention:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
-docker compose run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py
-docker compose exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
-docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-ghost:local /checks/check_weekly_access.cjs
-python3 tests/newsletter/check_weekly_http.py
+smoke stop worker
+smoke run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+smoke run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_fetch_guard.py
+smoke run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
+smoke run --rm --no-deps -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_browser.py
+smoke exec -T browser python3 - < tests/newsletter/check_browser_kernel.py
+docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-smoke-ghost:local /checks/check_weekly_access.cjs
+EPINEWS_TEST_ORIGIN=http://localhost:19080 python3 tests/newsletter/check_weekly_http.py
 ```
 
 For ingestion, provider, deployment or cross-service changes, run the dedicated Docker smoke procedure in `README.md` using project `epinews-smoke` and its separate ports/volumes. It exercises actual ChangeDetection with a synthetic source and model endpoint. Never apply its override to the normal deployment.
 
-The test command unsets inherited `ASSESSMENT_ENABLED` only in the test process so fixtures can control the legacy assessment flag. On 2026-10-13 the backend suite passed 224 tests (2 skipped); renderer checks and Ghost theme build validation also passed. Legacy branding verification: `docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-ghost:local /checks/check_legacy_branding.cjs`. These checks do not establish full smoke or admin-retirement acceptance.
+The test command unsets inherited `ASSESSMENT_ENABLED` only in the test process so fixtures can control the legacy assessment flag. On 2026-10-13 the backend suite passed 224 tests (2 skipped); renderer checks and Ghost theme build validation also passed. Legacy branding verification: `docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-smoke-ghost:local /checks/check_legacy_branding.cjs`. These checks do not establish full smoke or admin-retirement acceptance.
 
 Historical newsletter-only local acceptance on 2026-10-14 (before the approved public-news change): the built backend suite passed 241 tests (2 skipped). Isolated real-Ghost checks passed full inclusion, late published-issue updates, native editorial-node preservation, lost-response reconciliation, actual 409 concurrency protection and persistence after PostgreSQL/MySQL/Ghost recreation. Populated latest/archive/issue and staff pages passed at 1440/390px; native staff login/editor, image upload/canonical origin/50MiB rejection, anonymous article/preview/feed/sitemap/Content API denial and two-tab navigation passed. Actual ChangeDetection synthetic ingestion, fetch guard and browser kernel checks passed in isolated smoke. Reusable checks are `check_digest_revision.py` and `check_weekly_populated.py`; run their fixture-writing modes only in isolated smoke volumes. Normal theme remains `manfath-newsroom`, original volumes/logo/cover data are preserved, worker remains held and the old test-server deployment was unchanged at that checkpoint. Hourly updates require the worker to run; implementing them does not authorize resuming it. The historical article-denial/two-tab results do not establish acceptance of public `/news/` or individual published posts.
 
@@ -145,15 +148,15 @@ Local public-news acceptance on 2026-10-14 (before LIVE cutover): built Ghost ro
 
 Admin-retirement verification must cover `/admin`, `/admin/`, deep links and asset redirects to `/ghost/`, no bundled frontend assets, authenticated 410 responses for all three retired mutations in both modes, retained operator authentication/recovery, and Ghost staff login/editing/public pages/uploads. Full local runtime acceptance remains pending for SehaRadar-kbs.6; old test-server retirement requires explicit authorization. Public-news acceptance and scoped LIVE checks do not establish blanket retirement acceptance.
 
-### Layout testing with the worker held
+### Smoke layout testing with the smoke worker held
 
-- Keep the normal stack's `worker` stopped during article layout/presentation testing. Resume only when the user explicitly requests it. Hold with `docker compose stop worker`; verify with `docker compose ps -a worker`; resume with `docker compose start worker`.
+- Use only smoke for article layout/presentation testing; keep the entire normal local stack stopped. Using the `smoke()` helper above, hold the smoke worker with `smoke stop worker` and verify with `smoke ps -a worker`. Resume the smoke worker only when the test procedure needs processing or the user requests it.
 - The worker handles source synchronization, article discovery/capture, model generation, initial Ghost delivery, retries and lease recovery. Stopping it pauses these tasks while preserving the queue. ChangeDetection monitoring, operator configuration, Ghost editing and published pages remain available. Ghost edits can be saved/published while the worker is held.
-- Avoid the general `docker compose up -d --build --wait` command while held: it starts the worker. Rebuild only required services, for example `docker compose up -d --build --wait backend ghost ui`, and verify the worker remains stopped afterward.
-- After rebuilding the backend image, refresh the held worker without starting it using `docker compose up --no-start --no-deps --no-build --force-recreate worker`; verify `docker compose ps -a worker` still reports `Created` or stopped. This prevents a later authorized resume from running an obsolete image.
+- Avoid general smoke `up` while its worker is held: it starts the worker. Rebuild only required smoke services, for example `smoke up -d --build --wait backend ghost ui`, and verify the smoke worker remains stopped afterward. Never use unqualified Compose startup commands against normal local for testing.
+- After rebuilding the smoke backend image, refresh the held smoke worker without starting it using `smoke up --no-start --no-deps --no-build --force-recreate worker`; verify `smoke ps -a worker` still reports `Created` or stopped. This prevents a later smoke resume from running an obsolete image.
 - The fixed sample of story IDs **1, 3, 8, 10, 11** (training investment, enzyme discovery, Model Hardware Standard, wellbeing grants and Ebola response) belongs to the pre-SehaRadar database; after the fresh public-health install, agree a new five-story sample with the user. Verify IDs against their source articles before each run; IDs may change after a database reset. Reuse saved source text rather than fetching new articles.
 - After initial delivery, edit the five samples only in Ghost, including citations and tags. For user-approved regeneration, reuse saved source text with `generate_story`, validate headline/body limits of **90/700 characters**, then copy approved text into the existing Ghost article. Do not call `edit_story` or story PATCH, modify stored snapshots, or reset completed jobs. Preserve attribution, dates, integration IDs, Ghost post IDs and internal delivery markers.
-- If a sample still needs initial delivery, use the existing publication flow only for eligible samples. `process_publication()` claims from the global outbox, so check that no unrelated eligible work can be claimed before invoking it. If unrelated work exists, stop and establish a scoped procedure rather than draining the outbox. Already-delivered samples are saved/published directly in Ghost. Keep the main worker stopped and the remaining article queue unchanged.
+- If a sample still needs initial delivery, use the existing publication flow only for eligible smoke samples. `process_publication()` claims from the global outbox, so check that no unrelated eligible smoke work can be claimed before invoking it. If unrelated work exists, stop and establish a scoped procedure rather than draining the outbox. Already-delivered samples are saved/published directly in smoke Ghost. Keep the smoke worker held and the remaining article queue unchanged; the normal local stack remains stopped.
 - Inspect all five authenticated staff previews at desktop/mobile widths for headline wrapping, two body paragraphs, spacing, mixed Arabic/English text, source/date presentation and horizontal overflow. Verify anonymous access to human-published individual articles and denial of draft/scheduled URLs and staff previews. Verify public `/news/`, weekly issue and archive layouts in isolated smoke, including weekly-post exclusion from news and three-tab order; report generated lengths, approval/inclusion results and any presentation issues.
 
 ## Task tracking

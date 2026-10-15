@@ -41,10 +41,11 @@ def setup():
         assert not ghost(client, "GET", "authentication/setup/")["setup"][0]["status"], "Ghost already claimed"
         password = secrets.token_urlsafe(36)
         ghost(client, "POST", "authentication/setup/", {"setup": [{"name": "Smoke owner",
-              "email": "owner@example.test", "password": password, "blogTitle": "أخبار الاختبار"}]})
+              "email": "owner@example.test", "password": password, "blogTitle": "رادار صحة"}]})
         ghost(client, "POST", "session/", {"username": "owner@example.test", "password": password})
         ghost(client, "PUT", "settings/", {"settings": [
             {"key": "locale", "value": "ar"},
+            {"key": "description", "value": "رصد يومي لأخبار الصحة العامة"},
             {"key": "members_signup_access", "value": "none"},
             {"key": "navigation", "value": json.dumps([{"label": "الرئيسية", "url": "/"}])}]})
         ghost(client, "PUT", "themes/edition-epinews-ea97608/activate/")

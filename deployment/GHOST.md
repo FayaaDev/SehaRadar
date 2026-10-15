@@ -50,6 +50,12 @@ feed returns 404 and needs a source-config follow-up. This is
 scoped deployment evidence, not blanket admin-retirement acceptance or closure of
 old test-server issues.
 
+## Current testing policy
+
+All new-feature automated, manual, browser and layout testing must use only the isolated `epinews-smoke` Docker project: public/Ghost/API origin `http://localhost:19080`, ChangeDetection `http://localhost:19500`. Run Compose commands from the repository root with `-p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml`; use its separate images and volumes.
+
+Keep the entire normal local `epinews` stack stopped. Do not start, rebuild or recreate its services unless the user explicitly overrides this policy. Setup, maintenance and recovery instructions below are not permission to start the normal stack for testing. Historical records remain historical; the separately authorized LIVE deployment is separate, and any deployment requires a user request.
+
 ## Pins and installation
 
 Ghost `6.67.0-alpine` uses MySQL `8.4.8` (MySQL 8, not MariaDB). Both are exact version tags. Ghost theme support is `>=5.0.0`. Edition commit `ea97608b985137e8439e96776a57328702e5b81b` includes actual compiled CSS/JS; the Docker `edition` stage downloads its SHA-256-verified archive and applies `deployment/edition/adapt.py`. Its original MIT license and Ghost Foundation attribution remain installed. No npm build or untracked manual upload is required.
@@ -114,18 +120,10 @@ Verified with isolated `newsroom-manfath-check` Ghost 6.22.0/MySQL 8.4.8 resourc
 - Fixed the inherited slider's offscreen live-region RTL overflow and mobile control/title overlap; controls have separate 44px targets and Arabic labels. Final independent visual review returned **ship** across 18 captures in `.uizze/review/manfath/`. A general reviewer/documenter provided the skill roles because named UIZZE agents were unavailable. Detector advisories compare the public palette/type against editorial frontmatter; Manfath's separate approved system is documented in `DESIGN.md`.
 - Compose configuration, JavaScript/shell syntax, ZIP integrity and `git diff --check` passed. These theme checks do not establish SMTP, live-provider generation or publication-outbox behavior.
 
-Repeat from the project root:
-
-```sh
-docker build --target ghost -t seharadar-ghost:check .
-python3 tests/newsletter/check_seharadar_theme.py
-```
-
-The runner leaves the fixture site at `http://localhost:19682` for visual review. Remove only its isolated resources before rerunning or when finished:
-
-```sh
-python3 tests/newsletter/check_seharadar_theme.py --cleanup
-```
+The historical runner used `http://localhost:19682` and a separate project. It is
+not the current new-feature testing workflow. Perform theme builds, uploads,
+desktop/mobile inspection and recreation checks only in `epinews-smoke`, using
+the [current test commands](../README.md#tests) and `http://localhost:19080`.
 
 ## Transactional account email decision
 
@@ -173,7 +171,7 @@ The Ghost middleware runs before API/frontend routers; nginx separately blocks
 Content API and proxies staff data. Both layers are needed. Update versioned sources
 and rebuild/recreate Ghost/UI; do not patch installed themes or Ghost code manually.
 
-`deployment/legacy-branding-v1.cjs` replaces the legacy theme's visible footer with EpiWeeks, removes its former TikTok link, and supplies the approved circular logo for missing-image/logo fallbacks. Startup reapplies this overlay without replacing the layout or Ghost's uploaded publication logo. Unknown template anchors fail before template writes. Back up the installed theme before rollout; restoring the old image alone does not undo persisted template edits. Check replacement, idempotency and conflict protection with `docker run --rm --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" epinews-ghost:local /checks/check_legacy_branding.cjs`.
+`deployment/legacy-branding-v1.cjs` replaces the legacy theme's visible footer with EpiWeeks, removes its former TikTok link, and supplies the approved circular logo for missing-image/logo fallbacks. Startup reapplies this overlay without replacing the layout or Ghost's uploaded publication logo. Unknown template anchors fail before template writes. Back up the installed theme before rollout; restoring the old image alone does not undo persisted template edits. Check replacement, idempotency and conflict protection using the smoke Ghost image with `docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" ghost /checks/check_legacy_branding.cjs`.
 
 Ghost and backend upstream names resolve at request time through Docker's embedded DNS (`127.0.0.11`), cached for five seconds. Variable-based `proxy_pass` targets have no URI suffix, preserving the original request path and query. After service recreation changes an IP, nginx refreshes it without a reload or restart. Brief 502 responses are still possible while the upstream starts or the cached address expires. `/health` checks only backend/PostgreSQL: a 200 does not prove Ghost is reachable; check `/` or a published article separately.
 
@@ -237,7 +235,7 @@ With the worker running and Ghost publishing enabled/configured, owned issues re
 
 Each update persists frozen `pending_update` inputs/section/revision before PUT; confirmed inputs/revision advance only after acknowledgement. Ghost's `updated_at` guard protects concurrent edits, including its second-precision clock. A definitive HTTP 409 is a proven non-write: a later retry can rebase the same frozen section onto newly read human content. An uncertain PUT only reconciles the pending revision; it never resends automatically. Edited/missing/duplicated markers, changed native ownership cards or unconfirmed revisions block recovery. Never clear uncertainty barriers or create a replacement issue. Keep human additions outside the marked section.
 
-Repeat access and revision checks using [README test commands](../README.md#public-access-and-weekly-revisions): `check_weekly_access.cjs` in the built Ghost image, read-only `check_weekly_http.py` against local HTTP, and `check_digest_revision.py run`/`verify` only in isolated smoke. Historical article-denial/two-tab assertions are superseded by the local public-news acceptance above. Revision/recovery checks remain separate from public-news access/layout acceptance. Local deployment is not proof of remote migration, live providers or SMTP delivery.
+Repeat all access and revision checks only in `epinews-smoke` using [README test commands](../README.md#public-access-and-weekly-revisions): `check_weekly_access.cjs` in the smoke Ghost image (`epinews-smoke-ghost:local`), read-only `check_weekly_http.py` explicitly targeting `http://localhost:19080`, and `check_digest_revision.py run`/`verify` through the smoke Compose project/files above. Manual staff, browser and desktop/mobile layout checks also target `http://localhost:19080`; keep the entire normal local stack stopped. Historical article-denial/two-tab assertions are superseded by the local public-news acceptance above. Revision/recovery checks remain separate from public-news access/layout acceptance. Local deployment is not proof of remote migration, live providers or SMTP delivery.
 
 Generation and initial delivery are independent. Do not retry model generation to fix delivery. EpiNews automatically creates newly eligible individual articles once and never updates them after handoff; only the explicitly owned weekly issue section refreshes. Ghost is the sole article editor: edit headlines, bodies, tags, source citations, dates and publication state there. Initial attribution and capture time come from captured source records, not model claims. Source citations are ordinary editable Ghost content.
 
@@ -267,7 +265,7 @@ Rotate compromised integration keys in Ghost and private configuration together,
 
 Follow the coordinated backup/restore commands in the root README. Preserve all four named volumes: PostgreSQL, CD, Ghost MySQL and Ghost content. MySQL contains theme activation, publication settings, accounts and integration records; content contains uploaded media and installed theme files. PostgreSQL contains the activation boundary and outbox identities. Restore them together with writers stopped, then inspect with publishing disabled.
 
-Validate upgrades in a separate Compose project with its own ports and volumes. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin`, `/admin/` and all deep/asset redirects to `/ghost/`; no bundled frontend assets; authenticated story PATCH/approve/reject HTTP 410 in both modes; retained operator authentication/recovery; Ghost staff login/editing/uploads; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Full local retirement runtime verification remains pending; the authorized LIVE rollout above does not complete that gate or old test-server retirement. Never apply smoke overrides or `down -v` to the normal project.
+Validate upgrades and all new features only in `epinews-smoke`, using the smoke Compose project/files above, its separate images/volumes and `http://localhost:19080` (CD `http://localhost:19500`). Keep the entire normal local stack stopped. Required runtime checks: authenticated MySQL and Ghost health; Edition activation survives recreation; uploaded media survives recreation; public home/article/tag/pagination/empty states at desktop/mobile; long Arabic headings and Latin URLs; keyboard focus and menu controls; `/admin`, `/admin/` and all deep/asset redirects to `/ghost/`; no bundled frontend assets; authenticated story PATCH/approve/reject HTTP 410 in both modes; retained operator authentication/recovery; Ghost staff login/editing/uploads; API health; rejection of spoofed forwarded origins; safe ambiguous-write recovery. Full local retirement runtime verification remains pending; the authorized LIVE rollout above does not complete that gate or old test-server retirement. Never apply smoke overrides or `down -v` to the normal project.
 
 ### Deployment verification — 2026-10-04 (historical, before admin retirement)
 

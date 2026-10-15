@@ -36,6 +36,11 @@ x-smoke-environment: &smoke-environment
 services:
   ghost:
     image: epinews-smoke-ghost:local
+    entrypoint: ["/bin/sh", "/opt/smoke-branding/entrypoint.sh"]
+    command: ["node", "current/index.js"]
+    volumes:
+      - ./deployment/smoke-branding:/opt/smoke-branding:ro
+      - ./docs/brand:/opt/smoke-brand-assets:ro
     environment:
       APP_TOKEN: smoke-token
       url: http://localhost:19080

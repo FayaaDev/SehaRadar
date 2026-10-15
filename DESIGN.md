@@ -175,7 +175,7 @@ published non-weekly articles, ordered by `published_at desc`. Three tabs appear
 in order: «اخبار» (`/news/`), «النشرة الوبائية الاسبوعية» (`/`, latest published
 issue) and «النشرات السابقة» (`/tag/weekly-newsletter/`, paginated archive).
 Root retains weekly empty/error states; its former cover partial stays disabled.
-No visual identity changes: preserve active `manfath-newsroom`, typography, palette,
+At that acceptance checkpoint, no visual identity changes were made: preserve active `manfath-newsroom`, typography, palette,
 RTL layout, uploaded logo and content; Edition remains separately installed.
 Populated news/root/archive/article and normal empty root were inspected at
 1440/390px without overflow; mobile menu showed three links. Fresh general finish
@@ -206,28 +206,54 @@ Theme contract is embedded in the installed root template. Operator setup, theme
 
 SehaRadar — Arabic name «رادار صحة» (<https://x.com/SehaRadar>) — is the public-health brand theme, `seharadar-newsroom`, derived from the pinned Arabic Edition adaptation and rebranded from the earlier Manfath theme. Implementation and provenance live in `deployment/seharadar/`. Native Ghost Admin is separate from the public brand; Edition remains available. Installing or updating either theme does not choose the active theme: operators explicitly activate it in Ghost Design, with the selection persisted in MySQL.
 
-- **Palette — from the رادار صحة logo (night navy and radar cyan):** tokens in `seharadar.css` switch automatically with the reader's `prefers-color-scheme`. Every text pair meets WCAG AA; bright cyan is decorative only on light backgrounds. The light canvas is a soft blue-grey rather than near-white to reduce glare.
+### Brand authority — PDF, adopted 2026-10-15
 
-  | Role | Light | Dark |
-  | --- | --- | --- |
-  | Canvas | `#e9eff4` (soft blue-grey) | `#03121c` |
-  | Surface (menus) | `#f3f6f9` | `#0b1a27` |
-  | Tint (fallback/hover surfaces) | `#dfe8ef` | `#08243a` |
-  | Ink | `#0b1a27` (15.2:1) | `#e6eef4` (16.2:1) |
-  | Muted text | `#445b6e` (6.1:1) | `#a9bfd0` (10.0:1) |
-  | Rules | `#c3d0dc` | `#1b2d3d` |
-  | Brand / wordmark | `#0d5075` (7.5:1) | `#45d2e7` (10.5:1) |
-  | Links / focus outline | `#135f87` (6.0:1) | `#6fd6ef` link (11.3:1), `#45d2e7` focus |
-  | Hover | `#0d5075` | `#a6e7f7` |
-  | Selection | `#c9e9f5` | `#0d5075` |
-  | Decorative accent | `#22bade` | `#45d2e7` |
+[`docs/brand/brand.pdf`](docs/brand/brand.pdf) (14 pages) supersedes the earlier logo-derived palette, Noto typography and logo fallback guidance in this section. Brand name: **رادار صحة**; descriptor: **رصد يومي لأخبار الصحة العامة**. This is the design and asset contract; adoption here does not establish that the running theme has been updated. Preserve explicit Ghost theme activation and uploaded-logo precedence.
 
-  Grades for future work. Radar (cyan-blue): 50 `#ecfaff`, 100 `#d2f3fc`, 200 `#a6e7f7`, 300 `#6fd6ef`, 400 `#45d2e7`, 500 `#22bade`, 600 `#1b8bb8`, 700 `#156d99`, 800 `#0d5075`, 900 `#0a3b5a`, 950 `#042c45`. Night (navy neutrals): 50 `#f5f8fb`, 100 `#e6eef4`, 200 `#cfdce7`, 300 `#a9bfd0`, 400 `#7c97ad`, 500 `#5a7489`, 600 `#445b6e`, 700 `#2f4456`, 800 `#1b2d3d`, 900 `#0b1a27`, 950 `#03121c`. Light themes use 50–200 surfaces with 600–900 text; dark themes use 900–950 surfaces with 100–400 text.
-- **Typography:** local Noto Naskh Arabic Regular 400 / Bold 700 (SIL OFL; Arabic and Latin subsets with `unicode-range`), Arabic RTL and mixed-script isolation; Edition's root is 10px per rem. Article title `clamp(30px, 4vw, 48px)` / 1.5 (30px mobile); section headings 20px / 1.5, lead title `clamp(26px, 2.6vw, 36px)` / 1.55 (26px mobile), compact feed titles 20px / 1.55 (18px mobile). Prose 18px / 1.9 (17px mobile), lead excerpts 18px / 1.9 (16px mobile), feed excerpts 16px / 1.9 (14px mobile); intro description 18px / 1.9 (16px mobile). The homepage omits the large site-title heading; «آخر الأخبار» is its right-aligned main heading, with a divider spanning the feed width.
-- **Logo:** the owner-supplied رادار صحة radar logo, cut to a circle with transparent corners (256px), is bundled as `assets/images/seharadar-logo.png`; the brand kit with all sizes is `docs/brand/`. Until a Ghost site logo is uploaded, header and footer show it as a 40px circular mark (34px mobile, 48px footer) beside the Ghost site title. An uploaded site logo replaces the wordmark in both places, with site-title alternative text. Image-less legacy posts show the logo contained on its own navy `#03121c` surface.
-- **Layout:** sticky header with a fixed 72px height; header logo width 116px desktop / 96px mobile; centered 1240px maximum container with 40px desktop / 20px mobile gutters. Footer: a centered wordmark (or 144px uploaded logo), bold 14px `© year` line (prefixed by the site title when a logo replaces the wordmark), then 20px X and Instagram icons in 44px link targets to `https://x.com/SehaRadar` and `https://www.instagram.com/SehaRadar/`. The brand occupies the middle of three desktop columns, with Ghost secondary navigation and attribution at the sides; below 700px the footer stacks centrally. Caption uses `#666`, icon `#111`, with 7px/12px caption margins and 30px footer padding. The header uses Ghost primary navigation.
+- **Palette — page 6:** use the printed hex values, not colors sampled from compressed PDF pixels. Reusable variables are in [`docs/brand/palette.css`](docs/brand/palette.css). These are canonical swatches, not an invented light/dark scale.
+
+  | Token | Arabic name | Hex | RGB | Intended use |
+  | --- | --- | --- | --- | --- |
+  | `night` | كحلي الليل | `#03121c` | 3, 18, 28 | Main brand background; footer and image placeholders |
+  | `sweep` | أزرق المسح | `#0d5075` | 13, 80, 117 | Radar sweep, axes and quiet decorative lines |
+  | `range` | أزرق المدى | `#2a9fc0` | 42, 159, 192 | Inner range rings and secondary graphic elements |
+  | `radar` | سماوي الرادار | `#45d2e7` | 69, 210, 231 | Outer ring, needle and highlighted headings |
+  | `pulse` | سماوي النبضة | `#a6e7f7` | 166, 231, 247 | Heartbeat and section labels |
+  | `alert` | مرجاني التنبيه | `#e86f5c` | 232, 111, 92 | Health alerts only; never a default decorative accent |
+  | `text` | نص فاتح | `#e6eef4` | 230, 238, 244 | Primary text on navy |
+  | `muted` | نص ثانوي | `#a9bfd0` | 169, 191, 208 | Sources, dates and descriptor on navy |
+  | `surface` | سطح البطاقات | `#0b1a27` | 11, 26, 39 | Supporting surfaces above navy |
+
+  The PDF is navy-first, with a separate light-background logo variant; it does not specify a complete automatic light UI. Use navy text on light surfaces, never cyan body text there. Maintain WCAG AA text contrast and visible keyboard focus when applying these tokens; decorative sweep/range colors are not body-text colors. Pair alert color with a label.
+- **Typography — page 7:** Arsenica Arabic Antiqua for text; the supplied ManFath face is static Demibold 600. Western digits `0–9` alone use Thmanyah Sans Bold 700, restricted to `U+0030–0039` and placed first in the shared font stack. Arabic-Indic digits, punctuation, Arabic and Latin text remain Arsenica. No Arial, synthetic font weights or numeral conversion. The PDF contains raster lettering, not reusable font files. Retain Arabic RTL, mixed-script isolation and Edition's 10px rem baseline. Existing web sizing remains: article title `clamp(30px, 4vw, 48px)` / 1.5 (30px mobile); section headings 20px / 1.5, lead title `clamp(26px, 2.6vw, 36px)` / 1.55 (26px mobile), compact feed titles 20px / 1.55 (18px mobile). Prose 18px / 1.9 (17px mobile), lead excerpts 18px / 1.9 (16px mobile), feed excerpts 16px / 1.9 (14px mobile); intro description 18px / 1.9 (16px mobile). These web sizes are retained layout values, not measurements specified by the PDF.
+- **Logo — pages 2–5:** radar symbol with an open outer ring, concentric ranges, 45° sweep/needle and heartbeat target. Use the full symbol at **64px and above**; below 64px use the simplified icon with heavier strokes, one inner range ring and a dot instead of the ECG. Keep proportions and orientation; never stretch, rotate or recolor it. On light backgrounds the colored symbol must retain a navy backing circle. Horizontal lockup is primary (symbol at the right of the Arabic name); stacked lockup includes the descriptor. Monochrome is available for photographic/print contexts; coral heartbeat is reserved for actual alerts. Transparent exports include a small crop margin, not a PDF-specified clear-space unit; allow surrounding breathing room.
+- **Layout:** retain the sticky 72px header, centered 1240px maximum container and 40px desktop / 20px mobile gutters. The compact header fallback uses the simplified icon at 40px desktop / 34px mobile beside the live site title; retain the 116px desktop / 96px mobile width for owner-uploaded logos. Footer: centered horizontal lockup on navy at 240px wide, so its full symbol remains ≥64px (or 144px owner-uploaded logo), 14px `© year` line, then 20px X/Instagram icons in 44px link targets to `https://x.com/SehaRadar` and `https://www.instagram.com/SehaRadar/`. If less space is available, use the simplified icon beside live text rather than shrinking the full lockup below its symbol-size threshold. Keep existing three-column desktop structure and centered stacking below 700px. Footer caption uses `muted`, social icons use `text`, and focus uses `radar`; keep 7px/12px caption margins and 30px padding. These dimensions are web-layout choices, not PDF measurements. Use site-title alternative text for the linked brand image; avoid repeating the name beside a complete lockup. Preserve Ghost secondary navigation and attribution. The header uses Ghost primary navigation.
+
+### Extracted assets and placement
+
+All paths below are relative to `docs/brand/`. PNGs are extracted from the PDF's embedded **3840 × 2160 raster pages**, with near-background JPEG noise removed for transparent logo exports. They are not vector originals; do not upscale them as if they were SVG artwork. Page numbers are PDF page numbers.
+
+| Asset | Source | Placement |
+| --- | --- | --- |
+| `seharadar-logo-horizontal-dark.png` | Page 4 | Footer or spacious header on navy at ≥240px wide; light Arabic lettering, colored symbol |
+| `seharadar-logo-horizontal-light.png` | Page 4 | Light footer, documents or email; navy lettering and backed symbol |
+| `seharadar-logo-stacked-dark.png` | Page 4 | Spacious brand placement with descriptor on navy |
+| `seharadar-symbol.png` | Page 2 | Full transparent symbol, displayed ≥64px on navy |
+| `seharadar-symbol-monochrome.png` | Page 4 | White monochrome symbol; ensure contrast over photography |
+| `seharadar-icon.png` | Page 4 | Simplified transparent symbol for displays below 64px |
+| `seharadar-favicon-16.png`, `-32.png`, `-48.png` | Page 4 simplified icon | Browser favicon PNGs on solid navy; filename prefix is `seharadar-favicon` for each size |
+| `seharadar-apple-touch-icon.png` | Page 2 symbol | 180 × 180 navy touch icon; no baked-in rounded corners |
+| `seharadar-badge.png` | Page 2 symbol | 512 × 512 navy-backed square for site/app/avatar use; platform may clip it to a circle |
+| `seharadar-placeholder.png` | Page 2 symbol | 1200 × 675 (16:9), centered radar on navy; image-less article fallback |
+| `palette.css` | Page 6 printed swatches | Nine `--seharadar-*` custom properties |
+
+For article placeholders, contain the mark rather than crop/stretch it; use decorative `alt=""` when the adjacent headline already identifies the link. Real editorial imagery retains precedence. The placeholder is brand identification, not article-specific evidence. Favicon/touch-icon files must be served and linked through the theme/Ghost integration when implemented; creating the kit alone does not change Ghost's site icon. Uploaded Ghost logos continue to override bundled fallbacks.
+
+Reproduce exports with `uv run --no-project --with pillow --with pymupdf python docs/brand/extract_brand.py`. The script verifies the PDF page count, nonempty logo crops and PNG decoding. It generates only the named kit assets and palette; existing unrelated assets remain preserved.
+
+**Other applications — pages 8–13:** link/share image 1200 × 630, newsletter masthead 1200 × 300, X cover 1500 × 500, LinkedIn cover 6:1; social layouts include 16:9, 3:4 and 4:5 variants. Ordinary news uses a pulse-colored section label; health alerts add a coral label/top rule; weekly covers use the week/date and actual issue headlines. The subtle radar-ring background is decorative. These PDF examples are layout references, not implemented social publishing or email delivery.
 - **Reader content — layout contract (Read):** user-approved Wathba newsletter reference supplies hierarchy: one large horizontal lead above compact thumbnail/article rows. Query exactly one newest published Ghost featured article (`published_at desc`), falling back to latest published; do not use a slider. Lead uses a 16:9 image beside headline/excerpt/date in an equal-column RTL grid with 40px gap, then stacks image first below 768px with 24px gap. Separate lead/feed by generous space and fine rules; chronological rows use 160px thumbnails/24px gap (96px/16px mobile). Real `feature_image` renders regardless of persisted Text-only settings; cover crops apply to lead, feed and article feature media. Image-less legacy posts use the bundled logo contained on its navy surface, with decorative alternative text, never fabricated article-specific imagery. New generated pictures belong to the backend's delivery contract. Skip a lead duplicated within the first-page feed only; preserve Ghost's existing page boundaries and all stories, including old featured stories on their chronological page. Native Arabic pagination works without JavaScript, with 44px minimum-height, 6px-radius controls. Retain full article, tag, author, static-page and Arabic 404 recovery views, source attribution, visible author names in the article footer, empty states and reduced-motion support. No membership, signup, account or paywall UI; no equal-card grid or decorative metrics.
 - **Controls:** separated 44px menu/search targets with Arabic labels; navigation has an Arabic landmark label, menu `aria-controls` and live `aria-expanded`. Lead/row headline links cover their story area, with visible keyboard focus, natural DOM reading order and wrapping mixed-script text. All lead/feed content and pagination remain available without JavaScript.
 - **Settings:** unused font, navigation-layout, publication-cover, feed-layout and featured-strip selectors are removed from SehaRadar; feed title and article options stay available. Brand typography, header layout and image-led reading layout are fixed by the theme, independent of old persisted selector values. Edition retains its separate settings and templates.
 
-Final visual-review scope is the full 18-capture set: desktop/mobile home, article, tag, author, static page, 404, pagination and image-enabled content, plus the settled mobile menu and 1872px home. Empty feeds and logo overrides have API evidence; keyboard, search and JavaScript-free pagination have browser checks. Reviewer disposition and detailed final evidence belong in `deployment/GHOST.md`.
+Historical pre-PDF visual-review scope was the full 18-capture set: desktop/mobile home, article, tag, author, static page, 404, pagination and image-enabled content, plus the settled mobile menu and 1872px home. Empty feeds and logo overrides have API evidence; keyboard, search and JavaScript-free pagination have browser checks. Reviewer disposition and detailed final evidence belong in `deployment/GHOST.md`. That evidence does not establish rendered acceptance of the new PDF brand kit; theme integration requires fresh desktop/mobile checks.

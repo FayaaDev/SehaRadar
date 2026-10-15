@@ -27,6 +27,8 @@ procedure only for explicitly approved IDs.
 
 ## Authenticated HTTP CLI
 
+All new-feature automated, manual, browser and layout testing must use only the isolated `epinews-smoke` Docker project: public/Ghost/API origin `http://localhost:19080`, ChangeDetection `http://localhost:19500`. Keep the entire normal local `epinews` stack stopped; do not start, rebuild or recreate its services unless the user explicitly overrides this policy. Setup, maintenance and migration instructions are not permission to start the normal stack for tests. Historical records remain historical; LIVE is separate and deployments require a user request.
+
 Run from repository root with Python 3.10+; this CLI uses only the standard library.
 Load `APP_TOKEN` privately into the environment. Never supply tokens as command
 arguments, paste them into tickets, or enable shell tracing. `--base-url` accepts
@@ -36,12 +38,14 @@ must remain enabled on the server.
 
 ```sh
 export PYTHONPATH=backend
-python3 -m newsletter.operator --base-url http://localhost:8090 status
+python3 -m newsletter.operator --base-url http://localhost:19080 status
 ```
 
-Set `EPINEWS_OPERATOR_URL` to omit `--base-url`. Normal local origin is
-`http://localhost:8080`; the authorized test-server tunnel uses
-`http://localhost:8090`. HTTP commands can use the tunnel without SSH execution.
+Set `EPINEWS_OPERATOR_URL=http://localhost:19080` to target smoke when omitting
+`--base-url` in the examples below. Normal local origin is `http://localhost:8080`,
+but that entire stack must remain stopped and must not be used for testing.
+The separately authorized test-server tunnel uses `http://localhost:8090`;
+HTTP commands can use that tunnel without SSH execution for authorized operations.
 
 ### Sources, watches and topics
 
@@ -165,7 +169,7 @@ While running with publishing enabled/configured, the worker refreshes owned art
 sections hourly, including older published issues, even when `NEWSLETTER_WEEKDAY`
 is empty. It retains the stored week/system, title, URL, publication status, human
 content outside the marked section and other native Ghost editor nodes. Highlights
-are not regenerated. The local held worker does not run these automatic refreshes.
+are not regenerated. The fully stopped normal local stack does not run these automatic refreshes.
 Preexisting delivered legacy unmarked issues are not automatically overwritten.
 
 Updates freeze each `pending_update` revision before PUT. Confirmed inclusion stays
@@ -181,12 +185,14 @@ individual-page privacy. Individual-article social sends/resends are retired wit
 HTTP 410. This CLI offers neither; the worker social hook sends nothing and leaves
 historical targets/deliveries untouched. Publication retry does not send social posts.
 
-Verification commands for `test_digest.py`, `test_staff.py`, built-image
-`check_weekly_access.cjs`, read-only `check_weekly_http.py`, and isolated real-Ghost
-`check_digest_revision.py run`/`verify` are in [README](../README.md#tests). Use a real
-staff session for desktop/mobile workspace, private-preview and native-edit checks.
-Do not run the revision fixture against normal data or resume the held worker to
-verify documentation.
+Run all new-feature verification only in `epinews-smoke`. Commands for
+`test_digest.py`, `test_staff.py`, smoke-image `check_weekly_access.cjs`
+(`epinews-smoke-ghost:local`), read-only `check_weekly_http.py` explicitly targeting
+`http://localhost:19080`, and real-Ghost `check_digest_revision.py run`/`verify`
+are in [README](../README.md#tests). Use the smoke Compose project/files below.
+Use a real smoke staff session at `http://localhost:19080` for manual/browser
+desktop/mobile workspace, private-preview and native-edit checks. Keep the entire
+normal local stack stopped; never run fixtures against normal data.
 
 ## Scoped pending migration — preparation only until authorized rollout
 
@@ -202,21 +208,22 @@ scoped to that exact ID. The global worker must be held for controlled rollout;
 the migration makes one scoped attempt per selected ID, never drains the outbox.
 Keep unrelated background publication writers held during inventory/execution.
 
-Local invocation examples (do not run against user data without authorization):
+Smoke testing examples, run from repository root (actual user-data migration
+requires separate authorization; these commands do not authorize deployment):
 
 ```sh
-docker compose exec -T backend python -m newsletter.migration inventory
-docker compose exec -T backend python -m newsletter.migration dry-run --ids 12 19
-docker compose exec -T backend python -m newsletter.migration prepare --run-id RUN_UUID --ids 12 19
-docker compose exec -T backend python -m newsletter.migration audit --run-id RUN_UUID
-docker compose exec -T backend python -m newsletter.migration resume --run-id RUN_UUID
-docker compose exec -T backend python -m newsletter.migration audit --run-id RUN_UUID
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration inventory
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration dry-run --ids 12 19
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration prepare --run-id RUN_UUID --ids 12 19
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration audit --run-id RUN_UUID
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration resume --run-id RUN_UUID
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml exec -T backend python -m newsletter.migration audit --run-id RUN_UUID
 ```
 
 Use a real stable UUID for `RUN_UUID` and approved IDs, not the example IDs. Remote
 commands must use the `paramiko-test-server` helper and the installation's
 `/opt/seharadar-test/compose.sh` wrapper; do not deploy or start services via these
-examples. Keep the local worker held. Deployment and coherent backup are rollout
+examples. Keep the entire normal local stack stopped. Deployment and coherent backup are rollout
 gates owned by the main integration task.
 
 1. Immediately before authorized rollout, hold writers, take coherent

@@ -1,0 +1,5 @@
+{{#if @site.logo}}
+    <img class="smoke-branding-upload" src="{{@site.logo}}" alt="{{@site.title}}">
+{{else}}
+    <span class="smoke-branding-wordmark"><img src="{{asset "smoke-branding/seharadar-icon.png"}}" alt="" width="40" height="40"><span>{{@site.title}}</span></span>
+{{/if}}

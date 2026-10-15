@@ -1,0 +1,12 @@
+/* Brand PDF, page 6. Canonical swatches, not a complete UI theme. */
+:root {
+  --seharadar-night: #03121c;
+  --seharadar-sweep: #0d5075;
+  --seharadar-range: #2a9fc0;
+  --seharadar-radar: #45d2e7;
+  --seharadar-pulse: #a6e7f7;
+  --seharadar-alert: #e86f5c;
+  --seharadar-text: #e6eef4;
+  --seharadar-muted: #a9bfd0;
+  --seharadar-surface: #0b1a27;
+}

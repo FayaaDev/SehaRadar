@@ -1,0 +1,66 @@
+'use strict';
+
+// Run against a disposable copy of the pinned Edition theme; never writes to the input.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const install = require('./install.cjs');
+
+const [theme, kit] = process.argv.slice(2);
+assert(theme && kit, 'Usage: node check.cjs THEME_DIR BRAND_ASSETS_DIR');
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-branding-'));
+function snapshot(dir, prefix = '') {
+    return Object.fromEntries(fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => {
+        const name = path.join(prefix, entry.name);
+        return entry.isDirectory() ? Object.entries(snapshot(path.join(dir, entry.name), name)) :
+            [[name, fs.readFileSync(path.join(dir, entry.name)).toString('base64')]];
+    }));
+}
+try {
+    const copy = path.join(temporary, 'theme');
+    fs.cpSync(theme, copy, {recursive: true});
+    const before = snapshot(copy);
+    assert.throws(() => install(copy, path.join(temporary, 'missing-kit')), /ENOENT/);
+    assert.deepEqual(snapshot(copy), before, 'Missing inputs must not write any files');
+    const root = path.join(copy, 'default.hbs');
+    const original = fs.readFileSync(root, 'utf8');
+    const footerAnchor = original.includes('smoke-branding-footer') ? 'smoke-branding-footer' : 'class="gh-copyright"';
+    for (const anchor of ['css/newsroom-rtl.css', 'class="gh-head-logo"', footerAnchor]) {
+        fs.writeFileSync(root, original.replace(anchor, `changed-${anchor}`));
+        const damaged = snapshot(copy);
+        assert.throws(() => install(copy, kit), /anchors changed/);
+        assert.deepEqual(snapshot(copy), damaged);
+    }
+    fs.writeFileSync(root, original);
+    install(copy, kit);
+    const after = snapshot(copy);
+    install(copy, kit);
+    assert.deepEqual(snapshot(copy), after, 'Second install must be byte-identical');
+    for (const [name, bytes] of Object.entries(before)) {
+        if (name !== 'default.hbs' && !name.startsWith('assets/smoke-branding/') &&
+            !/^partials\/smoke-branding-(header|footer)\.hbs$/.test(name)) {
+            assert.equal(after[name], bytes, `Unrelated theme file changed: ${name}`);
+        }
+    }
+    const valid = fs.readFileSync(root, 'utf8');
+    for (const anchor of ['css/newsroom-rtl.css', 'smoke-branding-header', 'smoke-branding-footer']) {
+        fs.writeFileSync(root, valid.replace(anchor, `changed-${anchor}`));
+        const damaged = snapshot(copy);
+        assert.throws(() => install(copy, kit), /anchors changed/);
+        assert.deepEqual(snapshot(copy), damaged, 'Rejected anchors must not write any files');
+    }
+    fs.writeFileSync(root, valid);
+    for (const name of ['Arsenica-Arabic-Antiqua-Demibold.ttf', 'thmanyahsans-Bold.woff2']) {
+        assert(fs.readFileSync(path.join(copy, 'assets/smoke-branding/fonts', name))
+            .equals(fs.readFileSync(path.join(__dirname, 'fonts', name))));
+    }
+    // Exercise inline SVG fallback without removing icons from the input theme.
+    for (const icon of ['twitter', 'instagram']) fs.rmSync(path.join(copy, 'partials/icons', `${icon}.hbs`), {force: true});
+    install(copy, kit);
+    const fallback = fs.readFileSync(path.join(copy, 'partials/smoke-branding-footer.hbs'), 'utf8');
+    assert(fallback.includes('data-smoke-icon="twitter"') && fallback.includes('data-smoke-icon="instagram"'));
+    console.log('PASS: install, byte-identical rerun, unrelated files preserved, anchor rejection, fonts, SVG fallback');
+} finally {
+    fs.rmSync(temporary, {recursive: true, force: true});
+}
