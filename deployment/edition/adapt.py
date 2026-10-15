@@ -1,6 +1,7 @@
 """Apply the EpiNews overlay to the checksum-pinned, compiled Edition source."""
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -61,13 +62,19 @@ replace("partials/loop.hbs", '''            {{#if @site.comments_enabled}}
 
 labels = {
     "Search this site": "ابحث في الموقع", "Toggle menu": "القائمة",
-    "Powered by Ghost": "يعمل بواسطة Ghost", "Previous post": "المقال السابق",
+    "Previous post": "المقال السابق",
     "Next post": "المقال التالي", "Published by:": "نشره:",
     "You might also like...": "اقرأ أيضًا", "Close (Esc)": "إغلاق (Esc)",
     "Toggle fullscreen": "عرض بملء الشاشة", "Zoom in/out": "تكبير أو تصغير",
     "Previous (arrow left)": "الصورة السابقة", "Next (arrow right)": "الصورة التالية",
     'title="Share"': 'title="مشاركة"',
 }
+file = theme / "default.hbs"
+text, removed = re.subn(
+    r'\s*<div class="gh-powered-by">\s*<a href="https://ghost\.org/" target="_blank" rel="noopener">Powered by Ghost</a>\s*</div>',
+    '', file.read_text())
+assert removed == 1, "Upstream Edition attribution changed"
+file.write_text(text)
 for file in theme.rglob("*.hbs"):
     text = file.read_text()
     text = text.replace('{{post_class}}', '{{> "public-post-class"}}')

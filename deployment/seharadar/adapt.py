@@ -78,7 +78,6 @@ replace("default.hbs", '''            <div class="gh-copyright">
                     <a class="seharadar-foot-instagram" href="https://www.instagram.com/SehaRadar/" target="_blank" rel="noopener noreferrer" aria-label="رادار صحة على إنستغرام">{{> "icons/instagram"}}</a>
                 </div>
             </div>''')
-replace("default.hbs", 'يعمل بواسطة Ghost', 'Powered by Ghost')
 replace("default.hbs", '<nav class="gh-foot-menu">', '<nav class="gh-foot-menu" aria-label="روابط إضافية">')
 
 # EpiNews owns its native lead/feed; Edition's pagination and other routes stay intact.

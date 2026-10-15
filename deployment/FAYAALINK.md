@@ -1,5 +1,31 @@
 # EpiNews on FayaaLink
 
+## Footer attribution and pagination arrows — 2026-10-15
+
+User authorized production deployment. Removed the Ghost attribution block and
+replaced pagination text with RTL arrows (newer →, older ←), retaining Arabic
+accessible names. Updated the persistent `production-theme/edition-epinews-ea97608`
+artifact and the three corresponding source files; restarted only Ghost with
+the worker briefly held and then resumed.
+
+- Backup: `/srv/backups/epinews-footer-arrows-20261015-211300`, containing the
+  original theme, source files, staged theme and container inventory.
+- Staged templates compiled; four pagination states and 160 gscan rules passed.
+  Running templates matched the persistent artifact after restart. Live browser
+  checks confirmed arrows, absent attribution and no overflow at 1440/390px;
+  older/newer navigation worked at desktop width.
+- Ghost healthy, worker running, all 58 other containers retained IDs/start times.
+  External news/second page/weekly/Ghost/health returned 200; retired workspace
+  remained 410 and RSS/Content API remained 404. Server-side Python HTTP probes
+  received 403; independent external checks passed.
+- Full local image build remains blocked by existing missing source font/logo
+  assets. Deployment validated the existing production theme instead.
+
+Rollback: restore `theme-before/{default.hbs,partials/pagination.hbs}` from the
+backup to the persistent theme and restore the three `source-before` files;
+hold the worker, restart Ghost, verify health, then restore the worker's prior
+running state. No database/content rollback is needed for these template changes.
+
 ## Automatic managed-draft Telegram announcements — 2026-10-15
 
 User authorized production deployment after isolated-smoke acceptance: 350 tests
