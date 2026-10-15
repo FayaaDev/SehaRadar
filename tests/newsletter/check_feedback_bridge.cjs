@@ -73,10 +73,21 @@ app.use(mod.exports.createBridge({authenticate(req, res, next) {if (loggedIn) re
         fs.writeFileSync(root + '/core/server/web/parent/app.js', '  parentApp.use(mw.ghostLocals);');
         const install = require('/opt/install-feedback-v1.cjs');
         install(root); const html = fs.readFileSync(root + '/core/built/admin/index.html', 'utf8');
+        const versions = [...html.matchAll(/epinews-feedback-v1\.(?:css|js)\?v=([a-f0-9]{12})/g)].map(match => match[1]);
+        assert.equal(versions.length, 2); assert.equal(new Set(versions).size, 1);
         install(root); assert.equal(fs.readFileSync(root + '/core/built/admin/index.html', 'utf8'), html);
+        fs.writeFileSync(root + '/core/built/admin/index.html', html.replace(/\?v=[a-f0-9]{12}/g, ''));
+        install(root); assert.equal(fs.readFileSync(root + '/core/built/admin/index.html', 'utf8'), html, 'Legacy references must migrate');
+        const assets = root + '/fixture-assets'; fs.mkdirSync(assets);
+        for (const ext of ['js', 'css']) fs.copyFileSync(`/opt/epinews-feedback-v1.${ext}`, `${assets}/epinews-feedback-v1.${ext}`);
+        fs.appendFileSync(assets + '/epinews-feedback-v1.js', '\n');
+        install(root, assets);
+        const updated = fs.readFileSync(root + '/core/built/admin/index.html', 'utf8');
+        assert.notEqual(updated, html, 'Changed assets must invalidate immutable browser cache');
+        install(root, assets); assert.equal(fs.readFileSync(root + '/core/built/admin/index.html', 'utf8'), updated);
         fs.writeFileSync(root + '/package.json', '{"version":"6.68.0"}'); assert.throws(() => install(root), /6.67.0/);
         fs.writeFileSync(root + '/package.json', '{"version":"6.67.0"}');
         fs.writeFileSync(root + '/core/built/admin/index.html', '<head></head>'); assert.throws(() => install(root), /anchor/);
-        console.log('PASS: feedback installation idempotence and incompatible version/anchor fail closed');
+        console.log('PASS: feedback versioned assets, legacy migration, update/idempotence and incompatible version/anchor fail closed');
     } finally {fs.rmSync(root, {recursive: true});}
 })().catch(err => {console.error(err); process.exitCode = 1;});

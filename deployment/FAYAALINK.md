@@ -1,5 +1,38 @@
 # EpiNews on FayaaLink
 
+## Draft-list coverage voting — 2026-10-15
+
+User authorized production deployment and explicitly waived a new backup.
+Deployed `f20bbcb`'s feedback JS/CSS plus the tested content-versioning installer.
+Managed EpiNews drafts expose thumbs beside the native edit icon; selected-click
+clears the shared vote. Unmanaged drafts remain excluded, with no eligibility flicker.
+
+- Production's deployed Compose overlay mounts
+  `/srv/apps/source/SehaRadar/deployment/{epinews-feedback-v1.js,epinews-feedback-v1.css,install-feedback-v1.cjs}`
+  read-only at their matching `/opt/` paths. Preserve these mounts until the
+  production image packages the updated assets and installer.
+- Ghost assets use one-year immutable caching. The installer now adds a combined
+  JS/CSS content-hash query to both URLs; deployed version is `d953eadba712`.
+  Legacy references migrate, changed assets change the version, and repeated
+  installation is idempotent. Smoke bridge/installer regression checks passed.
+- Held worker, recreated only Ghost with explicit deployed Compose/private
+  environment files, then restored the existing worker container. Image unchanged;
+  Ghost healthy. All post fields checked and the persistent theme artifact matched
+  before/after; all 58 other running containers retained IDs/start times.
+- Live HTML references and public asset hashes matched the deployed source.
+  Health/news/weekly/Ghost, root redirect, anonymous feedback/operator protection,
+  retired workspace and blocked RSS/Content API checks passed. Browser was signed
+  out of production; authenticated live voting was not verified. Full draft-list
+  voting and desktop/mobile checks previously passed in isolated smoke.
+- Initial read-only post-fingerprint check hit a MySQL client encoding error;
+  original overlay and worker state were restored before retrying with UTF-8.
+  No new backup or database/content migration was performed.
+
+Rollback without restoring data: hold worker, remove these three added mounts
+from the deployed overlay, recreate only Ghost with the unchanged image and
+explicit production Compose/environment files, verify health/public pages, then
+restore worker state. The image retains its original editor-only feedback assets.
+
 ## Article citation dates — 2026-10-15
 
 User authorized date-only citations on existing and future published articles.
