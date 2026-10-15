@@ -1,4 +1,5 @@
 """Telegram contract against real PostgreSQL; only Ghost HTTP is simulated."""
+import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,9 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.post_types = {}
         self.calls = []
         self.failure = None
+        self.put_failure = None
+        self.put_response = None
+        self.before_put = None
         client = httpx.Client
         transport = httpx.MockTransport(self.ghost)
         mock = patch.object(telegram.httpx, "Client", side_effect=lambda **kwargs: client(transport=transport, **kwargs))
@@ -53,9 +57,34 @@ class TelegramFeedbackTests(unittest.TestCase):
 
     def ghost(self, request):
         self.calls.append(request)
+        self.assertTrue(request.headers["authorization"].startswith("Ghost "))
+        if request.method == "PUT":
+            self.assertEqual(request.url.path, f"/ghost/api/admin/posts/{self.post_id}/")
+            self.assertEqual(dict(request.url.params), {"save_revision": "true"})
+            payload = json.loads(request.content)
+            self.assertEqual(len(payload["posts"]), 1)
+            update = payload["posts"][0]
+            self.assertEqual(set(update), {"status", "updated_at"})
+            self.assertEqual(update["status"], "published")
+            post = next(post for post in self.posts if post["id"] == self.post_id)
+            if self.before_put:
+                self.before_put(post)
+            if update["updated_at"] != post["updated_at"]:
+                return httpx.Response(409, json={"errors": ["UpdateCollisionError"]})
+            if self.put_failure == "reject":
+                return httpx.Response(403, json={"errors": ["private-provider-secret"]})
+            if self.put_failure == "timeout-before":
+                raise httpx.ReadTimeout("private-provider-secret", request=request)
+            if self.put_failure == "server":
+                return httpx.Response(503, json={"errors": ["private-provider-secret"]})
+            post.update(status="published", updated_at="2026-10-15T13:00:00Z")
+            if self.put_failure == "timeout-after":
+                raise httpx.ReadTimeout("private-provider-secret", request=request)
+            if self.put_response is not None:
+                return httpx.Response(200, json=self.put_response)
+            return httpx.Response(200, json={"posts": [post.copy()]})
         self.assertEqual(request.method, "GET")
         self.assertEqual(request.url.path, "/ghost/api/admin/posts/")
-        self.assertTrue(request.headers["authorization"].startswith("Ghost "))
         if self.failure == "timeout":
             raise httpx.ReadTimeout("private-provider-secret", request=request)
         if self.failure == "http":
@@ -85,7 +114,8 @@ class TelegramFeedbackTests(unittest.TestCase):
             db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_id,ghost_status)
                 VALUES (%s,%s,%s,'draft')""", (story["id"], uuid4(), post_id))
         self.posts.append({"id": post_id, "title": "Live edited title", "html": "<p>Live edited body</p>",
-                           "status": "draft", "updated_at": "2026-10-15T12:00:00Z", **changes})
+                           "status": "draft", "updated_at": "2026-10-15T12:00:00Z",
+                           "url": f"https://example.test/news-{post_id}/", **changes})
         return story
 
     def payload(self, **changes):
@@ -98,6 +128,271 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.assertEqual(set(response.json()), {"feedback", "event_id", "replayed"})
         return response.json()
+
+    @property
+    def publish_path(self):
+        return f"/api/telegram/posts/{self.post_id}/publish"
+
+    def publish_payload(self, **changes):
+        return {key: value for key, value in self.payload(**changes).items() if key != "label"}
+
+    def publish(self, **changes):
+        return self.bot.post(self.publish_path, json=self.publish_payload(**changes))
+
+    def publication_rows(self):
+        with connect() as db:
+            return db.execute("SELECT * FROM newsletter_telegram_publications ORDER BY ghost_post_id").fetchall()
+
+    def puts(self):
+        return [call for call in self.calls if call.method == "PUT"]
+
+    def assert_published(self, response):
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.assertEqual(response.json(), {"ghost_post_id": self.post_id, "status": "published",
+                                          "url": self.posts[0]["url"]})
+
+    def test_publish_status_only_preserves_editorial_content_and_backend_state(self):
+        self.managed(title="Human edited title", html="<p>Human edits <strong>stay</strong></p>",
+                     tags=[{"name": "human tag"}], custom_excerpt="Human excerpt")
+        original = self.posts[0].copy()
+        tables = ("newsletter_stories", "newsletter_jobs", "newsletter_publications", "newsletter_feedback_events")
+        with connect() as db:
+            before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+        self.assert_published(self.publish())
+        self.assertEqual({key: value for key, value in self.posts[0].items() if key not in ("status", "updated_at")},
+                         {key: value for key, value in original.items() if key not in ("status", "updated_at")})
+        self.assertEqual(len(self.puts()), 1)
+        row, = self.publication_rows()
+        self.assertEqual((row["ghost_post_id"], row["callback_id"], row["telegram_user_id"],
+                          row["telegram_chat_id"], row["message_id"]),
+                         (self.post_id, "callback-1", 123, self.chat_id, 456))
+        self.assertEqual(row["result"], self.publish().json())
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before[table])
+
+    def test_publish_requires_current_managed_draft_post(self):
+        self.assertEqual(self.publish().status_code, 404)
+        self.posts.append({"id": self.post_id, "status": "draft"})
+        self.assertEqual(self.publish().status_code, 404)
+        self.posts.clear()
+        self.managed()
+        original = self.posts[0].copy()
+        for status in ("published", "scheduled"):
+            with self.subTest(status=status):
+                self.posts[0] = {**original, "status": status}
+                self.assertEqual(self.publish().status_code, 409)
+        self.posts[0] = original.copy()
+        self.post_types[self.post_id] = "page"
+        self.assertEqual(self.publish().status_code, 404)
+        self.post_types[self.post_id] = "post"
+        self.posts[0]["type"] = "page"
+        self.assertEqual(self.publish().status_code, 409)
+        self.posts[0] = original.copy()
+        for timestamp in (None, "", 123):
+            self.posts[0] = {**original, "updated_at": timestamp}
+            self.assertEqual(self.publish().status_code, 502)
+        self.posts[0] = original.copy()
+        for failure in ("timeout", "http", "invalid"):
+            self.failure = failure
+            response = self.publish()
+            self.assertEqual(response.status_code, 502)
+            self.assertNotIn("private-provider-secret", response.text)
+        self.failure = None
+        for posts in ([{**original, "id": self.other_id}], [original, original]):
+            with patch.object(publication, "request", return_value=posts):
+                self.assertEqual(self.publish().status_code, 502)
+        self.posts.clear()
+        self.assertEqual(self.publish().status_code, 404)
+        self.assertEqual(self.puts(), [])
+        self.assertEqual(self.publication_rows(), [])
+
+    def test_publish_auth_chat_and_strict_input_validation(self):
+        with TestClient(app_module.app) as anonymous:
+            self.assertEqual(anonymous.post(self.publish_path, json=self.publish_payload()).status_code, 401)
+        self.assertEqual(self.api.post(self.publish_path, json=self.publish_payload()).status_code, 401)
+        for token in ("", " ", "feedback-test"):
+            with patch.dict(os.environ, {"EPINEWS_TELEGRAM_FEEDBACK_TOKEN": token}):
+                self.assertEqual(self.publish().status_code, 503)
+        for key, values in {"telegram_user_id": [True, "123", 0, -1, 2**63],
+                            "telegram_chat_id": [False, str(self.chat_id), 0, 1, -2**63-1],
+                            "message_id": [True, "456", 0, -1, 2**63],
+                            "callback_id": [True, 123, "", "x" * 129, "a b", "a/b", "a\n"]}.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(self.publish(**{key: value}).status_code, 422)
+        for payload in ({}, {**self.publish_payload(), "label": "like"},
+                        {**self.publish_payload(), "status": "published"}):
+            self.assertEqual(self.bot.post(self.publish_path, json=payload).status_code, 422)
+        self.assertEqual(self.bot.post(self.publish_path, content="{").status_code, 422)
+        self.assertEqual(self.bot.post(self.publish_path.replace(self.post_id, "invalid"),
+                                       json=self.publish_payload()).status_code, 422)
+        self.assertEqual(self.publish(telegram_chat_id=-9).status_code, 403)
+        for chat in ("invalid", "", "0", "123", str(-2**63-1)):
+            with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": chat}):
+                self.assertEqual(self.publish().status_code, 503)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.publication_rows(), [])
+
+    def test_publish_duplicate_and_concurrent_clicks_only_write_once(self):
+        self.managed()
+        barrier = Barrier(4)
+
+        def submit(callback):
+            barrier.wait(timeout=10)
+            return self.publish(callback_id=callback)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(submit, callback) for callback in ("same", "same", "second", "third")]
+            for future in futures:
+                self.assert_published(future.result(timeout=40))
+        self.assert_published(self.publish(callback_id="same"))
+        self.assertEqual(len(self.puts()), 1)
+        self.assertEqual(len(self.publication_rows()), 1)
+
+    def test_publish_uncertain_mutation_commits_barrier_and_reconciles_without_write(self):
+        self.managed()
+
+        def check_barrier(post):
+            row, = self.publication_rows()  # Separate connection observes it before Ghost mutates.
+            self.assertEqual(row["callback_id"], "callback-1")
+            self.assertIsNone(row["result"])
+
+        self.before_put = check_barrier
+        self.put_failure = "timeout-after"
+        response = self.publish()
+        self.assertEqual(response.status_code, 502, response.text)
+        self.assertNotIn("private-provider-secret", response.text)
+        self.assertIsNone(self.publication_rows()[0]["result"])
+        initialize()
+        self.assert_published(self.publish())
+        self.assert_published(self.publish(callback_id="new-click", telegram_user_id=999))
+        self.assertEqual(len(self.puts()), 1)
+        self.assertEqual(self.publication_rows()[0]["result"], self.publish().json())
+
+    def test_publish_uncertain_without_publication_never_repeats_put(self):
+        self.managed()
+        for failure in ("timeout-before", "server"):
+            with self.subTest(failure=failure):
+                self.put_failure = failure
+                with connect() as db:
+                    db.execute("DELETE FROM newsletter_telegram_publications")
+                self.assertEqual(self.publish().status_code, 502)
+                row, = self.publication_rows()
+                self.assertIsNone(row["result"])
+                count = len(self.puts())
+                self.put_failure = None
+                self.assertEqual(self.publish().status_code, 409)
+                self.assertEqual(self.publish(callback_id="another-click").status_code, 409)
+                self.assertEqual(len(self.puts()), count)
+                self.assertEqual(self.posts[0]["status"], "draft")
+
+    def test_publish_definitive_rejection_and_updated_at_collision_allow_retry(self):
+        self.managed()
+        self.put_failure = "reject"
+        response = self.publish()
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("private-provider-secret", response.text)
+        self.assertEqual(self.publication_rows(), [])
+        self.put_failure = None
+
+        def edit(post):
+            post.update(title="New concurrent edit", html="<p>Concurrent body</p>",
+                        updated_at="2026-10-15T12:30:00Z")
+
+        self.before_put = edit
+        self.assertEqual(self.publish().status_code, 502)
+        self.assertEqual(self.publication_rows(), [])
+        self.assertEqual(self.posts[0]["status"], "draft")
+        self.before_put = None
+        self.assert_published(self.publish())
+        self.assertEqual(self.posts[0]["title"], "New concurrent edit")
+        self.assertEqual(self.posts[0]["html"], "<p>Concurrent body</p>")
+        self.assertEqual(json.loads(self.puts()[-1].content)["posts"][0]["updated_at"], "2026-10-15T12:30:00Z")
+        self.assertEqual(len(self.puts()), 3)
+
+    def test_publish_invalid_url_or_malformed_response_cannot_report_success(self):
+        self.managed()
+        original = self.posts[0].copy()
+        invalid_urls = (None, "", "https://wrong.test/news/", "http://example.test/news/",
+                        "//example.test/news/", "javascript:alert(1)", "https://user@example.test/news/",
+                        "https://example.test/a b", "https://example.test/" + "x" * 2048)
+        malformed = ({}, {"posts": None}, {"posts": []}, {"posts": [None]},
+                     {"posts": [original, original]}, {"posts": [{**original, "status": "draft"}]},
+                     {"posts": [{**original, "id": self.other_id, "status": "published"}]})
+        responses = [{"posts": [{**original, "status": "published", "url": url}]} for url in invalid_urls]
+        for body in (*responses, *malformed):
+            with self.subTest(body=body):
+                with connect() as db:
+                    db.execute("DELETE FROM newsletter_telegram_publications")
+                self.posts[0] = original.copy()
+                self.put_response = body
+                response = self.publish()
+                self.assertEqual(response.status_code, 502, response.text)
+                self.assertIsNone(self.publication_rows()[0]["result"])
+                count = len(self.puts())
+                # A published status without a usable canonical URL cannot reconcile either.
+                self.posts[0]["url"] = "https://wrong.test/news/"
+                self.assertEqual(self.publish().status_code, 502)
+                self.assertEqual(len(self.puts()), count)
+                self.assertIsNone(self.publication_rows()[0]["result"])
+
+    def test_publish_numeric_url_returns_controlled_failure_with_durable_barrier(self):
+        self.managed()
+        self.put_response = {"posts": [{**self.posts[0], "status": "published", "url": 123}]}
+        with TestClient(app_module.app, headers={"Authorization": "Bearer telegram-test"},
+                        raise_server_exceptions=False) as bot:
+            response = bot.post(self.publish_path, json=self.publish_payload())
+        self.assertEqual(len(self.puts()), 1)
+        self.assertIsNone(self.publication_rows()[0]["result"])
+        self.assertEqual(response.status_code, 502, response.text)
+
+    def test_publish_callback_identity_conflicts_before_ghost_read(self):
+        self.managed()
+        self.managed(self.other_id)
+        self.assert_published(self.publish())
+        calls = len(self.calls)
+        self.failure = "timeout"
+        for changes in ({"telegram_user_id": 999}, {"message_id": 999}):
+            self.assertEqual(self.publish(**changes).status_code, 409)
+        with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": "-9"}):
+            self.assertEqual(self.publish(telegram_chat_id=-9).status_code, 409)
+        self.assertEqual(self.bot.post(self.publish_path.replace(self.post_id, self.other_id),
+                                       json=self.publish_payload()).status_code, 409)
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_publish_additive_schema_and_results_survive_reinitialization(self):
+        story = self.managed()
+        self.label(story, "ignore")
+        with connect() as db:
+            before = db.execute("SELECT * FROM newsletter_feedback_events").fetchall()
+            db.execute("DROP TABLE newsletter_telegram_publications")
+        initialize()
+        self.assertEqual(self.publication_rows(), [])
+        self.assert_published(self.publish())
+        saved = self.publication_rows()
+        barrier = Barrier(3)
+
+        def migrate():
+            barrier.wait(timeout=10)
+            initialize()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures = [pool.submit(migrate) for _ in range(3)]
+            for future in futures:
+                future.result(timeout=30)
+        self.assertEqual(self.publication_rows(), saved)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT * FROM newsletter_feedback_events").fetchall(), before)
+            for post_id, callback in ((self.post_id, "new"), (self.other_id, "callback-1")):
+                with self.assertRaises(psycopg.errors.UniqueViolation):
+                    db.execute("""INSERT INTO newsletter_telegram_publications
+                        (ghost_post_id,callback_id,telegram_user_id,telegram_chat_id,message_id)
+                        VALUES (%s,%s,123,%s,456)""", (post_id, callback, self.chat_id))
+        self.assert_published(self.publish())
+        self.assertEqual(len(self.puts()), 1)
 
     def test_auth_token_isolation_unset_and_equal_operator_fail_closed(self):
         with TestClient(app_module.app) as anonymous:

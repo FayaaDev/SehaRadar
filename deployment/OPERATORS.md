@@ -4,9 +4,12 @@
 
 The Hermes `seha-bot` profile uses `deployment/hermes-seha-voting/` in group
 `-5042654924`. `/votes` shows five current managed drafts; `/votes 10` shows ten
-(maximum 20). Buttons set `like`, `ignore`, or explicit `clear`; **latest saved
+(maximum 20). Buttons **👍** and **👎** set `like` or `ignore`; **latest saved
 vote wins across Ghost and Telegram**. Any current human group member may change
-or clear it. Refresh reads the authoritative state without writing.
+it. **نشر** publishes the current managed Ghost draft immediately, preserving its
+edited content. Every current human group member may publish. Clear and refresh
+buttons are removed; `/votes` retrieves current cards. Old clear/refresh callbacks
+are ignored, never interpreted as publication.
 
 `EPINEWS_TELEGRAM_FEEDBACK_TOKEN` must be nonempty and distinct from `APP_TOKEN`.
 Supply it privately through the backend's environment file and the Hermes profile
@@ -19,6 +22,10 @@ The scoped credential grants these private/no-store routes only:
 | `GET /api/telegram/drafts?limit=5` | Current managed Ghost drafts and shared feedback; limit 1–20 |
 | `GET /api/telegram/posts/{ghostid}/feedback` | Current managed draft and feedback |
 | `POST /api/telegram/posts/{ghostid}/feedback` | Label plus trusted Telegram actor/chat/message/callback identity |
+| `POST /api/telegram/posts/{ghostid}/publish` | Trusted Telegram identity without label; status-only Ghost publication |
+| `GET /api/telegram/announcements` | Up to 20 oldest pending managed-draft announcement IDs |
+| `POST /api/telegram/announcements/{ghostid}/claim` | Durable nonce claim plus current managed-draft check |
+| `POST /api/telegram/announcements/{ghostid}/receipt` | Idempotent sent, definite-failure or uncertain delivery receipt |
 
 The adapter verifies live membership and binds each button to a persisted issued
 card. Backend callbacks are durable and unique: a replay returns its original
@@ -28,12 +35,57 @@ require authoritative Ghost draft status. Telegram provenance carries the same
 coverage semantics without a Ghost staff ID. The legacy operator feedback command
 retains its existing semantics; do not use it as a substitute for these routes.
 
+Publication commits a durable barrier before Ghost's `updated_at`-guarded PUT.
+Repeated or uncertain requests only reconcile current published state; they never
+republish a manually unpublished post. An unresolved uncertain write must be checked
+in Ghost; publish there if required, then retry the card to reconcile. A definitive
+Ghost rejection permits a fresh attempt. Confirmation replaces the card with
+`تم النشر` and its public URL, with no buttons. The read-only bot tool cannot publish.
+
 Preserve `<profile>/seha-voting/messages.sqlite3` across restarts. Hermes registers
 native handlers on its existing Telegram connection. The read-only
 `seha_coverage_votes` reasoning tool is restricted to the approved profile/group;
 buttons are the sole Telegram vote-write surface. Installation details and adapter
 checks: `deployment/hermes-seha-voting/README.md`. Real Ghost/SQL and persistence
 check: `tests/newsletter/check_telegram_feedback_real.py` (smoke only, worker held).
+
+### Automatic draft announcements — deployed 2026-10-15
+
+The first successful Ghost draft delivery transaction records one announcement.
+There is no historical backfill or webhook; manual Ghost drafts and weekly issues
+are excluded. The existing bot checks every two seconds while connected, reads the
+current draft and sends the existing three-button card. Generation and Ghost
+delivery do not wait for Telegram. Draft edits do not trigger another automatic
+card; `/votes` still requests cards manually.
+
+Preserve both PostgreSQL `newsletter_telegram_announcements` and the profile's
+`messages.sqlite3` (including its new `outbound` table). Definite Telegram failures
+retry after at least 30 seconds, respecting longer rate-limit delays. Known message
+IDs recover bindings/keyboards/receipts without resending. Uncertain sends and
+interrupted backend `sending` claims never automatically requeue: inspect the
+group and the stored message/token evidence. Use `/votes` if another card is
+explicitly needed; do not reset delivery barriers to force an automatic retry.
+The bot needs native Hermes `ctx.spawn_task`; its supervised task is cancelled on
+plugin unload/reload and uses the current adapter on reconnect.
+
+Verification on 2026-10-15: 350 automated smoke tests (two existing real-Ghost
+tests skipped), plus `check_telegram_announcements_real.py` verify/save/check modes.
+The dedicated check covers real Ghost reads, transactional first delivery,
+eligibility, unchanged native content, SQLite bindings and no duplicate after
+PostgreSQL/MySQL/Ghost recreation. Telegram transport is synthetic; no live group
+message or full ingestion cycle is claimed. Run from the repository root:
+
+```sh
+docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps -v "$PWD:/workspace:ro" -v "$PWD/backend/newsletter:/app/newsletter:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter backend python /workspace/tests/newsletter/check_telegram_announcements_real.py persistence-check
+```
+
+`verify` creates marked fixtures once; `persistence-save` records a checkpoint
+before service recreation. Keep the smoke worker held and verify the retained
+volume attachments before recreation. Production backend/worker and the existing
+profile-local plugin were deployed with explicit user authorization; health,
+authentication, unchanged worker configuration and repeated successful bot polls
+passed. The user will verify the first real card manually. Backup and rollback:
+`deployment/FAYAALINK.md`, automatic managed-draft announcements section.
 
 `Planv1.md` → **Current implementation authority — newsletter-only workflow**
 defines the active contract. Ghost `/ghost/` owns daily editing, approval by

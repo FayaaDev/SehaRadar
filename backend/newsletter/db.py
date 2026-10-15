@@ -310,6 +310,15 @@ def initialize():
             ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_ghost_post_id text;
             CREATE UNIQUE INDEX IF NOT EXISTS newsletter_feedback_telegram_callback
                 ON newsletter_feedback_events(telegram_callback_id);
+            CREATE TABLE IF NOT EXISTS newsletter_telegram_publications (
+                ghost_post_id text PRIMARY KEY,
+                callback_id text UNIQUE NOT NULL,
+                telegram_user_id bigint NOT NULL,
+                telegram_chat_id bigint NOT NULL,
+                message_id bigint NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                result jsonb
+            );
             CREATE INDEX IF NOT EXISTS newsletter_feedback_story
                 ON newsletter_feedback_events(story_id,id DESC);
             CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger
@@ -395,6 +404,19 @@ def initialize():
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS duplicate_score real;
             -- When the story reached Ghost; social webhooks announce only stories delivered after a target was added.
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+            -- Activation is this empty table: only future first-delivery finishes enqueue.
+            CREATE TABLE IF NOT EXISTS newsletter_telegram_announcements (
+                ghost_post_id text PRIMARY KEY CHECK (ghost_post_id ~ '^[0-9a-f]{24}$'),
+                story_id bigint NOT NULL UNIQUE REFERENCES newsletter_stories(id),
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','sending','sent','uncertain','skipped')),
+                token text CHECK (token ~ '^[0-9a-f]{24}$'),
+                message_id bigint CHECK (message_id > 0),
+                receipts jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(receipts)='object'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_telegram_announcements_pending
+                ON newsletter_telegram_announcements(created_at,ghost_post_id) WHERE status='pending';
             -- Social webhook targets are known only by a hash of their URL (the URL carries a key).
             CREATE TABLE IF NOT EXISTS newsletter_social_targets (
                 target text PRIMARY KEY,

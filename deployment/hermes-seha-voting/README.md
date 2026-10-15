@@ -35,7 +35,11 @@ Telegram group `-5042654924` with no conflicting profile. Missing context fails
 closed; model arguments/kwargs cannot provide identity. Thus CLI/server calls
 without the approved gateway context cannot retrieve draft text. Updating the
 existing Ghost skill remains a separate integration.
-The latest persisted human choice wins; clear removes the current label.
+The latest persisted human choice wins. Buttons show **👍**, **👎**, and **نشر**.
+Every current human group member may publish a current managed draft through
+**نشر**, without editing its content. Clear/refresh buttons are removed and their
+legacy callbacks ignored. `/votes` retrieves fresh cards; existing cards acquire
+the new keyboard after a successful vote. No old refresh callback can publish.
 
 Every command/click checks the exact group and live membership, independently
 of Hermes founder authorization. Anonymous actors, bots, missing actors and
@@ -66,9 +70,66 @@ Callback acknowledgement only clears Telegram's spinner. Persistence is
 announced after validated backend success. A transport failure retries once
 with the **identical callback ID and intent**; a later human click has a new ID
 and represents a new explicit choice. HTTP rejection/invalid response is not
-retried. Rendering failures never repeat writes; use refresh (GET only).
+retried. Rendering failures never repeat writes; use `/votes` for fresh cards.
 Messages use plain text with link previews disabled; internal tags are neither
 requested nor rendered. Backend/Telegram exception details are not displayed.
+
+POST `/api/telegram/posts/{24hex}/publish` sends the same Telegram provenance
+fields without `label` and returns exactly `ghost_post_id`, `status` (`published`),
+and `url`. Backend publication changes only status with Ghost's current `updated_at`.
+A persisted per-post barrier prevents repeated or uncertain requests from writing
+again, including after manual unpublication; reconcile in Ghost if uncertain.
+Confirmed publication replaces the card with `تم النشر` and its public link,
+without buttons. The bot holds no Ghost key and its reasoning tool stays read-only.
+
+## Automatic managed-draft announcements
+
+The backend inserts announcement intent in the successful Ghost finish transaction;
+historical deliveries are not backfilled. There is no webhook. One native
+`ctx.spawn_task(coro, name="seha-draft-announcements")` loop per registration checks
+the backend every two seconds using the existing PTB `application.bot`. It adds no
+dependencies, scheduler, Telegram polling consumer or application startup hooks.
+Hermes supervises and cancels the task on unload/reload. The platform factory may
+run before application initialization/connect, on reconnect/new applications and
+during late rewiring: it updates the current application/adapter reference and
+starts a task only if the previous task is missing/done. Reads and sends run only
+for native profile `seha-bot`, a running application and a connected adapter. The
+same-current-application/connection guard is checked again after awaited reads,
+immediately before sending.
+
+Authenticated protocol (all responses require exactly the specified keys):
+
+- GET `/api/telegram/announcements` → `{posts:[24hexIDs]}`, at most 20 oldest
+  pending items. Subsequent ticks drain larger backlogs.
+- POST `/api/telegram/announcements/{post}/claim` with `{token:24hexNonce}` →
+  `{draft:draftOrNull}`. The backend checks current managed-draft eligibility and
+  transitions pending to sending. The same token may recover a lost claim response;
+  another token conflicts. Null means no send.
+- POST `/api/telegram/announcements/{post}/receipt` with
+  `{token,status,message_id}` → `{status:'sent'|'pending'|'uncertain'}`. Sent requires
+  a positive message ID; failed/uncertain require null. Failed returns pending;
+  identical receipts may be replayed. Backend sending rows never requeue themselves.
+
+The existing `messages.sqlite3` has a separate `outbound` table keyed by bot, group
+and post; manual `/votes` cards do not suppress automatic announcements. The claim
+token is committed before requesting the claim, and a sending barrier is committed
+before calling Telegram. A crash/cancellation during sending or an ambiguous
+Telegram exception becomes uncertain on recovery, with **no resend**. This favors
+avoiding duplicate cards over guaranteed delivery when an outcome cannot be known.
+NetworkError, TimedOut and unknown errors are ambiguous. Only definite Telegram
+BadRequest, Forbidden or RetryAfter failures requeue after acknowledgement, using a
+fresh token and a persisted backoff of at least 30 seconds (or longer retry_after,
+including timedelta values).
+
+Successful sends atomically commit the message ID and existing nonce/card binding
+before attaching the unchanged 👍/👎/نشر keyboard. Known message IDs retry only
+receipt/keyboard operations, never sendMessage. A lost receipt response replays the
+same receipt; an already-applied keyboard is accepted idempotently. Unfinished local
+receipts/keyboard operations are recovered before new candidates; one item's failure
+does not stop other items. No SQLite transaction spans an await. Preserve this
+database across restarts: losing outbound state loses the local recovery evidence,
+while the backend still holds any sending barrier. Exception logs use a fixed
+credential-safe warning without exception details or draft text.
 
 ## Synthetic verification (main agent, smoke only)
 
@@ -81,12 +142,20 @@ docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compos
 Tests inject Hermes context, Telegram SDK/application and backend requests;
 they do not poll Telegram or perform network writes. The repository mount is
 needed because tests load the plugin directly from its source directory.
+Coverage includes announcement bindings/buttons, repeated ticks/restarts, lost
+claims/receipts, interrupted sends, definite versus ambiguous errors and backoff,
+backlogs over 20, bot-scoped persistence, connection guards, factory rewiring and
+native supervised-task cancellation. These are synthetic checks; actual Ghost
+finish-transaction insertion is verified separately by the backend/end-to-end suite.
 
 Native compatibility inspected on FireLink: plugin manifest plus `register(ctx)`,
 `ctx.register_platform_handler('telegram', factory)`, factory `(application,
 adapter)`, PTB `CommandHandler` and pattern-scoped `CallbackQueryHandler` in
 default group 0. Installed Hermes declares version `0.0.0`, PTB `22.8`; its
 adapter wires plugin handlers before catch-alls, including late rewiring.
+Native `ctx.spawn_task(coro, name=...)` creates a supervised task in the running
+loop; plugin unload/reload cancels it. Native adapter state is `is_connected` and
+PTB application state is `running`; Hermes does not call PTB `post_init` here.
 Older Hermes lacking this hook/ordering is unsupported. Synthetic tests do not
 prove live membership permissions, profile environment isolation, handler
 ordering after a Hermes upgrade, or backend credential deployment. No live

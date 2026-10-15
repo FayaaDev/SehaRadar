@@ -1,12 +1,14 @@
-"""Read-only Ghost access and shared votes from the trusted Hermes adapter."""
+"""Managed Ghost drafts, shared votes and human publication through Hermes."""
 import hmac
 import os
+from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from psycopg.types.json import Jsonb
 
 from newsletter import publication
 from newsletter.db import connect
@@ -26,14 +28,38 @@ router = APIRouter(prefix="/api/telegram", dependencies=[Depends(authorize)])
 GhostId = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{24}$")]
 
 
-class VoteInput(BaseModel):
+class TelegramInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    label: Literal["like", "ignore", "clear"]
     telegram_user_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
     telegram_chat_id: Annotated[int, Field(strict=True, ge=-9223372036854775808, lt=0)]
     callback_id: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=128,
                                                 pattern=r"^[A-Za-z0-9_-]+$")]
     message_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
+
+
+class VoteInput(TelegramInput):
+    label: Literal["like", "ignore", "clear"]
+
+
+class AnnouncementClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: GhostId
+
+
+class AnnouncementReceipt(AnnouncementClaim):
+    status: Literal["sent", "failed", "uncertain"]
+    message_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)] | None
+
+
+def allowed_chat(payload):
+    try:
+        chat_id = int(os.getenv("EPINEWS_TELEGRAM_CHAT_ID", "-5042654924"))
+        if not -9223372036854775808 <= chat_id < 0:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(503, "Telegram feedback chat unavailable") from None
+    if payload.telegram_chat_id != chat_id:
+        raise HTTPException(403, "Telegram chat not allowed")
 
 
 def private(data):
@@ -81,6 +107,74 @@ def live_draft(db, ghost_post_id, mapping):
     if len(posts) != 1 or posts[0]["id"] != ghost_post_id:
         raise ServiceError("Invalid Ghost draft response")
     return draft(db, posts[0], mapping)
+
+
+@router.get("/announcements")
+def announcements():
+    with connect() as db:
+        posts = db.execute("""SELECT ghost_post_id FROM newsletter_telegram_announcements
+            WHERE status='pending' ORDER BY created_at,ghost_post_id LIMIT 20""").fetchall()
+        return private({"posts": [row["ghost_post_id"] for row in posts]})
+
+
+def announcement_for(db, ghost_post_id):
+    row = db.execute("""SELECT * FROM newsletter_telegram_announcements
+        WHERE ghost_post_id=%s FOR UPDATE""", (ghost_post_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Announcement not found")
+    return row
+
+
+@router.post("/announcements/{ghost_post_id}/claim")
+def claim_announcement(ghost_post_id: GhostId, payload: AnnouncementClaim):
+    """Retry the response with the same token, never a send after an ambiguous send.
+
+    A crash after claim leaves sending held indefinitely (treat as uncertain).
+    Only a definite non-send receipt permits another attempt with a fresh token.
+    """
+    with connect() as db, db.transaction():
+        row = announcement_for(db, ghost_post_id)
+        if (row["status"] not in ("pending", "sending")
+                or row["status"] == "sending" and row["token"] != payload.token
+                or payload.token in row["receipts"]):
+            raise HTTPException(409, "Announcement already claimed or completed")
+        try:
+            mapping = mapping_for(db, ghost_post_id)
+            if mapping["story_id"] != row["story_id"]:
+                raise HTTPException(404, "Managed draft not found")
+            current = live_draft(db, ghost_post_id, mapping)
+        except HTTPException as exc:
+            if exc.status_code not in (404, 409):
+                raise
+            # A replay must not destroy an existing sending barrier or its receipt path.
+            if row["status"] == "pending":
+                db.execute("""UPDATE newsletter_telegram_announcements SET status='skipped'
+                    WHERE ghost_post_id=%s""", (ghost_post_id,))
+            return private({"draft": None})
+        db.execute("""UPDATE newsletter_telegram_announcements SET status='sending',token=%s
+            WHERE ghost_post_id=%s""", (payload.token, ghost_post_id))
+        return private({"draft": current})
+
+
+@router.post("/announcements/{ghost_post_id}/receipt")
+def announcement_receipt(ghost_post_id: GhostId, payload: AnnouncementReceipt):
+    if (payload.status == "sent") != (payload.message_id is not None):
+        raise HTTPException(422, "Only sent receipts require a message ID")
+    receipt = {"status": payload.status, "message_id": payload.message_id}
+    with connect() as db, db.transaction():
+        row = announcement_for(db, ghost_post_id)
+        previous = row["receipts"].get(payload.token)
+        status = "pending" if payload.status == "failed" else payload.status
+        if previous is not None:
+            if previous != receipt:
+                raise HTTPException(409, "Announcement receipt already recorded")
+            return private({"status": status})
+        if row["status"] != "sending" or row["token"] != payload.token:
+            raise HTTPException(409, "Announcement claim token required")
+        db.execute("""UPDATE newsletter_telegram_announcements
+            SET status=%s,message_id=%s,receipts=receipts || %s WHERE ghost_post_id=%s""",
+            (status, payload.message_id, Jsonb({payload.token: receipt}), ghost_post_id))
+        return private({"status": status})
 
 
 @router.get("/drafts")
@@ -132,3 +226,75 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
                 telegram_ghost_post_id=ghost_post_id)
             event_id = event["event_id"]
         return private({"feedback": current_feedback(db, story_id), "event_id": event_id, "replayed": replayed})
+
+
+def published_result(post, ghost_post_id):
+    if post.get("id") != ghost_post_id or post.get("status") != "published":
+        raise ServiceError("Ghost publication not confirmed")
+    url = post.get("url")
+    try:
+        if not isinstance(url, str):
+            raise ValueError
+        parsed, origin = urlsplit(url), urlsplit(os.environ["GHOST_PUBLIC_URL"])
+        if (not url or len(url) > 2048
+                or (parsed.scheme, parsed.netloc) != (origin.scheme, origin.netloc)
+                or parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username or parsed.password or "\\" in url
+                or any(ord(c) <= 32 or ord(c) == 127 for c in url)):
+            raise ValueError
+    except (ValueError, TypeError, KeyError):
+        raise ServiceError("Ghost publication URL unavailable") from None
+    return {"ghost_post_id": ghost_post_id, "status": "published", "url": url}
+
+
+@router.post("/posts/{ghost_post_id}/publish")
+def publish(ghost_post_id: GhostId, payload: TelegramInput):
+    allowed_chat(payload)
+    with connect() as db:
+        # ponytail: serialize Telegram writes globally; use per-post locks if click volume warrants it.
+        # Session lock allows the write barrier to commit before the Ghost request.
+        db.execute("SELECT pg_advisory_lock(710301)")
+        mapping_for(db, ghost_post_id)
+        previous = db.execute("""SELECT * FROM newsletter_telegram_publications
+            WHERE ghost_post_id=%s OR callback_id=%s""", (ghost_post_id, payload.callback_id)).fetchall()
+        for event in previous:
+            if event["callback_id"] == payload.callback_id and (
+                    event["ghost_post_id"], event["telegram_user_id"], event["telegram_chat_id"], event["message_id"]) != (
+                    ghost_post_id, payload.telegram_user_id, payload.telegram_chat_id, payload.message_id):
+                raise HTTPException(409, "Telegram callback identity already used")
+        posts = read_posts(ghost_post_id=ghost_post_id)
+        if not posts:
+            raise HTTPException(404, "Managed draft not found")
+        if len(posts) != 1 or posts[0]["id"] != ghost_post_id:
+            raise ServiceError("Invalid Ghost draft response")
+        post = posts[0]
+        if previous:
+            # An uncertain write is reconciliation-only, even if Ghost still shows a draft.
+            result = published_result(post, ghost_post_id) if post["status"] == "published" else None
+            if result is None:
+                raise HTTPException(409, "Publication already requested; confirm status in Ghost")
+            db.execute("UPDATE newsletter_telegram_publications SET result=%s WHERE ghost_post_id=%s",
+                       (Jsonb(result), ghost_post_id))
+            return private(result)
+        if post["status"] != "draft" or post.get("type", "post") != "post":
+            raise HTTPException(409, "Only current managed drafts can be published")
+        if not isinstance(post.get("updated_at"), str) or not post["updated_at"]:
+            raise ServiceError("Invalid Ghost draft response")
+        db.execute("""INSERT INTO newsletter_telegram_publications
+            (ghost_post_id,callback_id,telegram_user_id,telegram_chat_id,message_id)
+            VALUES (%s,%s,%s,%s,%s)""", (ghost_post_id, payload.callback_id, payload.telegram_user_id,
+                                       payload.telegram_chat_id, payload.message_id))
+        try:
+            with httpx.Client(timeout=30, follow_redirects=False) as client:
+                updated = publication.request(client, "PUT", ghost_post_id + "/", params={"save_revision": "true"},
+                    json={"posts": [{"updated_at": post["updated_at"], "status": "published"}]})
+        except publication.GhostError as exc:
+            if exc.definitive:
+                db.execute("DELETE FROM newsletter_telegram_publications WHERE ghost_post_id=%s", (ghost_post_id,))
+            raise
+        if len(updated) != 1 or not isinstance(updated[0], dict):
+            raise ServiceError("Ghost publication not confirmed")
+        result = published_result(updated[0], ghost_post_id)
+        db.execute("UPDATE newsletter_telegram_publications SET result=%s WHERE ghost_post_id=%s",
+                   (Jsonb(result), ghost_post_id))
+        return private(result)

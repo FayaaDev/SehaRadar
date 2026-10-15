@@ -1,15 +1,17 @@
-"""Native Hermes Telegram adapter. No polling, model calls, or Ghost credentials."""
+"""Native Hermes Telegram adapter. No extra Telegram consumer or Ghost credentials."""
 import asyncio
 from contextlib import suppress
 from html.parser import HTMLParser
 from http.client import IncompleteRead
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import secrets
 import sqlite3
+import time
 import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -17,8 +19,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 CHAT_ID = -5042654924
-LABELS = {"like": "👍 يستحق التغطية", "ignore": "👎 لا يستحق", "clear": "↩ مسح التصويت"}
+LABELS = {"like": "👍", "ignore": "👎"}
 FAILURE = "تعذّر تأكيد الحفظ. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ يمكنك اختيار التصويت نفسه مجدداً."
+PUBLISH_FAILURE = "تعذّر تأكيد النشر. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ تحقّق من حالة المقال في Ghost."
+log = logging.getLogger(__name__)
+ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
 
 
 def positive(value):
@@ -145,6 +150,126 @@ class Voting:
         with sqlite3.connect(self.database) as db:
             db.execute("CREATE TABLE IF NOT EXISTS cards (nonce TEXT PRIMARY KEY, chat INTEGER NOT NULL, "
                        "message INTEGER NOT NULL, bot INTEGER NOT NULL, post TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS outbound (bot INTEGER NOT NULL, chat INTEGER NOT NULL, "
+                       "post TEXT NOT NULL, token TEXT NOT NULL, state TEXT NOT NULL, message INTEGER, "
+                       "attached INTEGER NOT NULL DEFAULT 0, acknowledged INTEGER NOT NULL DEFAULT 0, "
+                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,post))")
+
+    def outbound_update(self, bot, post, **values):
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE outbound SET " + ",".join(key + "=?" for key in values)
+                       + " WHERE bot=? AND chat=? AND post=?", (*values.values(), bot, CHAT_ID, post))
+
+    async def announcement(self, bot, post, active):
+        from telegram.error import BadRequest, Forbidden, RetryAfter
+
+        with sqlite3.connect(self.database) as db:
+            db.row_factory = sqlite3.Row
+            row = dict(db.execute("SELECT * FROM outbound WHERE bot=? AND chat=? AND post=?",
+                                  (bot.id, CHAT_ID, post)).fetchone())
+        if not active() or (row["state"] == "claiming" and row["retry_at"] > time.time()):
+            return
+        state, token = row["state"], row["token"]
+        path = f"/api/telegram/announcements/{post}"
+        if state == "sending":
+            # An interrupted send may have reached Telegram. Never send it again.
+            self.outbound_update(bot.id, post, state="uncertain")
+            state = "uncertain"
+        if state == "claiming":
+            result = await self.request("POST", path + "/claim", {"token": token})
+            if not isinstance(result, dict) or set(result) != {"draft"}:
+                raise ValueError("Invalid announcement claim")
+            if result["draft"] is None:
+                self.outbound_update(bot.id, post, state="skipped")
+                return
+            item = draft(result["draft"], post)
+            text = self.card(item)
+            if not active():
+                return
+            self.outbound_update(bot.id, post, state="sending")
+            try:
+                sent = await bot.send_message(chat_id=CHAT_ID, text=text, parse_mode=None,
+                                              disable_web_page_preview=True)
+                if not positive(sent.message_id):
+                    raise ValueError("Invalid Telegram message")
+            except (BadRequest, Forbidden, RetryAfter) as exc:
+                delay = 30
+                if isinstance(exc, RetryAfter):
+                    retry = exc.retry_after
+                    delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
+                self.outbound_update(bot.id, post, state="failed", retry_at=time.time() + delay)
+                state = "failed"
+                log.warning(ANNOUNCEMENT_WARNING)
+            except Exception:
+                self.outbound_update(bot.id, post, state="uncertain")
+                state = "uncertain"
+                log.warning(ANNOUNCEMENT_WARNING)
+            else:
+                # Commit the known message and callback binding together, before any keyboard write.
+                with sqlite3.connect(self.database) as db:
+                    db.execute("UPDATE outbound SET state='sent',message=? WHERE bot=? AND chat=? AND post=?",
+                               (sent.message_id, bot.id, CHAT_ID, post))
+                    db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (token, CHAT_ID, sent.message_id, bot.id, post))
+                row["message"] = sent.message_id
+                state = "sent"
+        if state not in ("sent", "failed", "uncertain"):
+            return
+        if not active():
+            return
+        # A failed keyboard must not prevent acknowledgement or other pending drafts.
+        if not row["acknowledged"]:
+            result = await self.request("POST", path + "/receipt", {
+                "token": token, "status": state, "message_id": row["message"] if state == "sent" else None})
+            expected = "pending" if state == "failed" else state
+            if not isinstance(result, dict) or set(result) != {"status"} or result["status"] != expected:
+                raise ValueError("Invalid announcement receipt")
+            self.outbound_update(bot.id, post, acknowledged=1)
+        if state == "failed":
+            self.outbound_update(bot.id, post, state="claiming", token=secrets.token_hex(12), acknowledged=0)
+        elif state == "uncertain":
+            self.outbound_update(bot.id, post, state="done")
+        elif active():
+            if not row["attached"]:
+                try:
+                    await bot.edit_message_reply_markup(chat_id=CHAT_ID, message_id=row["message"],
+                                                        reply_markup=self.keyboard(token))
+                except BadRequest as exc:
+                    if "message is not modified" not in str(exc).lower():
+                        raise
+                self.outbound_update(bot.id, post, attached=1)
+            self.outbound_update(bot.id, post, state="done")
+
+    async def announcement_tick(self, bot, active):
+        if not active():
+            return
+        with sqlite3.connect(self.database) as db:
+            posts = db.execute("SELECT post FROM outbound WHERE bot=? AND chat=? "
+                               "AND state NOT IN ('done','skipped') ORDER BY rowid", (bot.id, CHAT_ID)).fetchall()
+        for (post,) in posts:
+            try:
+                await self.announcement(bot, post, active)
+            except Exception:
+                log.warning(ANNOUNCEMENT_WARNING)
+        if not active():
+            return
+        result = await self.request("GET", "/api/telegram/announcements")
+        if (not isinstance(result, dict) or set(result) != {"posts"}
+                or not isinstance(result["posts"], list) or len(result["posts"]) > 20
+                or any(not isinstance(post, str) or not re.fullmatch(r"[0-9a-f]{24}", post)
+                       for post in result["posts"]) or len(set(result["posts"])) != len(result["posts"])):
+            raise ValueError("Invalid announcements")
+        for post in result["posts"]:
+            if not active():
+                return
+            with sqlite3.connect(self.database) as db:
+                inserted = db.execute("INSERT OR IGNORE INTO outbound (bot,chat,post,token,state) "
+                                      "VALUES (?,?,?,?,'claiming')",
+                                      (bot.id, CHAT_ID, post, secrets.token_hex(12))).rowcount
+            if inserted:
+                try:
+                    await self.announcement(bot, post, active)
+                except Exception:
+                    log.warning(ANNOUNCEMENT_WARNING)
 
     async def allowed(self, update, context):
         message = update.callback_query.message if update.callback_query else update.effective_message
@@ -164,7 +289,7 @@ class Voting:
     def keyboard(self, nonce):
         buttons = [self.button(text, callback_data=f"seha_vote:{nonce}:{action}")
                    for action, text in LABELS.items()]
-        return self.markup([buttons[:2], [buttons[2], self.button("تحديث", callback_data=f"seha_vote:{nonce}:refresh")]])
+        return self.markup([buttons, [self.button("نشر", callback_data=f"seha_vote:{nonce}:publish")]])
 
     def card(self, item):
         parser = Body()
@@ -215,7 +340,7 @@ class Voting:
             return
         message = query.message
         data = query.data if isinstance(query.data, str) else ""
-        match = re.fullmatch(r"seha_vote:([0-9a-f]{24}):(like|ignore|clear|refresh)", data)
+        match = re.fullmatch(r"seha_vote:([0-9a-f]{24}):(like|ignore|publish)", data)
         sender = getattr(message, "from_user", None)
         if (not match or not isinstance(query.id, str) or not 1 <= len(query.id) <= 128
                 or not positive(message.message_id) or sender is None
@@ -228,17 +353,24 @@ class Voting:
                                  (nonce, CHAT_ID, message.message_id, context.bot.id)).fetchone()
             if row is None:
                 return
-            path = f"/api/telegram/posts/{row[0]}/feedback"
-            if action != "refresh":
-                payload = {"label": action, "telegram_user_id": query.from_user.id,
-                           "telegram_chat_id": CHAT_ID, "callback_id": query.id, "message_id": message.message_id}
-                for attempt in range(2):
-                    try:
-                        result = await self.request("POST", path, payload)
-                        break
-                    except (TimeoutError, ConnectionError):
-                        if attempt:
-                            raise
+            path = f"/api/telegram/posts/{row[0]}/{'publish' if action == 'publish' else 'feedback'}"
+            payload = {"telegram_user_id": query.from_user.id, "telegram_chat_id": CHAT_ID,
+                       "callback_id": query.id, "message_id": message.message_id}
+            if action != "publish":
+                payload["label"] = action
+            for attempt in range(2):
+                try:
+                    result = await self.request("POST", path, payload)
+                    break
+                except (TimeoutError, ConnectionError):
+                    if attempt:
+                        raise
+            if action == "publish":
+                if (not isinstance(result, dict) or set(result) != {"ghost_post_id", "status", "url"}
+                        or result["ghost_post_id"] != row[0] or result["status"] != "published"):
+                    raise ValueError("Invalid publish response")
+                safe_url(result["url"])
+            else:
                 if (not isinstance(result, dict) or set(result) != {"feedback", "event_id", "replayed"}
                         or not positive(result["event_id"]) or type(result["replayed"]) is not bool):
                     raise ValueError("Invalid save response")
@@ -246,19 +378,23 @@ class Voting:
                 if not positive(result["feedback"]["event_id"]):
                     raise ValueError("Missing current event")
         except Exception:
-            await self.tell(message, FAILURE if action != "refresh" else "تعذّر تحديث البطاقة.")
+            await self.tell(message, PUBLISH_FAILURE if action == "publish" else FAILURE)
             return
         # Saving and rendering are separate: never retry a write because a read/edit failed.
         try:
+            if action == "publish":
+                await query.edit_message_text(f'تم النشر\n\n{result["url"]}', reply_markup=None,
+                                              parse_mode=None, disable_web_page_preview=True)
+                return
             item = draft(await self.request("GET", path), row[0])
             await query.edit_message_text(self.card(item), reply_markup=self.keyboard(nonce),
                                           parse_mode=None, disable_web_page_preview=True)
         except Exception:
-            text = "حُفظ التصويت، لكن تعذّر تحديث البطاقة. استخدم تحديث." if action != "refresh" else "تعذّر تحديث البطاقة."
+            text = ("تم النشر، لكن تعذّر تحديث البطاقة. الرابط: " + result["url"] if action == "publish"
+                    else "حُفظ التصويت، لكن تعذّر تحديث البطاقة. استخدم /votes.")
             await self.tell(message, text)
             return
-        if action != "refresh":
-            await self.tell(message, "تم تأكيد حفظ الطلب. تعرض البطاقة أحدث تصويت مشترك.")
+        await self.tell(message, "تم تأكيد حفظ الطلب. تعرض البطاقة أحدث تصويت مشترك.")
 
 
 def register(ctx):
@@ -319,12 +455,36 @@ def register(ctx):
                         "additionalProperties": False}},
             handler=coverage_votes)
 
+    current = None
+    task = None
+
+    async def announcements_loop():
+        while True:
+            target = current
+            if target is not None:
+                application, adapter, voting = target
+
+                def active():
+                    return (ctx.profile_name == "seha-bot" and current is target
+                            and application.running and adapter.is_connected)
+
+                try:
+                    if active():
+                        await voting.announcement_tick(application.bot, active)
+                except Exception:
+                    log.warning(ANNOUNCEMENT_WARNING)
+            await asyncio.sleep(2)
+
     def factory(application, adapter):
+        nonlocal current, task
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
         from telegram.ext import CallbackQueryHandler, CommandHandler
 
         voting = Voting(home, origin, api, InlineKeyboardButton, InlineKeyboardMarkup)
         application.add_handler(CommandHandler("votes", voting.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
+        current = (application, adapter, voting)
+        if ctx.profile_name == "seha-bot" and (task is None or task.done()):
+            task = ctx.spawn_task(announcements_loop(), name="seha-draft-announcements")
 
     ctx.register_platform_handler("telegram", factory)

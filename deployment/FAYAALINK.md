@@ -1,5 +1,98 @@
 # EpiNews on FayaaLink
 
+## Automatic managed-draft Telegram announcements — 2026-10-15
+
+User authorized production deployment after isolated-smoke acceptance: 350 tests
+(two existing opt-in tests skipped), dedicated real-Ghost first-delivery/API/plugin
+checks with synthetic Telegram transport, and PG/MySQL/Ghost recreation persistence.
+
+- Deployed `backend/newsletter/{db,publication,telegram_feedback}.py` and the
+  existing profile-local seha-voting plugin. First confirmed managed draft delivery
+  atomically records one announcement; no webhook or historical backfill. The
+  native supervised task checks every two seconds and retains durable send barriers.
+- Coherent backup: `/srv/backups/epinews-telegram-announcements-20261015-203959`
+  (0700), with validated PostgreSQL/MySQL dumps, Ghost/ChangeDetection content,
+  source/configuration and full bot profile. Writers and bot held during backup.
+  Rollback image: `epinews-backend:before-telegram-announcements-20261015-203959`.
+- Rebuilt backend from the canonical source using explicit deployed Compose and
+  private environment files; recreated backend/worker only. Existing Ghost and
+  ChangeDetection containers resumed. Database, UI and browser containers retained
+  IDs/start times. Runtime hashes matched all three backend modules; installed bot
+  plugin matched the staged artifact. Existing card rows, native posts/tags/theme,
+  feedback/publication records and backend/worker environments were preserved.
+- While worker remained held, announcement table was empty (no backfill), scoped
+  authentication/token isolation and missing/invalid claim/receipt checks passed.
+  Production had zero current eligible drafts, which is a valid empty result.
+  Native plugin validation/doctor passed. Bot started first; three successful
+  announcement GETs through production UI verified the running task. New SQLite
+  `outbound` table was empty and all existing card bindings matched before resume.
+- Worker and bot resumed with original configuration. Backend/Ghost/ChangeDetection
+  healthy; 52 unrelated containers and `idirs` preserved. Public health/news/Ghost
+  returned 200, retired workspace 410, RSS/Content API 404. No production fixture,
+  article publication, vote, historical announcement or test group message was sent.
+  User will verify the first real automatic card manually when a draft arrives.
+- Earlier rollout attempts were reverted after an invalid nonempty-draft check,
+  its script indentation error, concurrent AiNews deployment inventory drift, and
+  an overly short fixed bot-startup polling wait. Original states were restored;
+  the final rollout used a bounded wait for actual successful polls. Private logs
+  and verification records remain in each timestamped backup directory.
+
+Rollback: hold worker/bot; restore the backed-up four source/plugin files and
+rollback image, recreate backend/worker using explicit production Compose and
+environment files, verify health, then restore prior running states. Preserve
+current databases, `newsletter_telegram_announcements`, and the profile's
+`messages.sqlite3` including `outbound`; never clear uncertain-send barriers.
+Do not restore data dumps over newer editorial or processing changes implicitly.
+
+## Telegram publication buttons — 2026-10-15
+
+User explicitly authorized deployment after isolated-smoke acceptance (327 tests,
+two skipped, real Ghost status-only publication/content preservation, public access,
+replay/manual-unpublish barriers and recreation persistence). Current human group
+members can publish managed drafts with **نشر**; votes show only **👍/👎**.
+Clear/refresh callbacks are ignored, never mapped to publication.
+
+- Coherent backup: `/srv/backups/epinews-telegram-publish-20261015-195130`
+  (0700), including PostgreSQL/MySQL dumps, Ghost/ChangeDetection content and
+  source/configuration/full bot profile. Writers and bot were held during backup.
+  Rollback image: `epinews-backend:before-telegram-publish-20261015-195130`.
+- Transferred only `db.py`, `telegram_feedback.py` and the plugin `__init__.py`.
+  Backend target built from canonical source using explicit production Compose
+  files/private environment; backend/worker recreated. Ghost/ChangeDetection
+  retained original containers. Preserved profile `seha-voting/messages.sqlite3`
+  byte-for-byte. No commit/push; concurrent local announcement changes were excluded.
+- Additive `newsletter_telegram_publications` has unique post/callback identities;
+  zero rows at deployment verification. Current-draft publication uses a durable
+  pre-write barrier and native `updated_at`, changing status only. Uncertain
+  requests reconcile without another PUT, including after manual unpublication.
+- Telegram returned exact **👍 👎 / نشر** keyboards for existing group messages
+  **53, 60, 61, 62, 63, 64**, each checked against current managed-draft eligibility.
+  No new messages, votes or article publications were sent as tests.
+- Before resuming worker/bot, fingerprints matched 425 stories, 442 jobs, 18
+  feedback events, 425 publication records, native Ghost posts/tags and persistent
+  theme. Backend/worker environments matched exactly. All 52 unrelated containers
+  and the `idirs` gateway retained identity/start state.
+- Backend/Ghost/ChangeDetection healthy, worker running, bot active and polling;
+  native plugin validation passed. Runtime hashes matched deployed source.
+  Scoped authentication/token isolation and nonexistent/unmanaged publish denial
+  passed. Independent external checks: health/news/Ghost 200, anonymous drafts
+  401, retired workspace 410, Content API/RSS 404. Live human publish-click
+  acceptance remains unverified; no production draft was published by the agent.
+- Evidence: `verification-final.json`, `verification-held.json`, `card-refresh.json`
+  under the backup. Deployed SHA-256:
+
+  | File | SHA-256 |
+  | --- | --- |
+  | `db.py` | `7113d804115ef8f3ff86052dc4127aea07822c71ef353e7803d45690b26d5085` |
+  | `telegram_feedback.py` | `4a1f4bc1d32885086100512f6b19721b02cc2265b4fce18238deabe39dcd9de4` |
+  | plugin `__init__.py` | `771178eb67e2c6a94ad565cceec69fe1414bfe3bcf8688d2b98cc04bb65dbf83` |
+
+Rollback: hold worker/bot, restore backed-up source/plugin and rollback backend
+image, recreate only backend/worker using explicit production Compose/environment
+files, verify health and restore prior running states. Preserve current data,
+publication barriers and card bindings. Replace keyboards with the old plugin's
+layout or issue fresh `/votes` cards; never reinterpret publication callbacks.
+
 ## Telegram shared coverage voting — 2026-10-15
 
 User authorized implementation and production rollout after the agreed plan:

@@ -1,5 +1,7 @@
 """Synthetic native-Hermes/PTB adapter checks; no SDK, network, or live writes."""
+import asyncio
 import copy
+from datetime import timedelta
 import importlib.util
 import json
 import os
@@ -18,6 +20,7 @@ SPEC = importlib.util.spec_from_file_location("seha_voting_plugin", ROOT / "depl
 plugin = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(plugin)
 POST = "a" * 24
+PUBLISHED = {"ghost_post_id": POST, "status": "published", "url": "https://seharadar.com/public-news/"}
 ITEM = {"story_id": 7, "ghost_post_id": POST, "title": "عنوان <b>حالي</b>",
         "html": '<p>نص &amp; خبر</p><script>secret script</script><style>hidden</style>'
                 '<p><a href="javascript:evil()">رابط</a></p>',
@@ -39,6 +42,38 @@ class Handler:
         self.args, self.kwargs = args, kwargs
 
 
+class NetworkError(Exception):
+    pass
+
+
+class TimedOut(NetworkError):
+    pass
+
+
+class BadRequest(NetworkError):
+    pass
+
+
+class Forbidden(Exception):
+    pass
+
+
+class RetryAfter(Exception):
+    def __init__(self, retry_after):
+        self.retry_after = retry_after
+
+
+def telegram_modules():
+    telegram = ModuleType("telegram")
+    telegram.InlineKeyboardButton, telegram.InlineKeyboardMarkup = Button, Markup
+    ext = ModuleType("telegram.ext")
+    ext.CommandHandler = ext.CallbackQueryHandler = Handler
+    errors = ModuleType("telegram.error")
+    errors.BadRequest, errors.Forbidden, errors.RetryAfter = BadRequest, Forbidden, RetryAfter
+    errors.NetworkError, errors.TimedOut = NetworkError, TimedOut
+    return {"telegram": telegram, "telegram.ext": ext, "telegram.error": errors}
+
+
 class VotingTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -48,6 +83,8 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
         async def request(method, path, payload=None):
             self.calls.append((method, path, copy.deepcopy(payload)))
+            if method == "POST" and path.endswith("/publish"):
+                return PUBLISHED.copy()
             if method == "POST":
                 self.item["feedback"] = {"label": None if payload["label"] == "clear" else payload["label"], "event_id": 9}
                 return {"feedback": self.item["feedback"].copy(), "event_id": 9, "replayed": False}
@@ -83,7 +120,9 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         markup = await self.issue()
         # Commands and card edits explicitly neutralize global PTB parse-mode defaults.
         self.assertEqual([b.text for row in markup.inline_keyboard for b in row],
-                         ["👍 يستحق التغطية", "👎 لا يستحق", "↩ مسح التصويت", "تحديث"])
+                         ["👍", "👎", "نشر"])
+        self.assertEqual([b.callback_data.rsplit(":", 1)[1] for row in markup.inline_keyboard for b in row],
+                         ["like", "ignore", "publish"])
         self.assertLessEqual(len(self.query.data.encode()), 64)
         with sqlite3.connect(self.voting.database) as db:
             self.assertEqual(db.execute("SELECT chat,message,bot,post FROM cards").fetchone(),
@@ -163,7 +202,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         await self.issue()
         original = self.query.data
         for data in (f"seha_vote:{'b' * 24}:like", f"seha_vote:{POST}:like:else", original + ":" + POST,
-                     original.rsplit(":", 1)[0] + ":publish"):
+                     original.rsplit(":", 1)[0] + ":publish:" + POST):
             self.query.data = data
             await self.voting.callback(self.update, self.context)
         self.query.data = original
@@ -212,7 +251,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
             await self.voting.callback(self.update, self.context)
         posts = [payload for method, _, payload in self.calls if method == "POST"]
         self.assertEqual(posts[0], posts[1])
-        self.assertIn("👎 لا يستحق", self.query.edit_message_text.call_args.args[0])
+        self.assertIn("التصويت المشترك الحالي: 👎", self.query.edit_message_text.call_args.args[0])
 
     async def test_save_failure_and_exhausted_timeout_never_claim_success(self):
         await self.issue()
@@ -245,6 +284,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         await self.voting.callback(self.update, self.context)
         self.assertEqual([method for method, _, _ in self.calls], ["POST", "GET"])
         self.assertIn("حُفظ التصويت", self.message.reply_text.call_args.args[0])
+        self.assertIn("/votes", self.message.reply_text.call_args.args[0])
         self.assertNotIn("expired", self.message.reply_text.call_args.args[0])
 
     async def test_read_failure_after_save_does_not_repeat_write(self):
@@ -261,17 +301,125 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(method == "POST" for method, _, _ in self.calls), 1)
         self.assertIn("حُفظ التصويت", self.message.reply_text.call_args.args[0])
 
-    async def test_clear_refresh_and_restart_mapping(self):
+    async def test_legacy_clear_refresh_are_ignored_after_restart(self):
+        markup = await self.issue()
+        self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
+        for action in ("clear", "refresh"):
+            self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":" + action
+            await self.voting.callback(self.update, self.context)
+        self.request.assert_not_awaited()
+        self.query.edit_message_text.assert_not_awaited()
+        self.message.reply_text.assert_not_awaited()
+
+    async def test_publish_bound_card_survives_restart_and_removes_buttons(self):
         markup = await self.issue()
         self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
         self.query.data = markup.inline_keyboard[1][0].callback_data
         await self.voting.callback(self.update, self.context)
-        self.assertEqual(self.calls[0][2]["label"], "clear")
-        self.assertIn("لم يُسجّل تصويت", self.query.edit_message_text.call_args.args[0])
-        self.calls.clear()
-        self.query.data = markup.inline_keyboard[1][1].callback_data
+        self.request.assert_awaited_once_with("POST", f"/api/telegram/posts/{POST}/publish", {
+            "telegram_user_id": 321, "telegram_chat_id": plugin.CHAT_ID,
+            "callback_id": "callback-1", "message_id": 11})
+        self.query.edit_message_text.assert_awaited_once_with(
+            "تم النشر\n\n" + PUBLISHED["url"], reply_markup=None,
+            parse_mode=None, disable_web_page_preview=True)
+        self.assertEqual(self.item["feedback"], ITEM["feedback"])
+
+    async def test_publish_uses_current_human_membership_and_card_binding(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[1][0].callback_data
+        original = self.query.data
+        for change, restore in (
+            (lambda: setattr(self.message.chat, "id", -99), lambda: setattr(self.message.chat, "id", plugin.CHAT_ID)),
+            (lambda: setattr(self.actor, "is_bot", True), lambda: setattr(self.actor, "is_bot", False)),
+            (lambda: setattr(self.actor, "id", 777000), lambda: setattr(self.actor, "id", 321)),
+            (lambda: setattr(self.message, "sender_chat", NS(id=1)), lambda: setattr(self.message, "sender_chat", None)),
+            (lambda: setattr(self.message, "message_id", 99), lambda: setattr(self.message, "message_id", 11)),
+            (lambda: setattr(self.message.from_user, "id", 222), lambda: setattr(self.message.from_user, "id", 987)),
+            (lambda: setattr(self.query, "data", f"seha_vote:{'b' * 24}:publish"), lambda: setattr(self.query, "data", original)),
+        ):
+            change()
+            await self.voting.callback(self.update, self.context)
+            self.request.assert_not_awaited()
+            restore()
+        for status in ("left", "kicked", "restricted"):
+            self.bot.get_chat_member.return_value = NS(status=status, is_member=False)
+            await self.voting.callback(self.update, self.context)
+            self.request.assert_not_awaited()
+        self.bot.get_chat_member.side_effect = TimeoutError("secret")
         await self.voting.callback(self.update, self.context)
-        self.assertEqual([method for method, _, _ in self.calls], ["GET"])
+        self.request.assert_not_awaited()
+        self.bot.get_chat_member.side_effect = None
+        self.actor.id = 654  # Any current human member, not only the card requester.
+        for status in ("member", "administrator", "creator", "restricted"):
+            self.request.reset_mock()
+            self.bot.get_chat_member.return_value = NS(status=status, is_member=True)
+            await self.voting.callback(self.update, self.context)
+            self.request.assert_awaited_once()
+            self.assertEqual(self.request.call_args.args[2]["telegram_user_id"], 654)
+
+    async def test_publish_transport_retry_reuses_payload_and_acks_first(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[1][0].callback_data
+        attempts = []
+
+        async def flaky(method, path, payload=None):
+            self.query.answer.assert_awaited_once()
+            attempts.append(copy.deepcopy(payload))
+            if len(attempts) == 1:
+                raise ConnectionError("secret")
+            return PUBLISHED.copy()
+
+        self.request.side_effect = flaky
+        await self.voting.callback(self.update, self.context)
+        self.assertEqual(self.request.await_count, 2)
+        self.assertEqual(attempts, [{"telegram_user_id": 321, "telegram_chat_id": plugin.CHAT_ID,
+                                     "callback_id": "callback-1", "message_id": 11}] * 2)
+        self.assertIn("تم النشر", self.query.edit_message_text.call_args.args[0])
+
+    async def test_publish_failures_do_not_claim_success_or_retry_rejections(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[1][0].callback_data
+        for error, attempts in ((TimeoutError("secret"), 2), (ConnectionError("secret"), 2),
+                                (ValueError("secret"), 1)):
+            self.request.reset_mock()
+            self.request.side_effect = error
+            await self.voting.callback(self.update, self.context)
+            self.assertEqual(self.request.await_count, attempts)
+            self.query.edit_message_text.assert_not_awaited()
+            self.assertEqual(self.message.reply_text.call_args.args[0], plugin.PUBLISH_FAILURE)
+            self.assertNotIn("تم النشر", self.message.reply_text.call_args.args[0])
+            self.assertNotIn("secret", self.message.reply_text.call_args.args[0])
+
+    async def test_publish_validates_exact_response_before_success(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.request.side_effect = None
+        responses = [None, [], {}, dict(PUBLISHED, extra=True)]
+        responses += [{k: v for k, v in PUBLISHED.items() if k != missing} for missing in PUBLISHED]
+        responses += [dict(PUBLISHED, ghost_post_id=value) for value in ("b" * 24, POST.upper(), None, True)]
+        responses += [dict(PUBLISHED, status=value) for value in ("draft", "scheduled", None, True)]
+        responses += [dict(PUBLISHED, url=value) for value in (
+            None, True, "/public-news/", "javascript:alert(1)", "https://user:pass@example.org/news/",
+            "https://example.org:bad/news/", "https://example.org/\nnews/", "https://example.org\\@evil.org")]
+        for response in responses:
+            with self.subTest(response=response):
+                self.request.reset_mock()
+                self.request.return_value = response
+                await self.voting.callback(self.update, self.context)
+                self.request.assert_awaited_once()
+                self.query.edit_message_text.assert_not_awaited()
+                self.assertEqual(self.message.reply_text.call_args.args[0], plugin.PUBLISH_FAILURE)
+
+    async def test_publish_render_failure_never_repeats_write(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.edit_message_text.side_effect = TimeoutError("secret")
+        await self.voting.callback(self.update, self.context)
+        self.request.assert_awaited_once()
+        text = self.message.reply_text.call_args.args[0]
+        self.assertIn("تم النشر", text)
+        self.assertIn(PUBLISHED["url"], text)
+        self.assertNotIn("secret", text)
 
     async def test_malformed_responses_and_unsafe_source_fail_closed(self):
         for key, value in (("source_url", "javascript:alert(1)"), ("ghost_post_id", "../../secret"),
@@ -293,8 +441,12 @@ class RegistrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             constants = ModuleType("hermes_constants")
             constants.get_hermes_home = lambda: Path(home)
+            def spawn(coro, **kwargs):
+                coro.close()
+                return NS(done=lambda: False)
+
             ctx = NS(profile_name="seha-bot", register_platform_handler=unittest.mock.Mock(),
-                     register_tool=unittest.mock.Mock())
+                     register_tool=unittest.mock.Mock(), spawn_task=unittest.mock.Mock(side_effect=spawn))
             env = {"EPINEWS_TELEGRAM_FEEDBACK_TOKEN": "dedicated-test-token"}
             with patch.dict(sys.modules, {"hermes_constants": constants, "telegram": None, "telegram.ext": None}), patch.dict(os.environ, env, clear=True):
                 plugin.register(ctx)
@@ -312,6 +464,8 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(handlers[0].args[0], "votes")
             self.assertEqual(handlers[1].kwargs, {"pattern": r"^seha_vote:"})
             self.assertEqual(app.add_handler.call_count, 2)
+            ctx.spawn_task.assert_called_once()
+            self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
 
     def test_url_validation(self):
@@ -344,6 +498,352 @@ class RegistrationTests(unittest.TestCase):
                 with self.assertRaises(expected) as raised:
                     api.request("POST", "/api/telegram/posts/" + POST + "/feedback", {"callback_id": "same"})
                 self.assertNotIn("secret", str(raised.exception))
+
+
+class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        modules = patch.dict(sys.modules, telegram_modules())
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.clock = patch.object(plugin.time, "time", return_value=1000)
+        self.now = self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.pending = {POST: {"state": "pending", "receipts": {}}}
+        self.calls = []
+        self.request = AsyncMock(side_effect=self.backend)
+        self.voting = self.restart()
+        self.bot = NS(id=987, send_message=AsyncMock(return_value=NS(message_id=11)),
+                      edit_message_reply_markup=AsyncMock())
+        self.connected = True
+
+    def restart(self):
+        return plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
+
+    async def backend(self, method, path, payload=None):
+        self.calls.append((method, path, copy.deepcopy(payload)))
+        if method == "GET":
+            return {"posts": [post for post, row in self.pending.items() if row["state"] == "pending"][:20]}
+        post, operation = path.split("/")[-2:]
+        row = self.pending[post]
+        token = payload["token"]
+        if operation == "claim":
+            if row["state"] == "sending" and row["token"] != token or token in row["receipts"]:
+                raise ValueError("Already claimed")
+            row.update(state="sending", token=token)
+            return {"draft": dict(ITEM, ghost_post_id=post)}
+        receipt = (payload["status"], payload["message_id"])
+        if token in row["receipts"]:
+            self.assertEqual(row["receipts"][token], receipt)
+        else:
+            self.assertEqual(row["token"], token)
+            self.assertEqual(row["state"], "sending")
+            row["receipts"][token] = receipt
+        state = "pending" if payload["status"] == "failed" else payload["status"]
+        row["state"] = state
+        return {"status": state}
+
+    async def tick(self):
+        await self.voting.announcement_tick(self.bot, lambda: self.connected)
+
+    def row(self, post=POST):
+        with sqlite3.connect(self.voting.database) as db:
+            db.row_factory = sqlite3.Row
+            return dict(db.execute("SELECT * FROM outbound WHERE bot=? AND post=?", (self.bot.id, post)).fetchone())
+
+    async def test_send_binding_buttons_and_restart_without_duplicates(self):
+        async def send(**kwargs):
+            self.assertEqual(self.row()["state"], "sending")
+            self.assertIsNone(kwargs["parse_mode"])
+            self.assertTrue(kwargs["disable_web_page_preview"])
+            self.assertEqual(kwargs["chat_id"], plugin.CHAT_ID)
+            self.assertNotIn("secret script", kwargs["text"])
+            return NS(message_id=11)
+
+        async def attach(**kwargs):
+            with sqlite3.connect(self.voting.database) as db:
+                self.assertEqual(db.execute("SELECT nonce,chat,message,bot,post FROM cards").fetchone(),
+                                 (self.row()["token"], plugin.CHAT_ID, 11, self.bot.id, POST))
+            self.assertEqual(self.row()["message"], 11)
+            self.assertEqual([b.text for row in kwargs["reply_markup"].inline_keyboard for b in row],
+                             ["👍", "👎", "نشر"])
+
+        self.bot.send_message.side_effect = send
+        self.bot.edit_message_reply_markup.side_effect = attach
+        await self.tick()
+        self.voting = self.restart()
+        await self.tick()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertEqual(self.row()["state"], "done")
+        self.assertEqual(self.pending[POST]["state"], "sent")
+
+    async def test_lost_claim_response_retries_durable_same_token(self):
+        original = self.backend
+
+        async def lost(method, path, payload=None):
+            if path.endswith("/claim"):
+                self.assertEqual(self.row()["token"], payload["token"])
+                await original(method, path, payload)
+                raise ConnectionError("private credential")
+            return await original(method, path, payload)
+
+        self.request.side_effect = lost
+        with self.assertLogs(plugin.log, level="WARNING") as logs:
+            await self.tick()
+        self.assertNotIn("private", str(logs.output))
+        self.bot.send_message.assert_not_awaited()
+        token = self.row()["token"]
+        self.voting = self.restart()
+        self.request.side_effect = original
+        await self.tick()
+        claims = [payload["token"] for _, path, payload in self.calls if path.endswith("/claim")]
+        self.assertEqual(claims, [token, token])
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_send_cancellation_is_uncertain_after_restart(self):
+        self.bot.send_message.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.tick()
+        self.assertEqual(self.row()["state"], "sending")
+        self.voting = self.restart()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertEqual(self.pending[POST]["state"], "uncertain")
+        self.assertEqual(self.row()["state"], "done")
+
+    async def test_known_message_keyboard_and_receipt_retry_never_send(self):
+        original = self.backend
+
+        async def lost(method, path, payload=None):
+            result = await original(method, path, payload)
+            if path.endswith("/receipt"):
+                raise TimeoutError("secret")
+            return result
+
+        self.request.side_effect = lost
+        await self.tick()
+        self.assertEqual(self.row()["state"], "sent")
+        self.assertEqual(self.row()["message"], 11)
+        self.voting = self.restart()
+        self.request.side_effect = original
+        self.bot.edit_message_reply_markup.side_effect = TimeoutError("secret")
+        await self.tick()
+        self.assertEqual(self.row()["acknowledged"], 1)
+        self.voting = self.restart()
+        self.bot.edit_message_reply_markup.side_effect = BadRequest("Message is not modified")
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertEqual(self.row()["state"], "done")
+        receipts = [payload for _, path, payload in self.calls if path.endswith("/receipt")]
+        self.assertEqual(len(receipts), 2)
+        self.assertEqual(receipts[0], receipts[1])
+
+    async def test_definitive_failures_backoff_new_token_and_retry_after(self):
+        self.pending = {}
+        for error, delay in ((BadRequest("secret"), 30), (Forbidden("secret"), 30),
+                             (RetryAfter(90), 90), (RetryAfter(timedelta(seconds=120)), 120)):
+            with self.subTest(error=type(error).__name__):
+                new = f"{len(self.pending):024x}"
+                self.pending[new] = {"state": "pending", "receipts": {}}
+                self.bot.send_message.side_effect = error
+                await self.tick()
+                row = self.row(new)
+                old_token = next(iter(self.pending[new]["receipts"]))
+                self.assertNotEqual(row["token"], old_token)
+                self.assertEqual(row["retry_at"], self.now.return_value + delay)
+                before = self.bot.send_message.await_count
+                await self.tick()
+                self.assertEqual(self.bot.send_message.await_count, before)
+                self.voting = self.restart()
+                self.now.return_value += delay
+                self.bot.send_message.side_effect = None
+                await self.tick()
+                self.assertEqual(self.pending[new]["state"], "sent")
+
+    async def test_ambiguous_failures_never_requeue(self):
+        for index, error in enumerate((NetworkError("secret"), TimedOut("secret"),
+                                       TimeoutError("secret"), ConnectionError("secret"), RuntimeError("secret"))):
+            post = f"{index:024x}"
+            self.pending = {post: {"state": "pending", "receipts": {}}}
+            self.bot.send_message.side_effect = error
+            await self.tick()
+            before = self.bot.send_message.await_count
+            self.voting = self.restart()
+            await self.tick()
+            self.assertEqual(self.bot.send_message.await_count, before)
+            self.assertEqual(self.pending[post]["state"], "uncertain")
+
+    async def test_failed_receipt_recovers_before_backoff_with_same_token(self):
+        original = self.backend
+
+        async def lost(method, path, payload=None):
+            result = await original(method, path, payload)
+            if path.endswith("/receipt"):
+                raise ConnectionError("secret")
+            return result
+
+        self.request.side_effect = lost
+        self.bot.send_message.side_effect = RetryAfter(100)
+        await self.tick()
+        token = self.row()["token"]
+        self.assertEqual(self.row()["state"], "failed")
+        self.assertEqual(self.pending[POST]["state"], "pending")
+        self.voting = self.restart()
+        self.request.side_effect = original
+        await self.tick()  # Recover receipt immediately, but preserve the send backoff.
+        self.assertEqual(self.row()["state"], "claiming")
+        self.assertNotEqual(self.row()["token"], token)
+        receipts = [payload for _, path, payload in self.calls if path.endswith("/receipt")]
+        self.assertEqual(receipts, [{"token": token, "status": "failed", "message_id": None}] * 2)
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_backlog_drains_and_item_failure_does_not_block_others(self):
+        self.pending = {f"{i:024x}": {"state": "pending", "receipts": {}} for i in range(25)}
+        original = self.backend
+
+        async def one_failed(method, path, payload=None):
+            if path.endswith("0" * 24 + "/claim"):
+                raise ConnectionError("secret")
+            return await original(method, path, payload)
+
+        self.request.side_effect = one_failed
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 19)
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 24)
+        self.request.side_effect = original
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 25)
+
+    async def test_disconnect_after_awaited_claim_and_list_prevents_send(self):
+        original = self.backend
+        for boundary in ("/announcements", "/claim"):
+            async def disconnect(method, path, payload=None):
+                result = await original(method, path, payload)
+                if path.endswith(boundary):
+                    self.connected = False
+                return result
+
+            self.request.side_effect = disconnect
+            self.connected = True
+            await self.tick()
+            self.bot.send_message.assert_not_awaited()
+        self.request.side_effect = original
+        self.connected = True
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_null_claim_and_invalid_shapes_do_not_send(self):
+        self.request.side_effect = None
+        for result in ({"posts": [POST], "extra": True}, {"posts": [POST] * 2},
+                       {"posts": ["bad"]}, {"posts": [f"{i:024x}" for i in range(21)]}):
+            self.request.return_value = result
+            with self.assertRaises(ValueError):
+                await self.tick()
+        self.request.side_effect = [{"posts": [POST]}, {"draft": ITEM, "extra": True}]
+        await self.tick()
+        self.assertEqual(self.row()["state"], "claiming")
+        self.request.side_effect = [{"draft": None}, {"posts": []}]
+        await self.tick()
+        self.assertEqual(self.row()["state"], "skipped")
+        self.bot.send_message.assert_not_awaited()
+
+    async def test_local_state_is_bot_scoped_and_manual_cards_stay_separate(self):
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", ("b" * 24, plugin.CHAT_ID, 99, self.bot.id, POST))
+            db.execute("INSERT INTO outbound (bot,chat,post,token,state) VALUES (?,?,?,?,?)",
+                       (123, plugin.CHAT_ID, POST, "c" * 24, "sending"))
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        with sqlite3.connect(self.voting.database) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT state FROM outbound WHERE bot=123").fetchone()[0], "sending")
+
+
+class AnnouncementLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_supervised_loop_initialization_reconnect_rewire_cancel_and_wrong_profile(self):
+        with tempfile.TemporaryDirectory() as home:
+            constants = ModuleType("hermes_constants")
+            constants.get_hermes_home = lambda: Path(home)
+            tasks = []
+
+            def spawn(coro, **kwargs):
+                task = asyncio.create_task(coro, name=kwargs["name"])
+                tasks.append(task)
+                return task
+
+            ctx = NS(profile_name="seha-bot", register_platform_handler=unittest.mock.Mock(),
+                     register_tool=unittest.mock.Mock(), spawn_task=unittest.mock.Mock(side_effect=spawn))
+            entered, release = asyncio.Event(), asyncio.Event()
+            seen = []
+
+            async def tick(voting, bot, active):
+                seen.append(bot)
+                entered.set()
+                await release.wait()
+                # Simulate an awaited backend read returning after a factory replacement.
+                if active():
+                    await bot.send_message()
+
+            real_sleep = asyncio.sleep
+
+            async def sleep(seconds):
+                self.assertEqual(seconds, 2)
+                await real_sleep(0)
+
+            with patch.dict(sys.modules, dict(telegram_modules(), hermes_constants=constants)), patch.dict(
+                    os.environ, {"EPINEWS_TELEGRAM_FEEDBACK_TOKEN": "synthetic"}, clear=True), patch.object(
+                    plugin.Voting, "announcement_tick", tick), patch.object(plugin.asyncio, "sleep", sleep):
+                plugin.register(ctx)
+                factory = ctx.register_platform_handler.call_args.args[1]
+                first = NS(running=False, bot=NS(send_message=AsyncMock()), add_handler=unittest.mock.Mock())
+                adapter = NS(is_connected=False)
+                factory(first, adapter)  # Native factory precedes initialize/connect.
+                await real_sleep(0)
+                self.assertEqual(seen, [])
+                first.running = True
+                await real_sleep(0)
+                self.assertEqual(seen, [])
+                adapter.is_connected = True
+                await asyncio.wait_for(entered.wait(), 1)
+                second = NS(running=True, bot=NS(send_message=AsyncMock()), add_handler=unittest.mock.Mock())
+                factory(second, adapter)
+                factory(second, adapter)  # Late handler rewiring still owns one loop.
+                ctx.spawn_task.assert_called_once()
+                release.set()
+                for _ in range(5):
+                    await real_sleep(0)
+                first.bot.send_message.assert_not_awaited()
+                self.assertIn(second.bot, seen)
+                second.bot.send_message.assert_awaited()
+                before = second.bot.send_message.await_count
+                adapter.is_connected = False
+                for _ in range(3):
+                    await real_sleep(0)
+                self.assertEqual(second.bot.send_message.await_count, before)
+                adapter.is_connected = True
+                ctx.profile_name = "other"
+                for _ in range(3):
+                    await real_sleep(0)
+                self.assertEqual(second.bot.send_message.await_count, before)
+                ctx.profile_name = "seha-bot"
+                for _ in range(3):
+                    await real_sleep(0)
+                self.assertGreater(second.bot.send_message.await_count, before)
+                tasks[0].cancel()  # Hermes unload/reload cancels supervised tasks.
+                with self.assertRaises(asyncio.CancelledError):
+                    await tasks[0]
+                factory(second, adapter)
+                self.assertEqual(len(tasks), 2)
+                tasks[1].cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await tasks[1]
+                ctx.profile_name = "other"
+                plugin.register(ctx)
+                ctx.register_platform_handler.call_args.args[1](second, adapter)
+                self.assertEqual(len(tasks), 2)
 
 
 class ToolContext:

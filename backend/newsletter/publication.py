@@ -295,14 +295,23 @@ def acknowledged(post, row):
 def finish(db, row, token, post):
     revision = row["sent_revision"] if acknowledged(post, row) else row["published_revision"]
     with db.transaction():
-        finished = db.execute("""UPDATE newsletter_publications SET ghost_id=%s,publication_url=%s,
+        finished = db.execute("""WITH previous AS MATERIALIZED (
+            SELECT * FROM newsletter_publications WHERE story_id=%s FOR UPDATE
+            ) UPDATE newsletter_publications p SET ghost_id=%s,publication_url=%s,
             published_revision=%s,mutation_pending=false,
-            status='published',delivered_at=COALESCE(delivered_at,clock_timestamp()),
+            status='published',delivered_at=COALESCE(p.delivered_at,clock_timestamp()),
             attempts=0,error=NULL,available_at=now(),claim_token=NULL,lease_until=NULL
-            WHERE story_id=%s AND claim_token=%s AND status='processing'
-            AND lease_until>clock_timestamp() RETURNING story_id""",
-                   (post["id"], post["url"], revision, row["story_id"], token)).fetchone()
+            FROM previous WHERE p.story_id=previous.story_id AND p.claim_token=%s AND p.status='processing'
+            AND p.lease_until>clock_timestamp()
+            RETURNING previous.delivered_at,previous.ghost_status,previous.ghost_id,previous.published_revision""",
+                   (row["story_id"], post["id"], post["url"], revision, token)).fetchone()
         if finished:
+            if (row.get("delivered_at") is None and finished["delivered_at"] is None
+                    and finished["ghost_id"] is None and finished["published_revision"] == 0
+                    and finished["ghost_status"] == "draft" and post.get("status") == "draft"
+                    and post.get("type", "post") == "post"):
+                db.execute("""INSERT INTO newsletter_telegram_announcements(ghost_post_id,story_id)
+                    VALUES (%s,%s) ON CONFLICT DO NOTHING""", (post["id"], row["story_id"]))
             record_event(db, row["job_id"], "publication_published", attempt=row["attempts"] + 1,
                          revision=revision, detail="ghost_reconciled" if row["mutation_pending"] else None)
 
