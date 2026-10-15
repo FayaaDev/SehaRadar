@@ -60,7 +60,21 @@ try {
     install(copy, kit);
     const fallback = fs.readFileSync(path.join(copy, 'partials/smoke-branding-footer.hbs'), 'utf8');
     assert(fallback.includes('data-smoke-icon="twitter"') && fallback.includes('data-smoke-icon="instagram"'));
-    console.log('PASS: install, byte-identical rerun, unrelated files preserved, anchor rejection, fonts, SVG fallback');
+    const handlebars = require('/var/lib/ghost/current/node_modules/handlebars').create();
+    handlebars.registerHelper('asset', name => `/assets/${name}`);
+    handlebars.registerHelper('date', () => '2026');
+    handlebars.registerHelper('navigation', () => '');
+    handlebars.registerPartial('smoke-branding-footer', fallback);
+    const weeklyNav = path.join(copy, 'partials/weekly-navigation-v1.hbs');
+    if (fs.existsSync(weeklyNav)) handlebars.registerPartial('weekly-navigation-v1', fs.readFileSync(weeklyNav, 'utf8'));
+    const renderFooter = handlebars.compile(valid.match(/<footer\b[\s\S]*?<\/footer>/)[0]);
+    for (const logo of ['', '/content/images/uploaded-badge.png']) {
+        const html = renderFooter({}, {data: {site: {logo, title: 'رادار صحة', url: 'https://example.test', secondary_navigation: []}}});
+        assert(html.includes('smoke-branding/seharadar-logo-horizontal-dark.png'), 'Footer must retain the branded wordmark with an uploaded logo');
+        assert(!html.includes('uploaded-badge.png'), 'Uploaded logo belongs only in the header');
+        assert(html.includes('class="gh-foot-menu"') && !html.includes('no-menu'), 'Footer navigation must not depend on secondary navigation settings');
+    }
+    console.log('PASS: install, byte-identical rerun, unrelated files preserved, anchor rejection, fonts, SVG fallback, footer with uploaded logo and empty secondary navigation');
 } finally {
     fs.rmSync(temporary, {recursive: true, force: true});
 }

@@ -4,7 +4,13 @@ The isolated `epinews-smoke` Compose override mounts this overlay and
 `docs/brand`. Its entrypoint applies the PDF palette, logos and fonts to the
 bundled Edition theme before Ghost copies it into its persistent content volume.
 The active theme, stories, navigation and native Ghost Admin remain unchanged.
-Normal local and production deployments do not load this overlay.
+Normal local does not load this overlay. Production EpiNews uses its exported
+theme at `/srv/docker/epinews/production-theme/edition-epinews-ea97608`, installed
+by `/srv/docker/epinews/single-theme.sh`; it retains only that theme.
+
+The footer always shows the branded wordmark and the three public navigation
+links, including when Ghost has an uploaded logo or empty secondary navigation.
+The uploaded logo continues to override the header.
 
 The fonts are the supplied ManFath Arsenica Arabic Antiqua Demibold and
 digit-only Thmanyah Sans Bold. Brand PNGs and canonical swatches remain in
@@ -13,7 +19,7 @@ digit-only Thmanyah Sans Bold. Brand PNGs and canonical swatches remain in
 Check installation against an unmodified or already branded Edition theme:
 
 ```sh
-node deployment/smoke-branding/check.cjs THEME_DIRECTORY docs/brand
+docker exec epinews-smoke-ghost-1 node /opt/smoke-branding/check.cjs /opt/edition-epinews-ea97608 /opt/smoke-brand-assets
 ```
 
 To apply to an existing smoke container without rebuilding its installed

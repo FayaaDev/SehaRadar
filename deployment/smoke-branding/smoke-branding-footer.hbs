@@ -1,11 +1,7 @@
 <div class="smoke-branding-footer">
     <a class="smoke-branding-footer-logo" href="{{@site.url}}">
-        {{#if @site.logo}}
-            <img class="smoke-branding-upload" src="{{@site.logo}}" alt="{{@site.title}}">
-        {{else}}
-            <img class="smoke-branding-lockup" src="{{asset "smoke-branding/seharadar-logo-horizontal-dark.png"}}" alt="{{@site.title}}" width="240">
-            <span class="smoke-branding-wordmark smoke-branding-compact"><img src="{{asset "smoke-branding/seharadar-icon.png"}}" alt="" width="40" height="40"><span>{{@site.title}}</span></span>
-        {{/if}}
+        <img class="smoke-branding-lockup" src="{{asset "smoke-branding/seharadar-logo-horizontal-dark.png"}}" alt="{{@site.title}}" width="240">
+        <span class="smoke-branding-wordmark smoke-branding-compact"><img src="{{asset "smoke-branding/seharadar-icon.png"}}" alt="" width="40" height="40"><span>{{@site.title}}</span></span>
     </a>
     <div class="gh-copyright">© {{date format="YYYY"}}</div>
     <div class="smoke-branding-social">

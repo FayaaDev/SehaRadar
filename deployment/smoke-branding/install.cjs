@@ -35,6 +35,8 @@ function install(theme, brandAssets) {
         throw new Error('Edition branding anchors changed; no files written');
     }
     if (!installed) text = text.replace(css, brandedCss).replace(header, brandedHeader).replace(footer, brandedFooter);
+    text = text.replace('{{#unless @site.secondary_navigation}} no-menu{{/unless}}', '')
+        .replace(/{{#if @site.secondary_navigation}}\s*(<nav class="gh-foot-menu">[\s\S]*?<\/nav>)\s*{{\/if}}/, '$1');
 
     // Read every input before creating directories or changing the theme.
     const files = new Map();
