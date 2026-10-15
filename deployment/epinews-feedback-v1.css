@@ -16,3 +16,27 @@
 #epinews-feedback button:focus-visible { outline: 2px solid var(--blue, #0069d9); outline-offset: 3px; }
 #epinews-feedback [role="status"] { font-size: 14px; line-height: 1.7; }
 #epinews-feedback [hidden] { display: none; }
+
+.epinews-feedback-list { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.epinews-feedback-list .gh-btn { min-height: 44px; min-width: 44px; padding: 8px; color: inherit; }
+.epinews-feedback-list svg { display: block; width: 20px; height: 20px; }
+.epinews-feedback-list [data-label="ignore"] svg { transform: rotate(180deg); }
+.epinews-feedback-list [aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+.epinews-feedback-list button:focus-visible { outline: 2px solid var(--color-blue-700, #245ac4); outline-offset: 3px; }
+.epinews-feedback-list[hidden], .epinews-feedback-list [hidden] { display: none; }
+.epinews-feedback-list-state { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.epinews-feedback-failed .epinews-feedback-list-state {
+    inset-inline-start: 0;
+    top: 100%;
+    width: 240px;
+    height: auto;
+    padding: 12px;
+    clip-path: none;
+    overflow: visible;
+    z-index: 1;
+    background: var(--color-popover, #fff);
+    color: var(--color-popover-foreground, inherit);
+    border: 1px solid var(--color-border, #e5e5e5);
+    font-size: 14px;
+    line-height: 1.7;
+}

@@ -53,7 +53,13 @@ export async function checkDelayedFocus(task, id) {
                 return window.feedbackDelay.fetch.call(window, url, options);
             };
         }, mode);
-        if (mode === 'refresh') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        if (mode === 'refresh') {
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            assert.equal(await page.evaluate(() => document.activeElement.disabled), false,
+                'Background refresh disabled the focused voting button');
+            await page.focus(editor);
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        }
         else await page.click('#epinews-feedback [data-label=like]');
         await page.waitForFunction(() => !!window.feedbackDelay.release);
         await page.focus(editor);
@@ -162,6 +168,8 @@ export async function check(task, ids, screenshots) {
         };
     });
     await page.fill('[data-test-editor-title-input]', 'نص غير محفوظ — يجب أن يبقى بعد التقييم');
+    await page.waitForFunction(() => window.feedbackCheck.writes.length > 0 &&
+        document.querySelector('[data-test-editor-post-status]').textContent.trim() === 'Saving...');
     const dirty = await page.evaluate(() => ({title: document.querySelector('.gh-editor-title').value,
         body: document.querySelector('[contenteditable=true]').innerHTML,
         status: document.querySelector('[data-test-editor-post-status]').textContent.trim()}));
@@ -271,11 +279,227 @@ export async function check(task, ids, screenshots) {
         assert.equal(layout.overflow, false); assert.equal(layout.rtl, 'rtl'); assert.equal(layout.editable, false);
         assert(layout.controls.every(h => h >= 44));
         await page.focus('#epinews-feedback [data-label=ignore]');
-        await page.screenshot({path: `${screenshots}/feedback-${width}.png`});
-        console.log('PASS: RTL layout, 44px controls, no overflow, keyboard focus screenshot', width);
-        await checkLoading(task, ids, `${screenshots}/feedback-loading-${width}.png`);
+        if (screenshots) await page.screenshot({path: `${screenshots}/feedback-${width}.png`});
+        console.log('PASS: RTL layout, 44px controls, no overflow and keyboard focus', width);
+        await checkLoading(task, ids, screenshots && `${screenshots}/feedback-loading-${width}.png`);
         await page.goto(editor(ids.managed));
         await selected('ignore');
     }
     console.log('PASS: native editor vote/reload/change/clear, keyboard, dirty state/prose preservation, failed-save retry, native session expiry/recovery, stale cancellation, Pages/unmanaged/unsaved and real publish/schedule transitions');
+}
+
+export async function checkListEligibility(task, ids) {
+    const page = task.page('p1');
+    await page.cdp('Network.enable');
+    await page.cdp('Network.setCacheDisabled', {cacheDisabled: true});
+    await page.goto('http://localhost:19080/ghost/#/pages/');
+    await page.reload();
+    await page.waitForSelector(`li[data-test-post-id="${ids.page}"]`);
+    await page.evaluate(ids => {
+        window.feedbackEligibilityCheck = {fetch: window.fetch, pending: {}};
+        window.fetch = async (url, options) => {
+            const response = await window.feedbackEligibilityCheck.fetch.call(window, url, options);
+            const id = [ids.managed, ids.other].find(id => String(url) === `/ghost/epinews-feedback/${id}/eligibility/`);
+            if (id) return new Promise(resolve => {
+                window.feedbackEligibilityCheck.pending[id] = {status: response.status, release: () => resolve(response)};
+            });
+            return response;
+        };
+        location.hash = '#/posts/?type=draft';
+    }, ids);
+    try {
+        await page.waitForFunction(ids => [ids.managed, ids.other].every(id => window.feedbackEligibilityCheck.pending[id]), ids);
+        const pending = await page.evaluate(ids => [ids.managed, ids.other].map(id => {
+            const panel = document.querySelector(`li[data-test-post-id="${id}"] .epinews-feedback-list`);
+            return {id, status: window.feedbackEligibilityCheck.pending[id].status,
+                hidden: panel?.hidden, display: panel && getComputedStyle(panel).display,
+                width: panel?.getBoundingClientRect().width};
+        }), ids);
+        assert.deepEqual(pending, [
+            {id: ids.managed, status: 200, hidden: true, display: 'none', width: 0},
+            {id: ids.other, status: 404, hidden: true, display: 'none', width: 0}
+        ], 'Vote controls flashed before eligibility completed');
+        await page.evaluate(id => window.feedbackEligibilityCheck.pending[id].release(), ids.other);
+        await page.waitForFunction(id => !document.querySelector(`li[data-test-post-id="${id}"] .epinews-feedback-list`), ids.other);
+        await page.evaluate(id => window.feedbackEligibilityCheck.pending[id].release(), ids.managed);
+        await page.waitForSelector(`li[data-test-post-id="${ids.managed}"] .epinews-feedback-list [data-label=like]:not([disabled])`);
+        assert.equal(await page.evaluate(id => getComputedStyle(document.querySelector(`li[data-test-post-id="${id}"] .epinews-feedback-list`)).display, ids.managed), 'flex');
+        assert.equal(await page.evaluate(id => !!document.querySelector(`li[data-test-post-id="${id}"] .gh-post-list-cta.edit`), ids.other), true);
+    } finally {
+        await page.evaluate(() => {
+            window.fetch = window.feedbackEligibilityCheck.fetch;
+            for (const pending of Object.values(window.feedbackEligibilityCheck.pending)) pending.release();
+        });
+    }
+    console.log('PASS: pending eligibility stays visually hidden; only managed drafts reveal vote controls');
+}
+
+export async function checkList(task, ids, screenshots) {
+    const page = task.page('p1');
+    const row = `li[data-test-post-id="${ids.managed}"]`;
+    const panel = `${row} .epinews-feedback-list`;
+    const button = label => `${panel} [data-label=${label}]`;
+    const endpoint = `/ghost/epinews-feedback/${ids.managed}/`;
+    const draftSnapshot = async () => {
+        const response = await page.fetch(`/ghost/api/admin/posts/${ids.managed}/?formats=lexical`);
+        assert.equal(response.status, 200);
+        const {title, lexical, status, updated_at} = JSON.parse(response.body).posts[0];
+        return {title, lexical, status, updated_at};
+    };
+    const saved = async label => {
+        await page.waitForFunction(({panel, label}) => {
+            const el = document.querySelector(panel);
+            return el?.getAttribute('aria-busy') === 'false' &&
+                [...el.querySelectorAll('[data-label]')].every(b =>
+                    b.getAttribute('aria-pressed') === String(b.dataset.label === label));
+        }, {panel, label});
+        const response = await page.fetch(endpoint);
+        assert.equal(response.status, 200, 'Authenticated bridge read failed');
+        assert.equal(JSON.parse(response.body).label, label, 'List vote differs from actual saved vote');
+    };
+    const listOnly = async hash => {
+        assert.deepEqual(await page.evaluate(row => ({hash: location.hash,
+            editor: !!document.querySelector('.gh-editor, #epinews-feedback:not([hidden])'),
+            selected: !!document.querySelector(`${row}[aria-selected=true], ${row}.selected, ${row}.gh-list-row-selected, ${row}.gh-post-list-selected, ${row} input:checked`)
+        }), row), {hash, editor: false, selected: false});
+    };
+    await page.cdp('Network.enable');
+    await page.cdp('Network.setCacheDisabled', {cacheDisabled: true});
+    await page.cdp('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false});
+    await page.goto('http://localhost:19080/ghost/#/posts/');
+    await page.reload();
+    await page.waitForSelector(`${panel}[aria-busy=false] [data-label=like]:not([disabled])`);
+    const originalDraft = await draftSnapshot();
+    const hash = await page.evaluate(() => location.hash);
+    assert.equal(await page.evaluate(row => {
+        const el = document.querySelector(`${row} .epinews-feedback-list`);
+        return el.nextElementSibling?.matches('a.gh-post-list-button:has(.gh-post-list-cta.edit)') &&
+            !!el.querySelector('[role=status]');
+    }, row), true, 'Controls must immediately precede native edit action and expose live status');
+    // Normalize through the real bridge so repeated runs exercise the same transitions.
+    const initial = await page.fetch(endpoint);
+    assert.equal(initial.status, 200);
+    const previous = JSON.parse(initial.body).label;
+    if (previous) { await page.click(button(previous)); await saved(null); }
+    for (const label of ['like', 'ignore']) {
+        await page.click(button(label));
+        await saved(label);
+        await listOnly(hash);
+    }
+    await page.click(button('ignore'));
+    await saved(null);
+    await page.reload();
+    await saved(null);
+    console.log('PASS: list mouse vote/change/toggle-clear and reload');
+    await page.focus(button('like'));
+    await page.waitForSelector(`${button('like')}:not([disabled])`);
+    await page.keyboard.press('Enter');
+    await saved('like');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.label), 'like');
+    await page.focus(button('ignore'));
+    await page.waitForSelector(`${button('ignore')}:not([disabled])`);
+    await page.keyboard.press('Space');
+    await saved('ignore');
+    await page.reload();
+    await saved('ignore');
+    await listOnly(hash);
+    console.log('PASS: list Enter/Space voting and persistence');
+    // A slow background read must not swallow a vote or overwrite its response.
+    await page.evaluate(endpoint => {
+        window.feedbackListCheck = {fetch: window.fetch};
+        window.fetch = async (url, options) => {
+            const response = await window.feedbackListCheck.fetch.call(window, url, options);
+            if (String(url) === endpoint && !options?.method) {
+                window.feedbackListCheck.signal = options.signal;
+                return new Promise(resolve => {window.feedbackListCheck.release = () => resolve(response);});
+            }
+            return response;
+        };
+        document.activeElement.blur();
+        window.dispatchEvent(new Event('focus'));
+    }, endpoint);
+    await page.waitForFunction(() => !!window.feedbackListCheck.release);
+    await page.click(button('like'));
+    await page.waitForSelector(`${button('like')}[aria-pressed=true]`);
+    assert.equal(await page.evaluate(() => window.feedbackListCheck.signal.aborted), true);
+    await page.evaluate(() => {
+        window.fetch = window.feedbackListCheck.fetch;
+        window.feedbackListCheck.release();
+    });
+    await saved('like');
+    await page.click(button('ignore'));
+    await saved('ignore');
+    // Only the failed write is synthetic; retry and persistence use the real bridge.
+    await page.evaluate(endpoint => {
+        window.feedbackListCheck = {fetch: window.fetch, fail: true};
+        window.fetch = (url, options) => {
+            if (String(url).includes(endpoint) && options?.method === 'POST' && window.feedbackListCheck.fail) {
+                window.feedbackListCheck.fail = false;
+                return Promise.resolve(new Response('', {status: 503}));
+            }
+            return window.feedbackListCheck.fetch.call(window, url, options);
+        };
+    }, endpoint);
+    try {
+        await page.click(button('like'));
+        await page.waitForSelector(`${panel} [data-retry]:not([hidden]):not([disabled])`);
+        await saved('ignore');
+        assert(await page.evaluate(panel => document.querySelector(`${panel} [role=status]`).textContent.trim(), panel));
+        await page.focus(`${panel} [data-retry]`);
+        await page.waitForSelector(`${panel} [data-retry]:not([disabled])`);
+        await page.keyboard.press('Enter');
+        await saved('like');
+        await listOnly(hash);
+    } finally {
+        await page.evaluate(() => {window.fetch = window.feedbackListCheck.fetch; delete window.feedbackListCheck;});
+    }
+    await page.waitForSelector(`li[data-test-post-id="${ids.other}"]`);
+    assert.equal(await page.evaluate(id => !!document.querySelector(`li[data-test-post-id="${id}"] .epinews-feedback-list`), ids.other), false);
+    await page.evaluate(() => {location.hash = '#/pages/';});
+    await page.waitForSelector(`li[data-test-post-id="${ids.page}"]`);
+    assert.equal(await page.evaluate(() => !!document.querySelector('.epinews-feedback-list')), false, 'Pages received vote controls');
+    for (const route of ['#/posts/', '#/posts/?type=draft', '#/posts/']) {
+        await page.evaluate(route => {location.hash = route;}, route);
+        await saved('like');
+        assert.equal(await page.evaluate(panel => document.querySelectorAll(panel).length, panel), 1);
+        assert.equal(await page.evaluate(panel => document.querySelectorAll(`${panel} [data-label]`).length, panel), 2);
+    }
+    for (const width of [1440, 390]) {
+        await page.cdp('Emulation.setDeviceMetricsOverride', {width, height: width === 390 ? 844 : 1000, deviceScaleFactor: 1, mobile: width === 390});
+        await page.focus(button('like'));
+        const layout = await page.evaluate(panel => ({overflow: document.documentElement.scrollWidth > innerWidth,
+            controls: [...document.querySelectorAll(`${panel} [data-label]`)].map(b => {
+                const r = b.getBoundingClientRect();
+                return {width: r.width, height: r.height, left: r.left, right: r.right};
+            })}), panel);
+        assert.equal(layout.overflow, false, `Horizontal overflow at ${width}px`);
+        assert.equal(layout.controls.length, 2);
+        assert(layout.controls.every(r => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= width), `Vote targets clipped or below 44px at ${width}px`);
+        await page.evaluate(endpoint => {
+            window.feedbackListCheck = {fetch: window.fetch};
+            window.fetch = (url, options) => String(url).includes(endpoint) && options?.method === 'POST' ?
+                Promise.resolve(new Response('', {status: 503})) : window.feedbackListCheck.fetch.call(window, url, options);
+        }, endpoint);
+        try {
+            await page.click(button('ignore'));
+            await page.waitForSelector(`${panel} [data-retry]:not([hidden])`);
+            const errorBounds = await page.evaluate(panel => {
+                const el = document.querySelector(`${panel} .epinews-feedback-list-state`);
+                const r = el.getBoundingClientRect();
+                const b = el.querySelector('[data-retry]').getBoundingClientRect();
+                return {left: r.left, right: r.right, retryVisible: el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))};
+            }, panel);
+            assert(errorBounds.left >= 0 && errorBounds.right <= width && errorBounds.retryVisible, `Error recovery clipped at ${width}px`);
+        } finally {
+            await page.evaluate(() => {window.fetch = window.feedbackListCheck.fetch; delete window.feedbackListCheck;});
+        }
+        await page.click(`${panel} [data-retry]`);
+        await saved('ignore');
+        await page.click(button('like'));
+        await saved('like');
+        if (screenshots) await page.screenshot({path: `${screenshots}/feedback-list-${width}.png`});
+        await listOnly(hash);
+    }
+    assert.deepEqual(await draftSnapshot(), originalDraft, 'List voting changed the native Ghost draft');
+    console.log('PASS: list real vote/change/toggle-clear/reload, keyboard, retry, placement, exclusions, SPA deduplication and 1440/390px targets');
 }
