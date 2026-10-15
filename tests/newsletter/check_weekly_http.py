@@ -35,7 +35,7 @@ assert '<h1 class="single-title">اخبار</h1>' in body
 assert 'private, no-store' in headers['Cache-Control']
 for route in ["/rss/", "/sitemap.xml", "/sitemap-posts.xml", "/llms.txt", "/llms-full.txt",
               "/p/preview-token/", "/tag/health/", "/author/editor/", "/page/2/",
-              "/weekly-newsletter-2026-40/", "/members/api/site/",
+              "/not-a-published-issue/", "/members/api/site/",
               "/ghost/api/content/posts/", "/ghost/api/v2/content/posts/",
               "/ghost/api/v3/content/posts/", "/ghost/api/v4/content/posts/",
               "/ghost/api/canary/content/posts/", "/GHOST/API/v3/CONTENT/posts/"]:
@@ -43,7 +43,7 @@ for route in ["/rss/", "/sitemap.xml", "/sitemap-posts.xml", "/llms.txt", "/llms
 for route in ["/ghost/staff-weekly/", "/ghost/staff-data/", "/ghost/staff-preview/article/",
               "/ghost/staff-weekly/data?page=1", "/api/staff/weekly"]:
     for cookie in [None, "ghost-admin-api-session=forged; ghost-admin-toolbar=forged"]:
-        assert read(route, cookie)[0] == 401, route
+        assert read(route, cookie)[0] == 410, route
 for route in ["/admin", "/admin/", "/admin/deep/link", "/admin/assets/main.js"]:
     status, headers, _ = read(route)
     assert status == 308 and headers["Location"] == "/ghost/", route
@@ -52,4 +52,4 @@ assert status == 302 and headers["Location"] == "/"
 assert read("/ghost/")[0] == 200
 assert read("/health")[0] == 200
 assert read("/assets/built/screen.css")[0] == 200
-print("Live anonymous routing: three public tabs, news feed, latest-only root, private staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")
+print("Live anonymous routing: three public tabs, news feed, latest-only root, retired staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")

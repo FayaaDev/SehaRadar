@@ -229,8 +229,8 @@ def run():
                    '/api/staff/weekly', '/ghost/staff-preview/' + articles[0]['slug'] + '/']
         for route in private:
             for cookie in ['', 'ghost-admin-api-session=forged; ghost-admin-toolbar=forged']:
-                assert anon.get(base + route, headers={'Cookie': cookie}).status_code == 401, route
-        print(f'PASS: anonymous privacy with {len(articles)} published articles; token/AMP/short URLs, tags/authors, feeds/sitemaps, Content APIs and exports denied; forged staff cookies denied', flush=True)
+                assert anon.get(base + route, headers={'Cookie': cookie}).status_code == 410, route
+        print(f'PASS: anonymous privacy with {len(articles)} published articles; token/AMP/short URLs, tags/authors, feeds/sitemaps, Content APIs and exports denied; staff workspace retired', flush=True)
 
         # Known disposable credentials belong only to the guarded existing smoke-owner fixture.
         password = re.search(r"password.hash\('([^']+)'\)", Path('/checks/ghost_owner_fixture.cjs').read_text())[1]
@@ -240,25 +240,14 @@ def run():
         news(admin, anon, base)
         for route in private[:3]:
             response = admin.get(base + route)
-            assert response.status_code == 200, (route, response.status_code)
+            assert response.status_code == 410, (route, response.status_code)
             assert 'private, no-store' in response.headers['cache-control']
-        data = admin.get(base + '/ghost/staff-weekly/data?page=1').json()
-        assert data['posts'] and all(p['id'] not in {i['id'] for i in issues} for p in data['posts'])
-        retained = json.loads(Path('/home/epinews/ghost-only-smoke.json').read_text())
-        if retained['schema'] in os.environ['DATABASE_URL']:
-            managed = [p for p in data['posts'] if p['id'] in retained['ghost_ids']]
-            assert len(managed) == len(retained['ghost_ids'])
-            for post in managed:
-                assert post['news_date'] == '2026-10-06' and post['week']['week'] == 40
-                assert post['inclusion']['state'] == 'included'
-                assert post['inclusion']['confirmed_revision'] == retained['digest_revision']
-            print('PASS: source-date week grouping and confirmed inclusion match retained managed revision', flush=True)
         preview = admin.get(base + '/ghost/staff-preview/' + articles[0]['slug'] + '/')
-        assert preview.status_code == 200 and articles[0]['title'] in preview.text
+        assert preview.status_code == 410
         assert 'noindex' in preview.headers['x-robots-tag']
         editor = admin.get(base + '/ghost/api/admin/posts/' + articles[0]['id'] + '/?formats=lexical')
         assert editor.status_code == 200 and editor.json()['posts'][0]['lexical']
-        print('PASS: native staff login, workspace, both data endpoints, populated private preview and authenticated editor read', flush=True)
+        print('PASS: native staff login, retired workspace/data/preview and authenticated editor read', flush=True)
 
         uploaded = admin.post(base + '/ghost/api/admin/images/upload/', files={
             'file': ('weekly-acceptance.png', PNG + b'\0' * 150000, 'image/png')})

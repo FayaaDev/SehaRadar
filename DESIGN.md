@@ -139,6 +139,35 @@ Reviewer disposition: **SHIP**. Live-browser checks covered 187 stories at 1440p
 
 Prospective-feedback update evidence reported by the implementation owner: 189 backend tests run, 187 passed and two skipped; isolated full smoke, including two real-Ghost tests, passed. The normal worker remains held. Desktop/mobile verification of the new feedback controls and calibration summary is pending; the earlier SHIP disposition above does not establish acceptance of this update.
 
+## Native Ghost coverage extension — 2026-10-15
+
+Operate-mode extension, not a replacement visual system. The versioned panel
+inherits Ghost Admin's font, `.gh-btn` controls, current light/dark colors and
+editor column. It sits before `.gh-editor-title-container`, outside the editable
+document. Arabic RTL question precedes like/ignore/clear buttons and live status;
+controls wrap at mobile widths, retain ≥44px targets and visible keyboard focus.
+Loading, saving, saved, retry and expired-session states use factual Arabic copy.
+The panel remains hidden while its GET-only eligibility preflight verifies native
+edit permission and managed-draft identity, then displays initial loading during
+the vote-state GET. No saved label is inferred from eligibility. Focus recovery
+after async completion is limited to an implicitly displaced original control;
+deliberate movement into the article, even followed by blur, takes precedence.
+The native `--blue` focus token's `#0069d9` fallback is intentional; the detector's
+historical-admin palette advisory does not govern this native Ghost extension.
+The thumbs glyphs follow the user's specified labels, not a new icon system.
+The former staff weekly workspace and previews are retired with 410.
+
+Isolated real Ghost 6.67.0 browser checks passed at 1440×1000 and 390×844:
+RTL, no overflow, 44px controls, keyboard activation/focus, saved vote reload,
+change/clear, failed write retry, native session expiry/recovery, dirty prose/status
+preservation, stale SPA cancellation, Page/unmanaged/unsaved exclusion and
+publish/schedule/delete transitions. Captures: `.uizze/review/feedback-{1440,390}.png`.
+Fresh-review corrections also passed delayed success/error/background refresh
+typing/focus checks. Initial loading captures:
+`.uizze/review/feedback-loading-{1440,390}.png`. Corrective verification is ready
+for the main review agent; the earlier in-thread inspection is superseded.
+This evidence covers the extension only; normal/local rollout remains unauthorized.
+
 ## Current public news and weekly views — 2026-10-14
 
 `/news/` reuses the active theme's existing loop rows and native pagination for

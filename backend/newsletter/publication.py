@@ -48,6 +48,16 @@ def compact_assessment_tags(current, *, enabled):
     return None
 
 
+def withhold_coverage(db, row, token):
+    """Release unchanged coverage rejections until explicit operator reassessment/retry."""
+    held = db.execute("""UPDATE newsletter_publications SET status='blocked',claim_token=NULL,
+        lease_until=NULL,attempts=attempts-1,error='coverage_withheld: frozen coverage preference rejected initial draft'
+        WHERE story_id=%s AND claim_token=%s AND status='processing'
+        AND lease_until>clock_timestamp() RETURNING story_id""", (row["story_id"], token)).fetchone()
+    if held:
+        record_event(db, row["job_id"], "publication_blocked", revision=row["revision"])
+
+
 def configuration():
     """Internal HTTP hosts are intentional; credentials and URL queries are not."""
     base = os.getenv("GHOST_API_URL", "").strip().rstrip("/")
@@ -372,13 +382,16 @@ def process_publication(story_id=None):
                             AND status='processing' AND lease_until>clock_timestamp())""",
                         (score, RELEVANCE_VERSION, job["id"], row["story_id"], token))
                 if row["ghost_only"] or row["ghost_status"] == "draft":
-                    current = db.execute("""SELECT a.status,a.fidelity_verdict,a.eligible,a.fidelity_confidence
+                    current = db.execute("""SELECT a.*
                         FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
-                        LEFT JOIN LATERAL (SELECT status,fidelity_verdict,eligible,fidelity_confidence
+                        LEFT JOIN LATERAL (SELECT *
                             FROM newsletter_assessments WHERE story_id=s.id AND story_revision=s.revision
-                            AND model=%s AND rubric_version=%s ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+                            AND model=%s AND rubric_version=%s
+                            AND context->'preferences'->>'semantics_version'=%s
+                            ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
                         WHERE p.story_id=%s""",
-                        (assessment.configured_model(), assessment.RUBRIC_VERSION, row["story_id"])).fetchone()
+                        (assessment.configured_model(), assessment.RUBRIC_VERSION, assessment.COVERAGE_VERSION,
+                         row["story_id"])).fetchone()
                     tags = compact_assessment_tags(current, enabled=assessment.enabled())
                     with db.transaction():
                         if tags is None:
@@ -399,6 +412,13 @@ def process_publication(story_id=None):
                                 record_event(db, row["job_id"], "publication_blocked", revision=row["revision"],
                                              detail="jev_non_draftable")
                             return True
+                        coverage = assessment.coverage_status(current)
+                        if not coverage["coverage_ready"]:
+                            raise ServiceError("Jev coverage assessment unavailable; delivery held for retry")
+                        if coverage["coverage_withheld"]:
+                            withhold_coverage(db, row, token)
+                            return True
+                        assessment_id = current["id"]
                         saved = db.execute("""UPDATE newsletter_publications SET assessment_tags=%s
                             WHERE story_id=%s AND claim_token=%s AND status='processing'
                             AND lease_until>clock_timestamp() RETURNING assessment_tags""",
@@ -417,6 +437,7 @@ def process_publication(story_id=None):
                 # Persist exactly which revision is sent before crossing the HTTP boundary.
                 # Lock snapshot then outbox before recording the creation barrier.
                 with db.transaction():
+                    db.execute("SELECT pg_advisory_xact_lock(710301)")
                     story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
                         j.relevance,j.relevance_version,c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
                         JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s FOR UPDATE OF s""",
@@ -426,9 +447,17 @@ def process_publication(story_id=None):
                     if (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
                             or story["relevance"] is None or story["relevance"] < MIN_HEALTH_CONFIDENCE):
                         raise ServiceError("Health classifier pass unavailable; delivery held for retry")
-                    if (row["ghost_only"] or row["ghost_status"] == "draft") and (
-                            not assessment.enabled() or not assessment.assessment_status(db, row["story_id"])["eligible"]):
-                        raise ServiceError("Jev decision changed; delivery held for retry")
+                    if row["ghost_only"] or row["ghost_status"] == "draft":
+                        current = assessment.assessment_status(db, row["story_id"], lock=True)
+                        if not assessment.enabled() or not current["eligible"]:
+                            raise ServiceError("Jev decision changed; delivery held for retry")
+                        if not current["coverage_ready"]:
+                            raise ServiceError("Jev coverage assessment changed; delivery held for retry")
+                        if current["coverage_withheld"]:
+                            withhold_coverage(db, row, token)
+                            return True
+                        if current["id"] != assessment_id:
+                            raise ServiceError("Jev coverage assessment changed; delivery held for retry")
                     owned = db.execute("""UPDATE newsletter_publications SET mutation_pending=true,sent_revision=revision
                         WHERE story_id=%s AND claim_token=%s AND status='processing' AND lease_until>clock_timestamp()
                         RETURNING sent_revision""", (row["story_id"], token)).fetchone()

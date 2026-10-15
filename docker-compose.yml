@@ -71,6 +71,8 @@ services:
       target: ghost
     image: epinews-ghost:local
     restart: unless-stopped
+    env_file:
+      - .env.local
     environment:
       NODE_ENV: production
       url: ${GHOST_PUBLIC_URL:-http://localhost:8080}

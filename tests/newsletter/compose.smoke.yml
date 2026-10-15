@@ -37,6 +37,7 @@ services:
   ghost:
     image: epinews-smoke-ghost:local
     environment:
+      APP_TOKEN: smoke-token
       url: http://localhost:19080
       database__connection__password: smoke-mysql
       mail__from: smoke@example.test

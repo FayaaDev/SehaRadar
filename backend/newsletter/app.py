@@ -11,7 +11,6 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Qu
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
-from psycopg.types.json import Jsonb
 
 from newsletter.db import connect, initialize, record_event
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
@@ -22,7 +21,7 @@ from newsletter.screening import embedding_configuration, relevance_configuratio
 from newsletter.social import social_error, targets
 from newsletter import assessment
 from newsletter.preferences import preference_tier
-from newsletter.staff import weekly_posts
+from newsletter.feedback import current_feedback, feedback_state, write_feedback
 
 
 @asynccontextmanager
@@ -90,6 +89,19 @@ class FeedbackInput(BaseModel):
     label: Literal["like", "ignore", "clear"]
 
 
+GhostId = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{24}$")]
+
+
+class StaffFeedbackInput(FeedbackInput):
+    ghost_staff_id: GhostId
+
+
+def require_feedback_token():
+    # This server-to-server route must fail closed even in optional-auth local mode.
+    if not os.getenv("APP_TOKEN", "").strip():
+        raise HTTPException(503, "Staff feedback authentication unavailable")
+
+
 class SourcePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
@@ -108,12 +120,10 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/api/staff/weekly")
-def staff_weekly(page: Annotated[int, Query(ge=1, le=1000000)] = 1,
-                 cookie: str | None = Header(default=None),
-                 origin: str | None = Header(default=None),
-                 referer: str | None = Header(default=None)):
-    return JSONResponse(weekly_posts(page, cookie, origin, referer),
+@app.api_route("/api/staff/weekly", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+@app.api_route("/api/staff/weekly/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+def staff_weekly(path: str = ""):
+    return JSONResponse({"detail": "Weekly staff workspace is retired"}, status_code=410,
                         headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -261,22 +271,27 @@ STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,
     a.evidence_score,a.significance_score,a.updates_score,a.overall_score,
     a.created_at AS assessment_created_at,a.completed_at,a.attempts AS assessment_attempts,
     a.available_at AS assessment_available_at,a.error AS assessment_error,
-    a.result->'preference' AS assessment_preference,
+    a.context AS assessment_context,a.result AS assessment_result,
     (p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending) AS draft_pending
     FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
     LEFT JOIN newsletter_publications p ON p.story_id=s.id
     LEFT JOIN newsletter_stories d ON d.job_id=j.duplicate_of_job
     LEFT JOIN LATERAL (SELECT * FROM newsletter_assessments WHERE story_id=s.id
-        ORDER BY (story_revision=s.revision AND model=%s AND rubric_version=%s) DESC,
+        ORDER BY (story_revision=s.revision AND model=%s AND rubric_version=%s
+            AND context->'preferences'->>'semantics_version'=%s) DESC NULLS LAST,
         created_at DESC,id DESC LIMIT 1) a ON true"""
 
 
 def select_stories(db, suffix="", params=()):
     model = assessment.configured_model()
-    rows = db.execute(STORY_SELECT + suffix, (model, assessment.RUBRIC_VERSION, *params)).fetchall()
+    rows = db.execute(STORY_SELECT + suffix,
+                      (model, assessment.RUBRIC_VERSION, assessment.COVERAGE_VERSION, *params)).fetchall()
     for row in rows:
+        context = row.pop("assessment_context") or {}
+        result = row.pop("assessment_result") or {}
         current = (row["story_revision"] == row["revision"] and row["assessment_model"] == model
-                   and row["rubric_version"] == assessment.RUBRIC_VERSION)
+                   and row["rubric_version"] == assessment.RUBRIC_VERSION
+                   and context.get("preferences", {}).get("semantics_version") == assessment.COVERAGE_VERSION)
         if row["assessment_id"] is None:
             state = "not_assessed"
         elif not current:
@@ -300,43 +315,41 @@ def select_stories(db, suffix="", params=()):
             ("available_at", "assessment_available_at"), ("error", "assessment_error"))}
         row.pop("assessment_status")
         row.pop("assessment_eligible")
-        row["assessment"] = {"status": state, "eligible": eligible, **fields,
-                             "preference": row.pop("assessment_preference")}
+        coverage = assessment.coverage_status({"rubric_version": fields["rubric_version"],
+                                               "context": context, "result": result})
+        for key in ("coverage_ready", "coverage_withheld"):
+            coverage[key] = bool(current and state == "complete" and coverage[key])
+        row["assessment"] = {"status": state, "eligible": eligible, **fields, **coverage,
+                             "preference": result.get("preference")}
     return rows
 
 
 @api.post("/stories/{story_id}/feedback")
 def story_feedback(story_id: Annotated[int, Path(gt=0, le=9223372036854775807)], payload: FeedbackInput):
     with connect() as db, db.transaction():
-        db.execute("SELECT pg_advisory_xact_lock(710301)")
-        story = require(db.execute("""SELECT s.*,j.source_title,j.source_url,j.captured_at,
-            j.source_published_at FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
-            WHERE s.id=%s FOR UPDATE OF s""", (story_id,)).fetchone())
-        first = db.execute("""SELECT prelabel_assessment_id,prelabel_prediction
-            FROM newsletter_feedback_events WHERE story_id=%s ORDER BY id LIMIT 1""", (story_id,)).fetchone()
-        prediction_id = prediction = None
-        if first:
-            prediction_id, prediction = first["prelabel_assessment_id"], first["prelabel_prediction"]
-        else:
-            # Freeze the current prediction identity before any feedback, even if unfinished.
-            row = db.execute("""SELECT * FROM newsletter_assessments WHERE story_id=%s
-                AND story_revision=%s AND model=%s AND rubric_version=%s
-                ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE""",
-                (story_id, story["revision"], assessment.configured_model(), assessment.RUBRIC_VERSION)).fetchone()
-            if row:
-                prediction_id = row["id"]
-                if row["status"] == "complete" and row["result"].get("preference"):
-                    prediction = {"model": row["model"], "rubric_version": row["rubric_version"],
-                                  "completed_at": row["completed_at"].isoformat(),
-                                  "preference": row["result"]["preference"]}
-        snapshot = {key: story[key] for key in
-                    ("id", "revision", "headline", "body", "column_id", "review_status", "source_title", "source_url")}
-        for key in ("created_at", "captured_at", "source_published_at"):
-            snapshot[key] = story[key].isoformat() if story[key] is not None else None
-        db.execute("""INSERT INTO newsletter_feedback_events
-            (story_id,label,snapshot,prelabel_assessment_id,prelabel_prediction) VALUES (%s,%s,%s,%s,%s)""",
-            (story_id, payload.label, Jsonb(snapshot), prediction_id, Jsonb(prediction) if prediction else None))
+        require(write_feedback(db, story_id, payload.label))
         return select_stories(db, " WHERE s.id=%s", (story_id,))[0]
+
+
+@api.get("/ghost/posts/{ghost_post_id}/feedback", dependencies=[Depends(require_feedback_token)])
+def staff_feedback(ghost_post_id: GhostId):
+    with connect() as db:
+        publication = require(db.execute("SELECT story_id FROM newsletter_publications WHERE ghost_id=%s",
+                                         (ghost_post_id,)).fetchone())
+        return JSONResponse(current_feedback(db, publication["story_id"]),
+                            headers={"Cache-Control": "private, no-store"})
+
+
+@api.post("/ghost/posts/{ghost_post_id}/feedback", dependencies=[Depends(require_feedback_token)])
+def save_staff_feedback(ghost_post_id: GhostId, payload: StaffFeedbackInput):
+    # Ghost verifies the session, edit permission and staff identity before forwarding.
+    with connect() as db, db.transaction():
+        publication = require(db.execute("SELECT story_id FROM newsletter_publications WHERE ghost_id=%s",
+                                         (ghost_post_id,)).fetchone())
+        event = require(write_feedback(db, publication["story_id"], payload.label,
+                                       ghost_staff_id=payload.ghost_staff_id))
+        state = feedback_state(event)
+    return JSONResponse(state, headers={"Cache-Control": "private, no-store"})
 
 
 @api.get("/preferences/calibration")

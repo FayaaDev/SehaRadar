@@ -1,0 +1,18 @@
+#epinews-feedback {
+    width: 100%;
+    max-width: 740px;
+    margin: 0 auto 24px;
+    padding: 16px 0;
+    border-block: 1px solid var(--lightgrey, #e5e5e5);
+    color: inherit;
+    font-family: inherit;
+    text-align: start;
+}
+#epinews-feedback h2 { margin: 0 0 12px; font-size: 16px; line-height: 1.6; }
+#epinews-feedback p { margin: 12px 0 8px; font-size: 14px; line-height: 1.7; }
+.epinews-feedback-actions, .epinews-feedback-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#epinews-feedback .gh-btn { min-height: 44px; min-width: 44px; }
+#epinews-feedback [aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+#epinews-feedback button:focus-visible { outline: 2px solid var(--blue, #0069d9); outline-offset: 3px; }
+#epinews-feedback [role="status"] { font-size: 14px; line-height: 1.7; }
+#epinews-feedback [hidden] { display: none; }

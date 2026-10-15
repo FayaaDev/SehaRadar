@@ -459,6 +459,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(assessment.enqueue_new_assessments(db), 1)
             claimed = assessment.claim_assessment(db)
             result = {"model": assessment.DEFAULT_MODEL, "rubric_version": assessment.RUBRIC_VERSION,
+                      "coverage_version": assessment.COVERAGE_VERSION, "preference": assessment.NEUTRAL,
                       "fidelity": {"choice": "draftable", "confidence": 0.9},
                       "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}
             self.assertIsNotNone(assessment.finish_assessment(db, claimed, result))
@@ -586,6 +587,7 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), snapshot)
                 assessment.freeze_assessment(db, story["id"], request_id=uuid4())
                 assessment.finish_assessment(db, assessment.claim_assessment(db), {
+                    "coverage_version": assessment.COVERAGE_VERSION, "preference": assessment.NEUTRAL,
                     "fidelity": {"choice": "draftable", "confidence": 0.7},
                     "scores": {name: {"score": 2} for name in assessment.RUBRICS}, "eligible": True})
             self.api.post(f"/api/stories/{story['id']}/publication/retry")
@@ -712,6 +714,7 @@ class PublicationTests(unittest.TestCase):
             with connect() as db:
                 assessment.enqueue_new_assessments(db)
             with patch("newsletter.assessment.assess", return_value={
+                    "coverage_version": assessment.COVERAGE_VERSION, "preference": assessment.NEUTRAL,
                     "fidelity": {"choice": "draftable", "confidence": 0.9},
                     "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}):
                 assessment.process_assessment()
@@ -731,6 +734,7 @@ class PublicationTests(unittest.TestCase):
                 assessment.enqueue_new_assessments(db)
             with patch("newsletter.assessment.assess", return_value={
                     "fidelity": {"choice": "draftable", "confidence": 0.9},
+                    "coverage_version": assessment.COVERAGE_VERSION, "preference": assessment.NEUTRAL,
                     "scores": {name: {"score": 3} for name in assessment.RUBRICS}, "eligible": True}):
                 assessment.process_assessment()
             self.remote = None

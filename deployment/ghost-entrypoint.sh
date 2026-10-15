@@ -15,4 +15,5 @@ if [ -d /var/lib/ghost/content/themes/manfath-newsroom ]; then
     chown -R node:node /var/lib/ghost/content/themes/manfath-newsroom
 fi
 node /opt/install-weekly-access-v1.cjs
+node /opt/install-feedback-v1.cjs
 exec docker-entrypoint.sh "$@"

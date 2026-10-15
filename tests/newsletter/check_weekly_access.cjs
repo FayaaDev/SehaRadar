@@ -46,11 +46,11 @@ async function request(route, method = 'GET', query = {}) {
     for (const route of ['/ghost/api/content/posts/', '/GHOST/API/v5/CONTENT/posts/', '/ghost/api/canary/content/posts/']) assert.equal((await request(route)).res.code, 404);
     for (const route of ['/ghost/', '/ghost/api/admin/posts/', '/assets/built/screen.css', '/content/images/logo.png', '/content/media/video.mp4']) assert((await request(route)).res.next, route);
     for (const route of ['/ghost/staff-weekly/', '/ghost/staff-data/', '/ghost/staff-preview/article/']) {
-        assert.equal((await request(route)).res.code, 401);
+        assert.equal((await request(route)).res.code, 410);
         active = true; verified = false;
-        assert.equal((await request(route)).res.code, 401, 'unverified session');
+        assert.equal((await request(route)).res.code, 410, 'retired regardless of session');
         active = false; verified = true;
-        assert.equal((await request(route)).res.code, 401, 'inactive/missing user');
+        assert.equal((await request(route)).res.code, 410, 'retired regardless of user');
         verified = false;
     }
     post = {status: 'published', tags: []};
@@ -69,11 +69,9 @@ async function request(route, method = 'GET', query = {}) {
     fail = true;
     assert.equal((await request('/article/')).res.code, 503, 'classification fails closed');
     fail = false; active = true; verified = true;
-    assert.equal((await request('/ghost/staff-weekly/')).res.body, 'workspace');
-    assert.equal((await request('/ghost/staff-data/', 'GET', {page: '0'})).res.code, 400);
-    assert.equal((await request('/ghost/staff-data/')).res.body.pagination.next, 2);
-    assert.equal((await request('/ghost/staff-preview/article/')).req.url, '/article/');
-    assert.equal((await request('/ghost/staff-weekly/', 'POST')).res.code, 405);
+    for (const route of ['/ghost/staff-weekly/', '/ghost/staff-weekly/data', '/ghost/staff-data/', '/ghost/staff-preview/article/']) {
+        for (const method of ['GET', 'POST', 'HEAD']) assert.equal((await request(route, method)).res.code, 410);
+    }
     assert((await request('/')).res.next);
     assert((await request('/news/')).res.next);
     assert((await request('/news/page/2/')).res.next);

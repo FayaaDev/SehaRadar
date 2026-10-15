@@ -65,7 +65,7 @@ Each Ghost startup copies packaged `edition-epinews-ea97608` and `epinews` into 
 5. In **Settings → Membership → Access**, set **Nobody** / disable member signup (`members_signup_access=none`). Turn Portal's signup button off, disable comments, and do not configure paid tiers or newsletter sending. The image also disables Portal loading (`portal.url=false`); the theme removes membership forms, account/signin links, paywall upsells and member discussions. Managed posts use public visibility. Custom content/code injection must not reintroduce membership UI.
 6. In theme design settings, use **Modern sans-serif** for title/body, **Text-only** feed for text-only generated stories, Arabic feed title `آخر الأخبار` and featured title `أخبار مختارة`. These are packaged defaults; existing persisted custom values may need changing manually. Edition's other feed/cover options remain available. Thmanyah Sans is copied from the repository's local font assets; no remote Arabic font fetch is needed.
 7. In **Settings → Advanced → Integrations**, add a dedicated custom integration named **EpiNews publisher**. Copy its **Admin API key** (`id:secret`, not Content API key) into private `GHOST_ADMIN_API_KEY`. Do not put it into browser assets, the database URL, screenshots, logs or commits. EpiNews calls `http://ghost:2368`; the external origin remains the public reader URL. Existing integrations retain their identity and key; no recreation is needed for the branding change.
-8. Check `/news/`, `/`, `/tag/weekly-newsletter/`, `/ghost/`, the active theme's font assets and `/health`. Verify news ordering and weekly-post exclusion, three-tab order and public individual-news URLs after human publication in Ghost. Draft/scheduled post URLs and unknown public URLs must return 404; anonymous staff workspace/data/preview requests must return 401. The weekly archive may return 404 when no issues are published. Verify `/admin`, `/admin/`, deep and asset links redirect to `/ghost/` rather than serving archived files. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
+8. Check `/news/`, `/`, `/tag/weekly-newsletter/`, `/ghost/`, the active theme's font assets and `/health`. Verify news ordering and weekly-post exclusion, three-tab order and public individual-news URLs after human publication in Ghost. Draft/scheduled post URLs and unknown public URLs must return 404; retired staff workspace/data/preview requests must return 410 regardless of login. The weekly archive may return 404 when no issues are published. Verify `/admin`, `/admin/`, deep and asset links redirect to `/ghost/` rather than serving archived files. An unauthenticated `/api/stories` must return 401. Confirm staff email delivery before relying on login recovery.
 9. During an authorized activation, set `GHOST_PUBLISHING_ENABLED=true` and opt in to `EPINEWS_GHOST_ONLY=true` for automatic draft intent; retain `EPINEWS_REQUIRE_APPROVAL=true`. Recreate backend/worker to apply environment changes only when worker startup is authorized. The first enabled startup records the activation boundary; later generation becomes eligible. Delivery can remain pending until Ghost/key configuration works. Mode changes do not reset existing intent or backfill history.
 
 The underlying theme identity and RTL reading layout must remain. Public routing/navigation overlays must add the news feed and public published-article access while preserving the latest weekly root's empty/error states and native archive pagination. Search remains blocked. The theme descriptions below record the historical underlying packaged design, not runtime acceptance of the approved public-news routes.
@@ -144,9 +144,8 @@ above; full admin-retirement acceptance remains pending.
 | `/api/…`, `/health` | Existing backend; bearer auth on operator API; `/health` unauthenticated |
 | `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` | Retired unconditionally with HTTP 410 in both modes; no editorial mutation |
 | `/ghost/…` | Ghost dashboard/Admin API; Ghost staff/integration authentication |
-| `/ghost/staff-weekly/`, `/ghost/staff-data/`, `/ghost/staff-preview/{slug}/` | Verified native staff session; private workspace/data/preview, no-store and noindex/nofollow |
-| `/ghost/staff-weekly/data` | Nginx proxies to backend `/api/staff/weekly`; forwards staff cookies for Ghost verification, private/no-store |
-| `/api/staff/weekly` | Same staff-session verification; operator Bearer token is not staff authorization |
+| `/ghost/staff-weekly/`, its data paths, `/ghost/staff-data/`, `/ghost/staff-preview/{slug}/`, `/api/staff/weekly` | Retired unconditionally with 410; no active workspace mounting |
+| `/ghost/epinews-feedback/{postid}/` | GET/POST; native verified staff session and native post-edit authorization; saved managed drafts only; strict same-origin small JSON writes; private/no-store |
 | `/ghost/api/content`, `/ghost/api/content/…`, `/ghost/api/vN/content/…`, `/ghost/api/canary/content/…` | 404 at nginx, including normalized/encoded paths and case variants |
 | `/` | Ghost latest published `weekly-newsletter` issue by `published_at desc`; empty/error states |
 | `/news/` | First public tab «اخبار»: newest published Ghost posts excluding `weekly-newsletter`, by `published_at desc` |
@@ -194,7 +193,45 @@ Approved public navigation is fixed in order to «اخبار» at `/news/`, «ا
 
 ### Staff review and owned issue refresh
 
-Sign into `/ghost/`, then open `/ghost/staff-weekly/`. It lists approved non-newsletter posts in pages of 50, grouped by source-news week for delivered managed identities. Unmanaged posts are separate and cannot enter automatic issues. Rows link to `/ghost/staff-preview/{slug}/` and `/ghost/#/editor/post/{id}`. Inclusion shows the last confirmed issue revision, pending inclusion/update and title differences; it does not certify public issue status or body equality. The legacy unassociated `weekly-newsletter` landing record is omitted. Native verified staff sessions are required; a member account, forged cookie or operator token does not suffice.
+The weekly staff workspace and its data/preview routes are retired with 410. Open delivered drafts in native Ghost instead. The versioned coverage panel appears only on saved managed draft posts with native edit permission; shared votes are persisted in PostgreSQL and never mutate Ghost content. `feedback-bridge-v1.cjs` mounts independently before the public boundary; `install-feedback-v1.cjs` checks Ghost 6.67.0 and unique HTML/middleware anchors before installing readable JS/CSS and a single HTML reference. No minified bundles are patched. Every Ghost upgrade requires session/authorization, selector and real-browser regression checks. Ghost reads `APP_TOKEN` from private `.env.local` for internal backend forwarding; it must match the backend token.
+
+**Isolated feedback acceptance — 2026-10-15:** Ghost 6.67.0 installed source was
+inspected before coding. Bridge/installer JS checks, real native-session role and
+ownership checks, CSRF/method/payload boundaries, shared vote change/clear/history,
+no Ghost post mutation and retired 410 passed. Browser checks passed keyboard,
+dirty prose/status preservation, failed-save retry, session expiry/recovery,
+stale SPA cancellation, saved/unmanaged/unsaved/Page eligibility and
+publish/schedule/delete transitions. Full backend suite ran 268 tests (266 passed,
+two real-Ghost suite fixtures skipped); the added retirement regression passed
+separately. Actual bridge and delivery checks used real Ghost regardless of those
+skips. A real vote supplied frozen examples to a synthetic assessment provider:
+coverage rejection created no Ghost post; clear/new assessment delivered a real
+draft. Feedback history/state survived PostgreSQL/MySQL/Ghost/backend/UI
+recreation. Current-source renderer checks and read-only smoke public routing
+passed. This checkpoint does not verify production providers or authorize rollout.
+
+Fresh review superseded the initial finish inspection: delayed-response focus
+theft and hidden initial loading were reproduced and corrected. Focus recovery
+now respects deliberate focus/pointer moves, including movement followed by blur.
+The GET-only `/ghost/epinews-feedback/{postid}/eligibility/` preflight verifies
+native session/edit authorization and managed-draft identity before exposing the
+panel; the following vote GET has visible loading and disabled controls. It adds
+one read per attachment and never infers a vote from eligibility. Unknown
+eligibility stays hidden; unmanaged posts and Pages never expose controls.
+
+Corrective verification passed delayed success/failure/background response typing
+and focus preservation, deliberate move/blur, real eligibility/loading and the full
+native browser checks above. Current-source staff/backend tests: 13 passed. The
+smoke backend image was refreshed to include the main thread's newer operator
+override semantics after a stale-image test mismatch was diagnosed. The detector
+reported only the existing documented native focus-color advisory.
+
+Fresh review handoff: `.uizze/review/feedback-{1440,390}.png` and
+`.uizze/review/feedback-loading-{1440,390}.png`. All four captures were opened and
+inspected. An independent general reviewer substituted for the unavailable named
+UI reviewer and returned SHIP for both corrective findings (focus preservation and
+visible loading). Final backend suite: 272 tests, 270 passed and two skipped.
+SehaRadar-61s is closed; this scoped acceptance does not authorize rollout.
 
 With the worker running and Ghost publishing enabled/configured, owned issues refresh hourly, including older published issues, even when `NEWSLETTER_WEEKDAY` is empty. A refresh re-reads the stored source-news week and replaces only the section between `<!--epinews-articles-begin-->` and `<!--epinews-articles-end-->` in the native HTML card. Title, URL, draft/scheduled/published status, surrounding human content and other native editor nodes are preserved. Highlights are not regenerated. Manual `digest-prepare` refreshes/resumes the last completed week. Delivered legacy issues lacking ownership markers are not automatically overwritten.
 
