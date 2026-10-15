@@ -1,5 +1,40 @@
 # SehaRadar operators
 
+## Telegram shared coverage feedback
+
+The Hermes `seha-bot` profile uses `deployment/hermes-seha-voting/` in group
+`-5042654924`. `/votes` shows five current managed drafts; `/votes 10` shows ten
+(maximum 20). Buttons set `like`, `ignore`, or explicit `clear`; **latest saved
+vote wins across Ghost and Telegram**. Any current human group member may change
+or clear it. Refresh reads the authoritative state without writing.
+
+`EPINEWS_TELEGRAM_FEEDBACK_TOKEN` must be nonempty and distinct from `APP_TOKEN`.
+Supply it privately through the backend's environment file and the Hermes profile
+environment; do not pass it on a command line. `EPINEWS_TELEGRAM_CHAT_ID` defaults
+to `-5042654924`; Hermes uses `EPINEWS_TELEGRAM_FEEDBACK_URL=https://seharadar.com`.
+The scoped credential grants these private/no-store routes only:
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/telegram/drafts?limit=5` | Current managed Ghost drafts and shared feedback; limit 1–20 |
+| `GET /api/telegram/posts/{ghostid}/feedback` | Current managed draft and feedback |
+| `POST /api/telegram/posts/{ghostid}/feedback` | Label plus trusted Telegram actor/chat/message/callback identity |
+
+The adapter verifies live membership and binds each button to a persisted issued
+card. Backend callbacks are durable and unique: a replay returns its original
+event ID plus current shared state, including after publication; it cannot write
+another event. Reusing the identity with changed intent returns 409. New writes
+require authoritative Ghost draft status. Telegram provenance carries the same
+coverage semantics without a Ghost staff ID. The legacy operator feedback command
+retains its existing semantics; do not use it as a substitute for these routes.
+
+Preserve `<profile>/seha-voting/messages.sqlite3` across restarts. Hermes registers
+native handlers on its existing Telegram connection. The read-only
+`seha_coverage_votes` reasoning tool is restricted to the approved profile/group;
+buttons are the sole Telegram vote-write surface. Installation details and adapter
+checks: `deployment/hermes-seha-voting/README.md`. Real Ghost/SQL and persistence
+check: `tests/newsletter/check_telegram_feedback_real.py` (smoke only, worker held).
+
 `Planv1.md` → **Current implementation authority — newsletter-only workflow**
 defines the active contract. Ghost `/ghost/` owns daily editing, approval by
 publishing individual articles, scheduling and discard. Individual news remains

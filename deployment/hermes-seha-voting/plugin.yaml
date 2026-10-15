@@ -1,0 +1,7 @@
+name: seha-voting
+version: 1.0.0
+description: Group-member coverage feedback through native Telegram buttons
+provides_tools:
+  - seha_coverage_votes
+requires_env:
+  - EPINEWS_TELEGRAM_FEEDBACK_TOKEN

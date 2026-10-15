@@ -303,6 +303,13 @@ def initialize():
             );
             ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS ghost_staff_id text;
             ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS semantics_version text;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_user_id bigint;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_chat_id bigint;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_message_id bigint;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_callback_id text;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS telegram_ghost_post_id text;
+            CREATE UNIQUE INDEX IF NOT EXISTS newsletter_feedback_telegram_callback
+                ON newsletter_feedback_events(telegram_callback_id);
             CREATE INDEX IF NOT EXISTS newsletter_feedback_story
                 ON newsletter_feedback_events(story_id,id DESC);
             CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger

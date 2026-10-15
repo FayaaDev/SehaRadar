@@ -7,7 +7,9 @@ from newsletter import assessment
 SEMANTICS_VERSION = "coverage-feedback-v1"
 
 
-def write_feedback(db, story_id, label, *, ghost_staff_id=None):
+def write_feedback(db, story_id, label, *, ghost_staff_id=None, semantics_version=None,
+                   telegram_user_id=None, telegram_chat_id=None, telegram_message_id=None,
+                   telegram_callback_id=None, telegram_ghost_post_id=None):
     """Caller owns the transaction; staff provenance comes only from the bridge."""
     db.execute("SELECT pg_advisory_xact_lock(710301)")
     story = db.execute("""SELECT s.*,j.source_title,j.source_url,j.captured_at,
@@ -38,10 +40,13 @@ def write_feedback(db, story_id, label, *, ghost_staff_id=None):
         snapshot[key] = story[key].isoformat() if story[key] is not None else None
     return db.execute("""INSERT INTO newsletter_feedback_events
         (story_id,label,snapshot,prelabel_assessment_id,prelabel_prediction,
-         ghost_staff_id,semantics_version,created_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id AS event_id,label""",
+         ghost_staff_id,semantics_version,telegram_user_id,telegram_chat_id,telegram_message_id,
+         telegram_callback_id,telegram_ghost_post_id,created_at)
+         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id AS event_id,label""",
         (story_id, label, Jsonb(snapshot), prediction_id, Jsonb(prediction) if prediction else None,
-         ghost_staff_id, SEMANTICS_VERSION if ghost_staff_id is not None else None)).fetchone()
+          ghost_staff_id, SEMANTICS_VERSION if ghost_staff_id is not None else semantics_version,
+          telegram_user_id, telegram_chat_id, telegram_message_id, telegram_callback_id,
+          telegram_ghost_post_id)).fetchone()
 
 
 def current_feedback(db, story_id):

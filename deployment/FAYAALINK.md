@@ -1,5 +1,76 @@
 # EpiNews on FayaaLink
 
+## Telegram shared coverage voting — 2026-10-15
+
+User authorized implementation and production rollout after the agreed plan:
+existing Hermes `seha-bot`, group `-5042654924`, every current human group member,
+current managed Ghost drafts only, one shared latest-wins vote.
+
+- Backend mounts scoped `/api/telegram` reads/writes with a separate private
+  `EPINEWS_TELEGRAM_FEEDBACK_TOKEN`, distinct from the operator token. The deployed
+  `.env` and profile `.env` contain the matching credential; never print it.
+  `EPINEWS_TELEGRAM_CHAT_ID=-5042654924`; the profile uses
+  `EPINEWS_TELEGRAM_FEEDBACK_URL=https://seharadar.com`.
+- Coverage semantics are explicit independently of Ghost staff provenance.
+  Nullable Telegram actor/chat/message/callback/post fields and a unique callback
+  index preserve old history. Replays return their original event ID plus current
+  shared state, without another vote or Ghost read; changed callback intent is 409.
+  Fresh writes use authoritative native Ghost draft checks. Native Ghost 6.67
+  serialization omits `type`; the read filter explicitly requires `type:post`.
+- Canonical plugin source is
+  `/srv/apps/source/SehaRadar/deployment/hermes-seha-voting`; installed profile copy
+  is `/home/fayaalink/.hermes/profiles/seha-bot/plugins/seha-voting`.
+  Native Hermes handlers use its existing polling connection; no second consumer
+  or core patch. `/votes [1–20]` defaults to five drafts. Like/ignore/clear and
+  refresh callbacks verify live membership and persisted issued-card identity.
+  The `seha_voting` Telegram toolset exposes only read-only `seha_coverage_votes`
+  reasoning in the approved profile/group. Existing founder-only Ghost publishing
+  access remains configured separately.
+- Preserve `<profile>/seha-voting/messages.sqlite3`. Telegram actors are not Ghost
+  staff. Message-edit failures never resend votes; transport retries reuse the
+  exact callback. HTTP calls suppress credential-bearing errors, refuse redirects
+  and use a non-default User-Agent for the canonical Cloudflare boundary.
+- Coordinated backup: `/srv/backups/epinews-telegram-20261015-190910` (0700).
+  Held `seha-bot`, worker, backend, Ghost and ChangeDetection writers; saved
+  `postgres.dump`, `ghost.sql`, `content.tar.gz` (ChangeDetection/Ghost content),
+  and `source-config-profile.tar.gz` (source, deployment config/theme and full bot
+  profile). PostgreSQL/MySQL remained running for logical dumps. Restored unchanged
+  Ghost/ChangeDetection containers after backup; rebuilt only the backend target
+  using explicit production Compose/private env files and canonical build context.
+  Backend/worker now run the updated image; worker and `seha-bot` resumed.
+- Before worker/bot resumption, story snapshots, feedback history and publication
+  markers matched the saved fingerprint; all native Ghost post/tag fields and the
+  persistent exported theme matched. Existing worker environment matched apart
+  from the two new Telegram keys. All 52 unrelated running Docker containers and
+  the `idirs` gateway retained identity/start state. Services are healthy.
+- Acceptance: 310 isolated-smoke tests passed (two opt-in checks skipped), including
+  23 adapter/tool checks; real native Ghost shared votes/clear, actor provenance,
+  live draft/Page/published/scheduled boundaries, callback replay/conflicts and
+  no post mutation passed. PostgreSQL/backend recreation retained event history,
+  votes and replay protection. Persistence comparison excludes only author login
+  clocks; post `updated_at` and content remain checked. Smoke worker stays Created.
+  The stale broader-suite prompt fixture was aligned with the already-approved
+  Arabic prompt; generation behavior was unchanged.
+- Live canonical API read five managed drafts and individual state; anonymous,
+  operator-token-to-bot and bot-token-to-operator isolation checks passed, alongside
+  health/retired-workspace/feed/Content API privacy. Native Hermes validation/doctor
+  passed; enabled plugin, toolset and Telegram polling confirmed. A native SDK card
+  was posted and bound in group message **53**. Actual human like/ignore/clear
+  callbacks persisted; current group membership, issued-card binding, unique
+  callback IDs, separate provenance and identical bot/staff-backend shared state
+  were verified. Evidence is `human-click-verification.json` in the backup.
+  No production votes were cast by the agent.
+
+Rollback image: `epinews-backend:before-telegram-20261015-190910`.
+Hold worker and `seha-bot`; restore the backed-up backend source and deployment/
+profile configuration, disable/remove this new plugin, retag the rollback image
+as `epinews-backend:fayaalink`, and recreate only backend/worker using explicit
+production Compose files. Verify API/public health, then restore original running
+states. Keep current data and nullable Telegram columns/history; do not restore
+dumps unless accounting for all editorial/processing changes since the backup.
+Preserve card state if re-enabling; otherwise old buttons become inactive and
+members can issue fresh cards with `/votes`.
+
 ## Arabic editorial generation prompt — 2026-10-15
 
 User authorized commit, push and production deployment of `1fd0125`.
