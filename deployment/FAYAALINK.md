@@ -1,5 +1,35 @@
 # EpiNews on FayaaLink
 
+## Arabic editorial generation prompt — 2026-10-15
+
+User authorized commit, push and production deployment of `1fd0125`.
+The story-generation prompt now includes the approved skill-derived MSA editorial
+guidance, factual-fidelity priorities and two-paragraph structure. Model, request
+inputs, validation, retries and delivery gates are unchanged.
+
+- Rebuilt only the backend target from `/srv/apps/source/SehaRadar`; recreated
+  backend/worker using the deployed root/overlay Compose files and private `.env`.
+- Coherent backup: `/srv/backups/epinews-arabic-prompt-20261015-175757` (0700),
+  containing source/configuration, all four data stores, container inventory,
+  SHA-256 manifest and deployment evidence. Writers and both databases were stopped
+  for the data archive. Rollback image:
+  `epinews-backend:before-arabic-prompt-20261015-175757`.
+- Verified backend/worker runtime source hashes against the committed prompt,
+  matching images, healthy backend/Ghost, running worker, zero restarts and unchanged
+  runtime environment values. All 52 unrelated running containers retained IDs and
+  start times. Existing production theme/feedback mounts remain intact.
+- Public health, news/weekly navigation, Ghost, shared CSS, root/admin redirects,
+  retired staff routes, blocked feeds/Content API/previews and operator authentication
+  checks passed. Local isolated smoke passed all 12 protocol tests, including
+  prompt JSON-example escaping, character boundaries and invalid-output retries.
+  No live-model Arabic-quality comparison was performed.
+
+For prompt-only rollback, hold the worker, retag the rollback image as
+`epinews-backend:fayaalink`, restore the previous `services.py` from the source
+archive and recreate backend/worker without building. Verify health before resuming
+processing. Preserve current databases/content; full data restoration requires
+accounting for all editorial/delivery changes since the backup.
+
 ## Draft-list coverage voting — 2026-10-15
 
 User authorized production deployment and explicitly waived a new backup.
