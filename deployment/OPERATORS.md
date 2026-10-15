@@ -111,23 +111,23 @@ Publication retries reconcile; stable assessment request UUIDs replay safely.
 Feedback, source creation and sync have no general request deduplication: check
 their current state before repeating a lost-response call.
 
-### Staff weekly workspace
+### Native Ghost coverage feedback
 
-Sign into native Ghost at `/ghost/`, then open `/ghost/staff-weekly/`
-(«مسودة الاسبوع»). The read-only workspace paginates approved non-newsletter posts,
-groups delivered managed articles by original source date (otherwise generation
-date in `EPINEWS_TIMEZONE`) and separates unmanaged posts. Ghost publication date
-does not assign the news week. Private preview and native editor links are provided.
-Draft/scheduled articles are not approvals and are absent from this workspace.
+Sign into `/ghost/` and open a delivered managed draft. «هل يستحق هذا الخبر التغطية؟»
+offers «👍 يستحق», «👎 لا يستحق» and «إزالة التقييم». Votes concern coverage, not
+Arabic writing quality. The latest committed vote is shared, with append-only
+staff provenance. Votes never save, publish, change tags or rewrite the article.
+Pages, unsaved/unmanaged posts and published/scheduled posts have no panel.
+Failures retain the saved vote; retry after restoring the native login/session.
 
-Rows report inclusion in the last confirmed managed issue revision, pending
-inclusion, a pending update revision and a title difference when present. This is
-not proof that the issue is public or that edited bodies match. Unmanaged posts do
-not qualify for automatic inclusion. A verified native staff session is required
-for workspace/data and `/ghost/staff-preview/{slug}/`; an operator token or member
-login does not authorize them. Staff pages/previews are private/no-store and
-noindex/nofollow. The public site has only latest (`/`) and archive
-(`/tag/weekly-newsletter/`); `/weekly-newsletter/` redirects to root.
+The independent bridge is `/ghost/epinews-feedback/{postid}/`. It uses verified
+Ghost sessions and native post-edit authorization, not operator/member login.
+Ghost needs the same `APP_TOKEN` in its private `.env.local` as the backend;
+Compose loads it server-side. The browser receives no credentials.
+
+`/ghost/staff-weekly/`, its data routes, `/ghost/staff-data/`, staff previews and
+`/api/staff/weekly` are retired with 410. Use native Ghost editorial views.
+Public news, latest issue and weekly archive routing remain unchanged.
 
 ### Explicit feedback, calibration and weekly drafts
 

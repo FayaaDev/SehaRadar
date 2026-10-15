@@ -299,6 +299,8 @@ def initialize():
                 prelabel_prediction jsonb CHECK (jsonb_typeof(prelabel_prediction)='object'),
                 created_at timestamptz NOT NULL DEFAULT clock_timestamp()
             );
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS ghost_staff_id text;
+            ALTER TABLE newsletter_feedback_events ADD COLUMN IF NOT EXISTS semantics_version text;
             CREATE INDEX IF NOT EXISTS newsletter_feedback_story
                 ON newsletter_feedback_events(story_id,id DESC);
             CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger
