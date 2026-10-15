@@ -105,7 +105,7 @@ Edit `.env` before starting and set `APP_TOKEN` privately in `.env.local`, which
 | `LLM_API_KEY` | Empty — supply your model provider's key |
 | `LLM_MODEL` | `gpt-4o-mini` — use a model available to your account |
 | `POLL_INTERVAL_SECONDS` | `30` — worker synchronization/processing loop interval in seconds |
-| `DISCOVERY_INTERVAL_HOURS` | `24` — automatic article discovery per source (0–720); operator `sync` checks immediately; failed discoveries retry hourly |
+| `DISCOVERY_INTERVAL_HOURS` | `24` — automatic article discovery per source (0–720); production `fayaalink` overrides this to `1` (hourly, verified 2026-10-15); operator `sync` checks immediately; failed discoveries retry hourly |
 | `DISCOVERY_NEW_ONLY` | `true` — a source's first successful discovery records the articles already listed without generating them |
 | `NEWSLETTER_EPI_WEEK` | `mmwr` — epidemiological week numbering: `mmwr` (US CDC, Sunday–Saturday) or `iso` (WHO/ECDC, Monday–Sunday) |
 | `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `EPINEWS_TIMEZONE`) for a new draft covering the week that just ended (use `monday` with `iso`); empty disables automatic creation, not hourly owned-section refresh |

@@ -1,5 +1,29 @@
 # EpiNews on FayaaLink
 
+## Production runtime update — 2026-10-15
+
+- On `fayaalink`, new-article discovery now runs every hour per source:
+  `DISCOVERY_INTERVAL_HOURS=1` is persisted in `/srv/docker/epinews/.env`.
+  Only the worker was recreated for this cadence change; its running process
+  confirmed `discovery_interval_hours=1.0` and assessment enabled, with zero restarts.
+- `POLL_INTERVAL_SECONDS=30` remains active. Each synchronization pass imports
+  unseen ChangeDetection snapshots, but new-article discovery runs only when due.
+  Passes include synchronization and up to ten sequential generation jobs before
+  the 30-second sleep; this is not an exact 30-second synchronization timer.
+  ChangeDetection's website-check schedules remain separately configured there.
+- `DISCOVERY_NEW_ONLY=true` and `EPINEWS_GHOST_ONLY=true` were verified in the
+  running worker. First discovery baselines existing URLs; eligible new stories
+  are delivered as Ghost drafts, not automatically published.
+- The user recreated the backend and then the worker after enabling assessment.
+  Both confirmed Jev enabled with model `jev-1.13.0`; rubric is `draftability-v1`.
+  A direct provider check using saved story 600 returned a valid response but
+  confidence `0.02`, below the `0.7` draftability gate. Nothing from that check was
+  saved or delivered. It verifies connectivity, not a complete automatic
+  generation → Jev → Ghost cycle.
+- Worker startup checks confirmed synchronization activity and a processing job.
+  Renderer 502 and synchronization-retry warnings were also observed; successful
+  requests followed. No full automatic delivery-cycle acceptance was recorded.
+
 ## Authorized LIVE deployment — 2026-10-14
 
 Deployed to `https://epinews.fayaa92.sa` with explicit user authorization for this
@@ -12,9 +36,9 @@ from the old `/opt/seharadar-test` deployment; its issues remain open.
   active Manfath (`manfath-newsroom`) theme and uploaded logo.
 - Server worker is started with `EPINEWS_GHOST_ONLY=true`,
   `EPINEWS_REQUIRE_APPROVAL=true` and `GHOST_PUBLISHING_ENABLED=true`. Generation
-  provider configuration was privately reused from AiNews; assessment remains
-  disabled, matching local. Local worker stays held and local app writers are
-  currently stopped.
+  provider configuration was privately reused from AiNews; assessment was
+  disabled at cutover, matching local (superseded by the update above). Local
+  worker stays held and local app writers are currently stopped.
 - Only the web UI joins `caddy_default` as `epinews-ui`; ChangeDetection stays on
   loopback port 19502. Its password-protected dashboard is proxied by UI at
   `https://epinews.fayaa92.sa/changedetection/`. Existing Cloudflare wildcard
