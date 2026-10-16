@@ -1,5 +1,63 @@
 # EpiNews on FayaaLink
 
+## Vote actions — deployed 2026-10-16
+
+User authorized production deployment after the 375-test smoke checkpoint (two
+skipped), real Ghost staff/Telegram/native bridge checks, browser editor/list
+checks and PostgreSQL/MySQL/Ghost recreation persistence. New **يستحق / 👍** votes
+publish the saved managed draft; **لا يستحق / 👎** permanently deletes it. The
+first accepted action wins across Ghost and Telegram. No historical backfill.
+
+- Coordinated backup: `/srv/backups/epinews-vote-actions-20261016-0530` (0700),
+  containing validated PostgreSQL/MySQL dumps, Ghost/ChangeDetection content,
+  source/configuration/full bot profile, before/after fingerprints and deployment
+  scripts/evidence. Worker, bot, backend, Ghost and ChangeDetection writers were
+  held. Rollback image: `epinews-backend:before-vote-actions-20261016-0530`.
+- Transferred only `backend/newsletter/{app,db,publication,telegram_feedback,draft_actions}.py`,
+  `deployment/{feedback-bridge-v1.cjs,epinews-feedback-v1.js}` and the profile plugin
+  `__init__.py`. Rebuilt only backend from the canonical SehaRadar source with
+  explicit deployed Compose/private environment files. Backend and worker share
+  the new image; the worker was recreated held until verification. No commit/push.
+- Recreated Ghost on its retained image and persisted a new read-only source mount
+  for `/opt/feedback-bridge-v1.cjs` alongside the existing feedback JS/CSS/installer,
+  theme and routing mounts. Full Ghost rebuild remains blocked separately by
+  SehaRadar-8z5. Source, installed and publicly served versioned feedback JS match.
+  Private staging modes initially caused runtime read errors; source/installed
+  runtime files were corrected to 0644 and backend rebuilt before acceptance.
+  A backup archive-read permission failure was also corrected; writers were
+  restored during that failed backup attempt and held again for the final backup.
+- Held checks confirmed all prior PostgreSQL table fingerprints, Ghost editorial
+  posts/tags, persistent theme, SQLite cards/outbound and runtime environment values
+  were preserved. New `newsletter_draft_actions` was empty. Runtime hashes matched
+  all five backend modules, Ghost bridge/JS and installed profile plugin. Scoped
+  credentials, missing-identity refusal and required native Ghost sessions passed.
+- Telegram confirmed the new two-button keyboards on existing current-draft
+  messages **102, 104, 109, 110, 128, 129, 134, 135, 138, 174, 175**. Existing
+  nonce/card bindings and SQLite bytes were preserved. Stale non-draft cards were
+  left unchanged. No test message, vote, publication or deletion was performed.
+- Native plugin validation/doctor passed runtime import/registration checks; the
+  isolated probe warned that its empty profile context did not register the
+  profile-scoped tool. The live seha-bot then produced three successful announcement
+  polls before worker resumption. Bot and worker are running; backend, Ghost,
+  ChangeDetection and UI are healthy. Existing hourly discovery/Jev/draft-first
+  configuration is unchanged. All **56** other running Docker containers retained
+  IDs/start times. `idirs` stayed active but independently auto-restarted at
+  05:35 +03 after a successful exit (systemd restart counter 1); no deployment
+  command targeted it. Evidence distinguishes this from unchanged containers.
+- External checks passed root/news/weekly/Ghost/health, admin redirects, retired
+  staff 410, blocked feeds/sitemap/Content API, anonymous Telegram denial, and exact
+  versioned JS delivery. Browser verified the deployed script and public news at
+  1440/390px without overflow. Production Ghost was signed out; authenticated new
+  button rendering and actual human vote clicks remain unverified live.
+
+Rollback: hold bot/worker; restore the backed-up eight source/plugin artifacts,
+`overlay-before.yml` and rollback backend image; recreate backend/worker and Ghost
+using explicit production Compose/environment files. Preserve current databases,
+`newsletter_draft_actions`, legacy publication barriers and bot SQLite. If any
+delete action has been accepted, keep the old worker held until its no-recreation
+behavior is reviewed; do not clear tombstones or blindly restore dumps over later
+editorial work. Reverting code cannot undo a permanent deletion/publication.
+
 ## Footer attribution and pagination arrows — 2026-10-15
 
 User authorized production deployment. Removed the Ghost attribution block and

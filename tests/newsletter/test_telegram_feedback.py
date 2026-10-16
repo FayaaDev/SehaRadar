@@ -42,9 +42,12 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.post_types = {}
         self.calls = []
         self.failure = None
+        self.pages_failure = None
         self.put_failure = None
         self.put_response = None
         self.before_put = None
+        self.delete_failure = None
+        self.before_delete = None
         client = httpx.Client
         transport = httpx.MockTransport(self.ghost)
         mock = patch.object(telegram.httpx, "Client", side_effect=lambda **kwargs: client(transport=transport, **kwargs))
@@ -58,6 +61,19 @@ class TelegramFeedbackTests(unittest.TestCase):
     def ghost(self, request):
         self.calls.append(request)
         self.assertTrue(request.headers["authorization"].startswith("Ghost "))
+        if request.method == "DELETE":
+            self.assertEqual(request.url.path, f"/ghost/api/admin/posts/{self.post_id}/")
+            self.assertEqual(request.content, b"")
+            if self.before_delete:
+                self.before_delete()
+            if self.delete_failure == "reject":
+                return httpx.Response(403, json={"errors": ["private-provider-secret"]})
+            if self.delete_failure == "timeout-before":
+                raise httpx.ReadTimeout("private-provider-secret", request=request)
+            self.posts[:] = [post for post in self.posts if post["id"] != self.post_id]
+            if self.delete_failure == "timeout-after":
+                raise httpx.ReadTimeout("private-provider-secret", request=request)
+            return httpx.Response(204)
         if request.method == "PUT":
             self.assertEqual(request.url.path, f"/ghost/api/admin/posts/{self.post_id}/")
             self.assertEqual(dict(request.url.params), {"save_revision": "true"})
@@ -84,7 +100,15 @@ class TelegramFeedbackTests(unittest.TestCase):
                 return httpx.Response(200, json=self.put_response)
             return httpx.Response(200, json={"posts": [post.copy()]})
         self.assertEqual(request.method, "GET")
-        self.assertEqual(request.url.path, "/ghost/api/admin/posts/")
+        resource = request.url.path.rsplit("/", 2)[-2]
+        self.assertIn(resource, ("posts", "pages"))
+        self.assertEqual(request.url.path, f"/ghost/api/admin/{resource}/")
+        if resource == "pages" and self.pages_failure:
+            if self.pages_failure == "timeout":
+                raise httpx.ReadTimeout("private-provider-secret", request=request)
+            if self.pages_failure == "http":
+                return httpx.Response(403, json={"errors": ["private-provider-secret"]})
+            return httpx.Response(200, json={"pages": [None]})
         if self.failure == "timeout":
             raise httpx.ReadTimeout("private-provider-secret", request=request)
         if self.failure == "http":
@@ -92,19 +116,21 @@ class TelegramFeedbackTests(unittest.TestCase):
         if self.failure == "invalid":
             return httpx.Response(200, json={"posts": [None]})
         filter_value = request.url.params["filter"]
-        self.assertTrue(filter_value.startswith("type:post+"))
-        posts = sorted((post for post in self.posts if self.post_types.get(post["id"], "post") == "post"),
+        kind = "page" if resource == "pages" else "post"
+        self.assertTrue(filter_value.startswith(f"type:{kind}+"))
+        posts = sorted((post for post in self.posts if self.post_types.get(post["id"], "post") == kind),
                        key=lambda post: post.get("updated_at", ""), reverse=True)
         if "+id:" in filter_value:
             post_id = filter_value.split("id:", 1)[1].split("+", 1)[0]
-            self.assertEqual(filter_value, f"type:post+id:{post_id}+status:[draft,published,scheduled]")
+            self.assertIn(filter_value, (f"type:{kind}+id:{post_id}+status:[draft,published,scheduled,sent]",
+                                        f"type:post+id:{post_id}+status:[draft,published,scheduled]"))
             posts = [post for post in posts if post["id"] == post_id]
         else:
             self.assertEqual(filter_value, "type:post+status:draft")
             self.assertEqual(request.url.params["limit"], "all")
             self.assertEqual(request.url.params["order"], "updated_at desc")
             posts = [post for post in posts if post["status"] == "draft"]
-        return httpx.Response(200, json={"posts": posts})
+        return httpx.Response(200, json={resource: posts})
 
     def managed(self, post_id=None, **changes):
         post_id = post_id or self.post_id
@@ -126,7 +152,7 @@ class TelegramFeedbackTests(unittest.TestCase):
         response = self.bot.post(self.path, json=self.payload(**changes))
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.headers["cache-control"], "private, no-store")
-        self.assertEqual(set(response.json()), {"feedback", "event_id", "replayed"})
+        self.assertEqual(set(response.json()), {"feedback", "event_id", "replayed", "action"})
         return response.json()
 
     @property
@@ -433,10 +459,10 @@ class TelegramFeedbackTests(unittest.TestCase):
             with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": chat}):
                 self.assertEqual(self.bot.post(self.path, json=self.payload()).status_code, 503)
         with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": "-9"}):
-            self.vote(telegram_chat_id=-9)
+            self.vote(telegram_chat_id=-9, label="clear")
         configured_chat = os.environ.pop("EPINEWS_TELEGRAM_CHAT_ID")
         try:
-            self.vote(callback_id="default-chat")
+            self.vote(callback_id="default-chat", label="clear")
         finally:
             os.environ["EPINEWS_TELEGRAM_CHAT_ID"] = configured_chat
 
@@ -447,7 +473,7 @@ class TelegramFeedbackTests(unittest.TestCase):
                 (9223372036854775807, 9223372036854775807, -9223372036854775808, "Az09_-" + "x" * 122)):
             with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": str(chat_id)}):
                 event = self.vote(telegram_user_id=user_id, message_id=message_id,
-                                  telegram_chat_id=chat_id, callback_id=callback_id)
+                                  telegram_chat_id=chat_id, callback_id=callback_id, label="clear")
             with connect() as db:
                 row = db.execute("SELECT * FROM newsletter_feedback_events WHERE id=%s", (event["event_id"],)).fetchone()
             self.assertEqual((row["telegram_user_id"], row["telegram_message_id"], row["telegram_chat_id"],
@@ -473,7 +499,7 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(single.json(), result.json()["drafts"][1])
         self.assertEqual(single.json(), {"story_id": story["id"], "ghost_post_id": self.post_id,
             "title": "Live edited title", "html": "<p>Live edited body</p>",
-            "source_url": story_source(story), "feedback": {"label": None, "event_id": None}})
+            "source_url": story_source(story), "feedback": {"label": None, "event_id": None}, "action": None})
         self.assertEqual(self.bot.get("/api/telegram/drafts?limit=20").status_code, 200)
         page_path = self.path.replace(self.post_id, "c" * 24)
         self.assertEqual(self.bot.get(page_path).status_code, 404)
@@ -527,12 +553,16 @@ class TelegramFeedbackTests(unittest.TestCase):
             examples = preference_examples(db, cutoff=cutoff, semantics_version=SEMANTICS_VERSION)["examples"]
             self.assertEqual([e["event_id"] for e in examples], [first["event_id"]])
             staff = write_feedback(db, story["id"], "ignore", ghost_staff_id="a" * 24)
-        self.assertEqual(self.bot.get(self.path).json()["feedback"], staff)
-        self.vote(label="ignore", callback_id="callback-2", telegram_user_id=999)
-        clear = self.vote(label="clear", callback_id="callback-3")
-        self.assertIsNone(clear["feedback"]["label"])
+        self.assertEqual(first["action"]["status"], "published")
+        with connect() as db:
+            write_feedback(db, story["id"], "ignore", semantics_version=SEMANTICS_VERSION,
+                           telegram_user_id=999)
+            write_feedback(db, story["id"], "clear", semantics_version=SEMANTICS_VERSION,
+                           telegram_user_id=123)
         legacy = self.label(story, "like")["feedback"]
-        self.assertEqual(self.bot.get(self.path).json()["feedback"], {"label": None, "event_id": legacy["event_id"]})
+        with connect() as db:
+            from newsletter.feedback import current_feedback
+            self.assertEqual(current_feedback(db, story["id"]), {"label": None, "event_id": legacy["event_id"]})
         with connect() as db:
             cutoff = db.execute("SELECT clock_timestamp() AS cutoff").fetchone()["cutoff"]
             self.assertEqual(preference_examples(db, cutoff=cutoff, semantics_version=SEMANTICS_VERSION)["examples"], [])
@@ -557,17 +587,17 @@ class TelegramFeedbackTests(unittest.TestCase):
     def test_delayed_duplicate_returns_original_event_and_current_state_without_ghost(self):
         self.managed()
         first = self.vote()
-        latest = self.vote(label="ignore", telegram_user_id=999, callback_id="callback-2")
+        self.assertEqual(self.bot.post(self.path, json=self.payload(label="ignore", callback_id="callback-2")).status_code, 409)
         self.posts[0]["status"] = "published"
         calls = len(self.calls)
         self.failure = "timeout"
         replay = self.vote()
-        self.assertEqual(replay, {"feedback": latest["feedback"], "event_id": first["event_id"], "replayed": True})
+        self.assertEqual(replay, {**first, "replayed": True})
         self.assertEqual(len(self.calls), calls)
         self.failure = None
         self.assertEqual(self.bot.post(self.path, json=self.payload(callback_id="fresh")).status_code, 409)
         with connect() as db:
-            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 2)
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 1)
 
     def test_callback_identity_conflicts(self):
         self.managed()
@@ -585,22 +615,19 @@ class TelegramFeedbackTests(unittest.TestCase):
             barrier.wait(timeout=10)
             return self.bot.post(self.path, json=payload)
 
-        payloads = [self.payload(), self.payload(), self.payload(label="ignore", callback_id="second"),
-                    self.payload(label="clear", callback_id="third")]
+        payloads = [self.payload(), self.payload(), self.payload(label="like", callback_id="second"),
+                    self.payload(label="like", callback_id="third")]
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [pool.submit(submit, payload) for payload in payloads]
             responses = [future.result(timeout=40) for future in futures]
-        for response in responses:
-            self.assertEqual(response.status_code, 200, response.text)
-        duplicates = [response.json() for response in responses[:2]]
-        self.assertEqual(duplicates[0]["event_id"], duplicates[1]["event_id"])
-        self.assertEqual(sorted(r["replayed"] for r in duplicates), [False, True])
+        self.assertTrue(all(response.status_code in (200, 409) for response in responses))
+        accepted = [response.json() for response in responses if response.status_code == 200]
+        self.assertTrue(accepted)
+        self.assertEqual(len({row["event_id"] for row in accepted}), 1)
         with connect() as db:
             events = db.execute("SELECT * FROM newsletter_feedback_events ORDER BY id").fetchall()
-        self.assertEqual(len(events), 3)
-        last = events[-1]
-        self.assertEqual(self.bot.get(self.path).json()["feedback"],
-                         {"label": None if last["label"] == "clear" else last["label"], "event_id": last["id"]})
+        self.assertEqual(len(events), 1)
+        self.assertEqual(len(self.puts()), 1)
 
     def test_additive_concurrent_initialization_and_unique_callback(self):
         story = self.managed()
@@ -640,16 +667,213 @@ class TelegramFeedbackTests(unittest.TestCase):
             responses = [future.result(timeout=40) for future in futures]
         self.assertEqual(sorted(response.status_code for response in responses), [200, 409])
         saved = next(response.json() for response in responses if response.status_code == 200)
-        original = telegram.write_feedback
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 1)
+        replay = self.bot.post(self.path, json=self.payload(label=saved["feedback"]["label"]))
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertTrue(replay.json()["replayed"])
 
-        def failed(*args, **kwargs):
-            original(*args, **kwargs)
-            raise RuntimeError("rollback")
+    def test_vote_publish_commits_feedback_and_action_before_status_only_write(self):
+        self.managed(tags=[{"name": "Human tag"}])
+        original = self.posts[0].copy()
 
-        with patch.object(telegram, "write_feedback", side_effect=failed):
+        def committed(post):
+            with connect() as db:
+                row = db.execute("SELECT * FROM newsletter_draft_actions").fetchone()
+                event = db.execute("SELECT * FROM newsletter_feedback_events WHERE id=%s",
+                                   (row["event_id"],)).fetchone()
+            self.assertEqual(row["action"], "publish")
+            self.assertEqual(row["result"]["status"], "uncertain")
+            self.assertEqual(event["telegram_callback_id"], "callback-1")
+
+        self.before_put = committed
+        data = self.vote()
+        self.assertEqual(data["action"], {"ghost_post_id": self.post_id, "status": "published", "url": original["url"]})
+        self.assertEqual(self.posts[0]["html"], original["html"])
+        self.assertEqual(self.posts[0]["title"], original["title"])
+        self.assertEqual(self.posts[0]["tags"], original["tags"])
+        self.assertEqual(self.vote(), {**data, "replayed": True})
+        self.assert_published(self.publish(callback_id="legacy-publish"))
+        self.assertEqual(len(self.puts()), 1)
+        self.assertEqual(self.publication_rows(), [])
+
+    def test_ignore_delete_204_persists_tombstone_and_replay_never_writes(self):
+        story = self.managed()
+        with connect() as db:
+            tables = ("newsletter_stories", "newsletter_jobs", "newsletter_publications")
+            before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+
+        def committed():
+            with connect() as db:
+                row = db.execute("SELECT * FROM newsletter_draft_actions").fetchone()
+                self.assertEqual(row["action"], "delete")
+                self.assertEqual(db.execute("SELECT story_id FROM newsletter_feedback_events WHERE id=%s",
+                                           (row["event_id"],)).fetchone()["story_id"], story["id"])
+
+        self.before_delete = committed
+        data = self.vote(label="ignore")
+        self.assertEqual(data["action"], {"ghost_post_id": self.post_id, "status": "deleted"})
+        self.assertEqual(self.posts, [])
+        initialize()
+        self.assertEqual(self.vote(label="ignore"), {**data, "replayed": True})
+        self.assertEqual(self.bot.post(self.path, json=self.payload(callback_id="opposite")).status_code, 409)
+        self.assertEqual(self.publish(callback_id="publish-opposite").status_code, 409)
+        self.assertEqual([call.method for call in self.calls].count("DELETE"), 1)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before[table])
+
+    def test_uncertain_delete_read_only_reconciliation_and_definite_failure(self):
+        self.managed()
+        self.delete_failure = "timeout-after"
+        data = self.vote(label="ignore")
+        self.assertEqual(data["action"]["status"], "uncertain")
+        self.assertEqual(data["feedback"]["label"], "ignore")
+        self.assertEqual(self.vote(label="ignore")["action"]["status"], "deleted")
+        self.assertEqual([call.method for call in self.calls].count("DELETE"), 1)
+
+    def test_uncertain_delete_with_existing_post_never_repeats_or_changes_action(self):
+        self.managed()
+        self.delete_failure = "timeout-before"
+        data = self.vote(label="ignore")
+        self.assertEqual(data["action"]["status"], "uncertain")
+        self.delete_failure = None
+        initialize()
+        self.assertEqual(self.vote(label="ignore"), {**data, "replayed": True})
+        for status in ("published", "scheduled", "sent"):
+            self.posts[0]["status"] = status
+            self.assertEqual(self.vote(label="ignore")["action"]["status"], "uncertain")
+        self.post_types[self.post_id] = "page"
+        calls = len(self.calls)
+        self.assertEqual(self.vote(label="ignore")["action"]["status"], "uncertain")
+        self.assertEqual([call.url.path for call in self.calls[calls:]],
+                         ["/ghost/api/admin/posts/", "/ghost/api/admin/pages/"])
+        self.assertEqual(self.publish(callback_id="other").status_code, 409)
+        self.assertEqual([call.method for call in self.calls].count("DELETE"), 1)
+
+    def test_delete_absence_requires_successful_posts_and_pages_reads(self):
+        self.managed()
+        self.delete_failure = "timeout-after"
+        first = self.vote(label="ignore")
+        self.assertEqual(first["action"]["status"], "uncertain")
+        self.assertEqual(self.posts, [])
+        for failure in ("timeout", "http", "invalid"):
+            self.pages_failure = failure
+            replay = self.vote(label="ignore")
+            self.assertEqual(replay["action"]["status"], "uncertain")
+            self.assertEqual(replay["event_id"], first["event_id"])
+        self.pages_failure = None
+        self.assertEqual(self.vote(label="ignore")["action"]["status"], "deleted")
+        self.assertEqual([call.method for call in self.calls].count("DELETE"), 1)
+
+    def test_draft_reads_include_stored_action_and_lists_exclude_locked_posts(self):
+        story = self.managed()
+        self.assertIsNone(self.bot.get(self.path).json()["action"])
+        self.put_failure = "timeout-before"
+        accepted = self.vote()
+        self.managed(self.other_id, updated_at="2026-10-15T10:00:00Z")
+        calls = len(self.calls)
+        single = self.bot.get(self.path)
+        self.assertEqual(single.json()["action"], accepted["action"])
+        self.assertEqual(len(self.calls), calls + 1)  # The read never reconciles the action.
+        listed = self.bot.get("/api/telegram/drafts?limit=1").json()["drafts"]
+        self.assertEqual([item["ghost_post_id"] for item in listed], [self.other_id])
+        self.assertIsNone(listed[0]["action"])
+        with connect() as db:
+            db.execute("INSERT INTO newsletter_telegram_announcements(ghost_post_id,story_id) VALUES (%s,%s)",
+                       (self.post_id, story["id"]))
+        announcement = self.bot.post(f"/api/telegram/announcements/{self.post_id}/claim",
+                                     json={"token": "a" * 24})
+        self.assertEqual(announcement.status_code, 200, announcement.text)
+        self.assertEqual(announcement.json()["draft"]["action"], accepted["action"])
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_legacy_action_barrier_is_exposed_and_excluded_from_fresh_drafts(self):
+        self.managed()
+        self.put_failure = "timeout-before"
+        self.assertEqual(self.publish().status_code, 502)
+        self.assertEqual(self.bot.get(self.path).json()["action"],
+                         {"ghost_post_id": self.post_id, "status": "uncertain"})
+        self.assertEqual(self.bot.get("/api/telegram/drafts").json(), {"drafts": []})
+
+    def test_definitive_delete_failure_returns_saved_feedback_and_is_terminal(self):
+        self.managed()
+        self.delete_failure = "reject"
+        data = self.vote(label="ignore")
+        self.assertEqual(data["action"]["status"], "failed")
+        self.assertEqual(data["feedback"]["label"], "ignore")
+        self.delete_failure = None
+        self.assertEqual(self.vote(label="ignore"), {**data, "replayed": True})
+        self.assertEqual([call.method for call in self.calls].count("DELETE"), 1)
+
+    def test_publication_timeout_and_invalid_response_return_uncertain_saved_vote(self):
+        self.managed()
+        self.put_failure = "timeout-before"
+        data = self.vote()
+        self.assertEqual(data["action"]["status"], "uncertain")
+        self.put_failure = None
+        self.assertEqual(self.vote(), {**data, "replayed": True})
+        self.assertEqual(self.publish(callback_id="legacy-replay").json()["status"], "uncertain")
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_malformed_vote_publication_response_keeps_feedback_and_reconciles(self):
+        self.managed()
+        self.put_response = {"posts": [None]}
+        first = self.vote()
+        self.assertEqual(first["action"]["status"], "uncertain")
+        self.assertEqual(first["feedback"]["label"], "like")
+        self.assertEqual(self.vote()["action"]["status"], "published")
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_definitive_vote_publication_rejection_returns_failed_saved_vote(self):
+        self.managed()
+        self.put_failure = "reject"
+        first = self.vote()
+        self.assertEqual(first["action"]["status"], "failed")
+        self.put_failure = None
+        self.assertEqual(self.vote(), {**first, "replayed": True})
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_legacy_publication_barrier_blocks_new_votes_and_preserves_prior_rows(self):
+        self.managed()
+        self.put_failure = "timeout-before"
+        self.assertEqual(self.publish().status_code, 502)
+        before = self.publication_rows()
+        for label in ("like", "ignore", "clear"):
+            response = self.bot.post(self.path, json=self.payload(label=label, callback_id="vote-new"))
+            self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(self.publication_rows(), before)
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 0)
+
+    def test_historical_callback_replay_and_initialize_never_backfill_action(self):
+        story = self.managed()
+        with connect() as db:
+            event = write_feedback(db, story["id"], "ignore", semantics_version=SEMANTICS_VERSION,
+                telegram_user_id=123, telegram_chat_id=self.chat_id, telegram_message_id=456,
+                telegram_callback_id="callback-1", telegram_ghost_post_id=self.post_id)
+        initialize()
+        data = self.vote(label="ignore")
+        self.assertEqual(data["event_id"], event["event_id"])
+        self.assertTrue(data["replayed"])
+        self.assertIsNone(data["action"])
+        self.assertEqual(self.calls, [])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_draft_actions").fetchone()["n"], 0)
+
+    def test_clear_is_feedback_only_and_new_intent_failure_rolls_back_feedback(self):
+        from newsletter import draft_actions
+        self.managed()
+        cleared = self.vote(label="clear")
+        self.assertIsNone(cleared["action"])
+        self.assertIsNone(cleared["feedback"]["label"])
+        with patch.object(draft_actions, "persist_intent", side_effect=RuntimeError("rollback")):
             with self.assertRaisesRegex(RuntimeError, "rollback"):
                 self.bot.post(self.path, json=self.payload(callback_id="rolled-back"))
-        self.assertEqual(self.bot.get(self.path).json()["feedback"], saved["feedback"])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 1)
+        self.assertFalse(any(call.method != "GET" for call in self.calls))
         self.assertFalse(self.vote(callback_id="rolled-back")["replayed"])
 
 

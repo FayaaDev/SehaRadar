@@ -19,8 +19,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 CHAT_ID = -5042654924
-LABELS = {"like": "👍", "ignore": "👎"}
-FAILURE = "تعذّر تأكيد الحفظ. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ يمكنك اختيار التصويت نفسه مجدداً."
+LABELS = {"like": "👍 يستحق", "ignore": "👎 لا يستحق"}
+FAILURE = "تعذّر تأكيد نتيجة الطلب. تحقّق من حالة المقال في Ghost؛ لا تُعِد إرسال الطلب."
 PUBLISH_FAILURE = "تعذّر تأكيد النشر. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ تحقّق من حالة المقال في Ghost."
 log = logging.getLogger(__name__)
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
@@ -91,8 +91,34 @@ def feedback(value):
     return value
 
 
+def action_result(value, expected):
+    if (not isinstance(value, dict)
+            or not {"ghost_post_id", "status"} <= set(value)
+            or set(value) - {"ghost_post_id", "status", "url"}
+            or value["ghost_post_id"] != expected
+            or value["status"] not in ("published", "deleted", "uncertain", "failed")
+            or (value["status"] == "published" and "url" not in value)
+            or (value["status"] == "deleted" and "url" in value)):
+        raise ValueError("Invalid action response")
+    if "url" in value:
+        safe_url(value["url"])
+    return value
+
+
+def action_text(outcome):
+    if outcome["status"] == "published":
+        return "تم النشر\n\n" + outcome["url"]
+    if outcome["status"] == "deleted":
+        return "تم حذف المقال نهائياً."
+    if outcome["status"] == "uncertain":
+        return "نتيجة النشر أو الحذف غير مؤكدة. تحقّق من حالة المقال في Ghost؛ لا تُعِد إرسال الطلب."
+    return "تعذّر تنفيذ النشر أو الحذف. تحقّق من حالة المقال في Ghost؛ لا تُعِد إرسال الطلب."
+
+
 def draft(value, expected=None):
-    if not isinstance(value, dict) or set(value) != {"story_id", "ghost_post_id", "title", "html", "source_url", "feedback"}:
+    required = {"story_id", "ghost_post_id", "title", "html", "source_url", "feedback"}
+    if (not isinstance(value, dict) or not required <= set(value)
+            or set(value) - required - {"action"}):
         raise ValueError("Invalid draft")
     post = value["ghost_post_id"]
     if (not positive(value["story_id"]) or not isinstance(post, str)
@@ -102,6 +128,8 @@ def draft(value, expected=None):
         raise ValueError("Invalid draft")
     safe_url(value["source_url"])
     feedback(value["feedback"])
+    if value.get("action") is not None:
+        action_result(value["action"], post)
     return value
 
 
@@ -126,7 +154,9 @@ class API:
                           headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                                    "User-Agent": "Mozilla/5.0 (compatible; SehaRadarVoting/1.0)"})
         try:
-            with build_opener(NoRedirect()).open(request, timeout=8) as response:
+            timeout = 180 if method == "POST" and re.fullmatch(
+                r"/api/telegram/posts/[0-9a-f]{24}/(?:feedback|publish)", path) else 8
+            with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
                 raw = response.read(1048577)
                 if response.status != 200 or len(raw) > 1048576:
                     raise ValueError("Invalid backend response")
@@ -207,10 +237,13 @@ class Voting:
             else:
                 # Commit the known message and callback binding together, before any keyboard write.
                 with sqlite3.connect(self.database) as db:
-                    db.execute("UPDATE outbound SET state='sent',message=? WHERE bot=? AND chat=? AND post=?",
-                               (sent.message_id, bot.id, CHAT_ID, post))
-                    db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (token, CHAT_ID, sent.message_id, bot.id, post))
+                    locked = item.get("action") is not None
+                    db.execute("UPDATE outbound SET state='sent',message=?,attached=? WHERE bot=? AND chat=? AND post=?",
+                               (sent.message_id, int(locked), bot.id, CHAT_ID, post))
+                    if not locked:
+                        db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (token, CHAT_ID, sent.message_id, bot.id, post))
                 row["message"] = sent.message_id
+                row["attached"] = int(locked)
                 state = "sent"
         if state not in ("sent", "failed", "uncertain"):
             return
@@ -289,9 +322,11 @@ class Voting:
     def keyboard(self, nonce):
         buttons = [self.button(text, callback_data=f"seha_vote:{nonce}:{action}")
                    for action, text in LABELS.items()]
-        return self.markup([buttons, [self.button("نشر", callback_data=f"seha_vote:{nonce}:publish")]])
+        return self.markup([buttons])
 
     def card(self, item):
+        if item.get("action") is not None:
+            return action_text(item["action"])
         parser = Body()
         parser.feed(item["html"])
         label = LABELS.get(item["feedback"]["label"], "لم يُسجّل تصويت")
@@ -324,6 +359,8 @@ class Voting:
             for item in items:
                 nonce = secrets.token_hex(12)
                 sent = await message.reply_text(self.card(item), parse_mode=None, disable_web_page_preview=True)
+                if item.get("action") is not None:
+                    continue
                 with sqlite3.connect(self.database) as db:
                     db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (nonce, CHAT_ID, sent.message_id,
                                context.bot.id, item["ghost_post_id"]))
@@ -371,30 +408,24 @@ class Voting:
                     raise ValueError("Invalid publish response")
                 safe_url(result["url"])
             else:
-                if (not isinstance(result, dict) or set(result) != {"feedback", "event_id", "replayed"}
+                if (not isinstance(result, dict) or set(result) != {"feedback", "event_id", "replayed", "action"}
                         or not positive(result["event_id"]) or type(result["replayed"]) is not bool):
                     raise ValueError("Invalid save response")
                 feedback(result["feedback"])
                 if not positive(result["feedback"]["event_id"]):
                     raise ValueError("Missing current event")
+                action_result(result["action"], row[0])
         except Exception:
             await self.tell(message, PUBLISH_FAILURE if action == "publish" else FAILURE)
             return
-        # Saving and rendering are separate: never retry a write because a read/edit failed.
+        outcome = result if action == "publish" else result["action"]
+        text = action_text(outcome)
+        # Rendering failure must never repeat the action or read a now-unavailable draft.
         try:
-            if action == "publish":
-                await query.edit_message_text(f'تم النشر\n\n{result["url"]}', reply_markup=None,
-                                              parse_mode=None, disable_web_page_preview=True)
-                return
-            item = draft(await self.request("GET", path), row[0])
-            await query.edit_message_text(self.card(item), reply_markup=self.keyboard(nonce),
+            await query.edit_message_text(text, reply_markup=None,
                                           parse_mode=None, disable_web_page_preview=True)
         except Exception:
-            text = ("تم النشر، لكن تعذّر تحديث البطاقة. الرابط: " + result["url"] if action == "publish"
-                    else "حُفظ التصويت، لكن تعذّر تحديث البطاقة. استخدم /votes.")
-            await self.tell(message, text)
-            return
-        await self.tell(message, "تم تأكيد حفظ الطلب. تعرض البطاقة أحدث تصويت مشترك.")
+            await self.tell(message, text + "\n\nتعذّر تحديث البطاقة.")
 
 
 def register(ctx):

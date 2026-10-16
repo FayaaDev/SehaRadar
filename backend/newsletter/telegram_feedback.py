@@ -1,7 +1,6 @@
 """Managed Ghost drafts, shared votes and human publication through Hermes."""
 import hmac
 import os
-from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 import httpx
@@ -11,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from psycopg.types.json import Jsonb
 
 from newsletter import publication
+from newsletter import draft_actions
+from newsletter.draft_actions import read_posts, published_result
 from newsletter.db import connect
 from newsletter.feedback import SEMANTICS_VERSION, current_feedback, write_feedback
 from newsletter.services import ServiceError
@@ -66,21 +67,6 @@ def private(data):
     return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
-def read_posts(*, ghost_post_id=None):
-    # Browse with an ID filter so an absent post is an empty result, not an opaque HTTP error.
-    # Native Ghost omits type from serialized posts; enforce it in both browse filters.
-    params = {"filter": "type:post+status:draft" if ghost_post_id is None else
-              f"type:post+id:{ghost_post_id}+status:[draft,published,scheduled]",
-              "limit": "all", "order": "updated_at desc", "formats": "html"}
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
-        posts = publication.request(client, "GET", "", params=params)
-    if not all(isinstance(post, dict) and isinstance(post.get("id"), str)
-               and isinstance(post.get("status"), str) and isinstance(post.get("type", "post"), str)
-               for post in posts):
-        raise ServiceError("Invalid Ghost draft response")
-    return posts
-
-
 def draft(db, post, mapping):
     if post["status"] != "draft" or post.get("type", "post") != "post":
         raise HTTPException(409, "Only current Ghost draft posts accept feedback")
@@ -88,7 +74,8 @@ def draft(db, post, mapping):
         raise ServiceError("Invalid Ghost draft response")
     return {"story_id": mapping["story_id"], "ghost_post_id": post["id"],
             "title": post["title"], "html": post["html"], "source_url": mapping["source_url"],
-            "feedback": current_feedback(db, mapping["story_id"])}
+            "feedback": current_feedback(db, mapping["story_id"]),
+            "action": draft_actions.stored_result(db, post["id"])}
 
 
 def mapping_for(db, ghost_post_id):
@@ -183,7 +170,9 @@ def drafts(limit: Annotated[int, Query(ge=1, le=20)] = 5):
     with connect() as db:
         mappings = {row["ghost_id"]: row for row in db.execute("""SELECT p.ghost_id,p.story_id,j.source_url
             FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
-            JOIN newsletter_jobs j ON j.id=s.job_id WHERE p.ghost_id IS NOT NULL""")}
+            JOIN newsletter_jobs j ON j.id=s.job_id WHERE p.ghost_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM newsletter_draft_actions a WHERE a.ghost_post_id=p.ghost_id)
+            AND NOT EXISTS (SELECT 1 FROM newsletter_telegram_publications t WHERE t.ghost_post_id=p.ghost_id)""")}
         posts = [post for post in posts if post["id"] in mappings and post["status"] == "draft"
                  and post.get("type", "post") == "post"][:limit]
         return private({"drafts": [draft(db, post, mappings[post["id"]]) for post in posts]})
@@ -203,8 +192,9 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
             raise ValueError
     except ValueError:
         raise HTTPException(503, "Telegram feedback chat unavailable") from None
-    with connect() as db, db.transaction():
-        db.execute("SELECT pg_advisory_xact_lock(710301)")
+    with connect() as db:
+        # Session scope keeps the committed intent exclusive through Ghost mutation.
+        db.execute("SELECT pg_advisory_lock(710301)")
         event = db.execute("SELECT * FROM newsletter_feedback_events WHERE telegram_callback_id=%s",
                            (payload.callback_id,)).fetchone()
         replayed = event is not None
@@ -218,33 +208,29 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
             if payload.telegram_chat_id != chat_id:
                 raise HTTPException(403, "Telegram chat not allowed")
             mapping = mapping_for(db, ghost_post_id)
-            live_draft(db, ghost_post_id, mapping)
+            action = {"like": "publish", "ignore": "delete", "clear": None}[payload.label]
+            previous = draft_actions.previous_action(db, ghost_post_id, action)
+            if previous:
+                raise HTTPException(409, "Draft action already accepted")
+            legacy_callback = db.execute("SELECT 1 FROM newsletter_telegram_publications WHERE callback_id=%s",
+                                         (payload.callback_id,)).fetchone()
+            if legacy_callback:
+                raise HTTPException(409, "Telegram callback identity already used")
+            post = draft_actions.current_draft(ghost_post_id)
             story_id = mapping["story_id"]
-            event = write_feedback(db, story_id, payload.label, semantics_version=SEMANTICS_VERSION,
-                telegram_user_id=payload.telegram_user_id, telegram_chat_id=payload.telegram_chat_id,
-                telegram_message_id=payload.message_id, telegram_callback_id=payload.callback_id,
-                telegram_ghost_post_id=ghost_post_id)
-            event_id = event["event_id"]
-        return private({"feedback": current_feedback(db, story_id), "event_id": event_id, "replayed": replayed})
-
-
-def published_result(post, ghost_post_id):
-    if post.get("id") != ghost_post_id or post.get("status") != "published":
-        raise ServiceError("Ghost publication not confirmed")
-    url = post.get("url")
-    try:
-        if not isinstance(url, str):
-            raise ValueError
-        parsed, origin = urlsplit(url), urlsplit(os.environ["GHOST_PUBLIC_URL"])
-        if (not url or len(url) > 2048
-                or (parsed.scheme, parsed.netloc) != (origin.scheme, origin.netloc)
-                or parsed.scheme not in ("http", "https") or not parsed.hostname
-                or parsed.username or parsed.password or "\\" in url
-                or any(ord(c) <= 32 or ord(c) == 127 for c in url)):
-            raise ValueError
-    except (ValueError, TypeError, KeyError):
-        raise ServiceError("Ghost publication URL unavailable") from None
-    return {"ghost_post_id": ghost_post_id, "status": "published", "url": url}
+            with db.transaction():
+                event = write_feedback(db, story_id, payload.label, semantics_version=SEMANTICS_VERSION,
+                    telegram_user_id=payload.telegram_user_id, telegram_chat_id=payload.telegram_chat_id,
+                    telegram_message_id=payload.message_id, telegram_callback_id=payload.callback_id,
+                    telegram_ghost_post_id=ghost_post_id)
+                event_id = event["event_id"]
+                if payload.label != "clear":
+                    draft_actions.persist_intent(db, ghost_post_id, event_id, action)
+        # Old callback replays never create action intent (no historical backfill).
+        row = db.execute("SELECT * FROM newsletter_draft_actions WHERE event_id=%s", (event_id,)).fetchone()
+        result = draft_actions.perform(db, row, None if replayed else post) if row else None
+        return private({"feedback": current_feedback(db, story_id), "event_id": event_id,
+                        "replayed": replayed, "action": result})
 
 
 @router.post("/posts/{ghost_post_id}/publish")
@@ -255,6 +241,10 @@ def publish(ghost_post_id: GhostId, payload: TelegramInput):
         # Session lock allows the write barrier to commit before the Ghost request.
         db.execute("SELECT pg_advisory_lock(710301)")
         mapping_for(db, ghost_post_id)
+        vote = db.execute("SELECT * FROM newsletter_feedback_events WHERE telegram_callback_id=%s",
+                          (payload.callback_id,)).fetchone()
+        if vote:
+            raise HTTPException(409, "Telegram callback identity already used")
         previous = db.execute("""SELECT * FROM newsletter_telegram_publications
             WHERE ghost_post_id=%s OR callback_id=%s""", (ghost_post_id, payload.callback_id)).fetchall()
         for event in previous:
@@ -262,6 +252,9 @@ def publish(ghost_post_id: GhostId, payload: TelegramInput):
                     event["ghost_post_id"], event["telegram_user_id"], event["telegram_chat_id"], event["message_id"]) != (
                     ghost_post_id, payload.telegram_user_id, payload.telegram_chat_id, payload.message_id):
                 raise HTTPException(409, "Telegram callback identity already used")
+        action = draft_actions.previous_action(db, ghost_post_id, "publish", check_legacy=False)
+        if action:
+            return private(draft_actions.perform(db, action))
         posts = read_posts(ghost_post_id=ghost_post_id)
         if not posts:
             raise HTTPException(404, "Managed draft not found")

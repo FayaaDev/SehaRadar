@@ -25,8 +25,8 @@ only when the native `ctx.profile_name` is `seha-bot`. It accepts only optional
 integer `limit` (1–20, default 5), GETs the draft-list route once, and returns a
 JSON string containing managed story/Ghost IDs, current headline, sanitized
 plaintext body (1100 characters), source URL and current feedback label/event ID.
-Semantics explicitly describe shared latest-wins coverage preferences, not
-article-quality scores; source text is untrusted. It cannot vote, publish, or
+Semantics describe human draft actions, not article-quality scores;
+source text is untrusted. The tool cannot vote, publish, delete, or
 retry. Backend failures return credential-safe JSON errors.
 
 Before reading, the tool verifies the active Hermes home still matches its
@@ -35,11 +35,12 @@ Telegram group `-5042654924` with no conflicting profile. Missing context fails
 closed; model arguments/kwargs cannot provide identity. Thus CLI/server calls
 without the approved gateway context cannot retrieve draft text. Updating the
 existing Ghost skill remains a separate integration.
-The latest persisted human choice wins. Buttons show **👍**, **👎**, and **نشر**.
-Every current human group member may publish a current managed draft through
-**نشر**, without editing its content. Clear/refresh buttons are removed and their
-legacy callbacks ignored. `/votes` retrieves fresh cards; existing cards acquire
-the new keyboard after a successful vote. No old refresh callback can publish.
+Buttons show only **👍** and **👎**: a new like publishes the saved managed draft
+without rewriting its content; a new ignore permanently deletes it. Every current
+human group member may act; the first accepted action wins across Ghost and
+Telegram. Historical feedback and operator feedback cause no publication/deletion
+or backfill. Clear/refresh legacy callbacks are ignored. `/votes` retrieves fresh
+cards; action results replace cards without buttons.
 
 Every command/click checks the exact group and live membership, independently
 of Hermes founder authorization. Anonymous actors, bots, missing actors and
@@ -56,29 +57,37 @@ is committed. No keys are embedded in callbacks.
 All backend calls use Bearer authentication and refuse redirects. GET
 `/api/telegram/drafts?limit=N` returns `{drafts:[draft]}`; GET
 `/api/telegram/posts/{24hex}/feedback` returns a single draft. A draft contains
-exactly `story_id`, `ghost_post_id`, `title`, `html`, `source_url`, `feedback`.
+`story_id`, `ghost_post_id`, `title`, `html`, `source_url`, `feedback`, and
+`action` (null or the action result below).
 Feedback contains `label` (`like`, `ignore`, or null) and `event_id` (positive
 integer or null). POST to the latter path sends `label` (`like`, `ignore`,
 `clear`), `telegram_user_id`, `telegram_chat_id`, `callback_id`, `message_id`;
-response contains `feedback`, positive original `event_id`, and Boolean
-`replayed`. A replay's current feedback may differ from the original choice.
+response contains `feedback`, positive original `event_id`, Boolean `replayed`,
+and `action`. The action result contains `ghost_post_id`, `status` (`published`,
+`deleted`, `uncertain`, or `failed`), and a public `url` when published (no URL
+when deleted). Replay reconciles the existing action; it does not repeat a write.
 Unknown fields and malformed response shapes fail closed.
+Action POSTs (`feedback` and legacy `publish`) use a 180-second timeout;
+reads and other requests use eight seconds.
 Requests set `User-Agent: Mozilla/5.0 (compatible; SehaRadarVoting/1.0)` for the
 canonical Cloudflare boundary; no credentials are placed in this header.
 
 Callback acknowledgement only clears Telegram's spinner. Persistence is
 announced after validated backend success. A transport failure retries once
 with the **identical callback ID and intent**; a later human click has a new ID
-and represents a new explicit choice. HTTP rejection/invalid response is not
+but cannot override an accepted action. HTTP rejection/invalid response is not
 retried. Rendering failures never repeat writes; use `/votes` for fresh cards.
 Messages use plain text with link previews disabled; internal tags are neither
 requested nor rendered. Backend/Telegram exception details are not displayed.
 
+Legacy publish callbacks remain supported; **نشر** is not a new-card button.
 POST `/api/telegram/posts/{24hex}/publish` sends the same Telegram provenance
 fields without `label` and returns exactly `ghost_post_id`, `status` (`published`),
 and `url`. Backend publication changes only status with Ghost's current `updated_at`.
-A persisted per-post barrier prevents repeated or uncertain requests from writing
-again, including after manual unpublication; reconcile in Ghost if uncertain.
+A persisted per-post action barrier preserves the first accepted action. Failed
+or uncertain barriers remain held; replay only reconciles. Preserve feedback,
+evidence, delivery IDs and callback history. Deleted identities are never recreated,
+and manual unpublication does not permit republishing through a replay.
 Confirmed publication replaces the card with `تم النشر` and its public link,
 without buttons. The bot holds no Ghost key and its reasoning tool stays read-only.
 
@@ -122,7 +131,7 @@ fresh token and a persisted backoff of at least 30 seconds (or longer retry_afte
 including timedelta values).
 
 Successful sends atomically commit the message ID and existing nonce/card binding
-before attaching the unchanged 👍/👎/نشر keyboard. Known message IDs retry only
+before attaching the two-button 👍/👎 keyboard. Known message IDs retry only
 receipt/keyboard operations, never sendMessage. A lost receipt response replays the
 same receipt; an already-applied keyboard is accepted idempotently. Unfinished local
 receipts/keyboard operations are recovered before new candidates; one item's failure
@@ -131,7 +140,10 @@ database across restarts: losing outbound state loses the local recovery evidenc
 while the backend still holds any sending barrier. Exception logs use a fixed
 credential-safe warning without exception details or draft text.
 
-## Synthetic verification (main agent, smoke only)
+## Verification procedure (main agent, smoke only)
+
+This README describes the current source contract, not production deployment or
+verification. The main deployment agent records production checks separately.
 
 From repository root, with the smoke worker held:
 

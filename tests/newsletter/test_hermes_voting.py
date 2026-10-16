@@ -24,7 +24,8 @@ PUBLISHED = {"ghost_post_id": POST, "status": "published", "url": "https://sehar
 ITEM = {"story_id": 7, "ghost_post_id": POST, "title": "عنوان <b>حالي</b>",
         "html": '<p>نص &amp; خبر</p><script>secret script</script><style>hidden</style>'
                 '<p><a href="javascript:evil()">رابط</a></p>',
-        "source_url": "https://example.org/source", "feedback": {"label": None, "event_id": None}}
+        "source_url": "https://example.org/source", "feedback": {"label": None, "event_id": None},
+        "action": None}
 
 
 class Button:
@@ -87,7 +88,10 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
                 return PUBLISHED.copy()
             if method == "POST":
                 self.item["feedback"] = {"label": None if payload["label"] == "clear" else payload["label"], "event_id": 9}
-                return {"feedback": self.item["feedback"].copy(), "event_id": 9, "replayed": False}
+                action = PUBLISHED.copy() if payload["label"] == "like" else {
+                    "ghost_post_id": POST, "status": "deleted"}
+                return {"feedback": self.item["feedback"].copy(), "event_id": 9, "replayed": False,
+                        "action": action}
             if path.startswith("/api/telegram/drafts?"):
                 return {"drafts": [copy.deepcopy(self.item)]}
             return copy.deepcopy(self.item)
@@ -120,9 +124,9 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         markup = await self.issue()
         # Commands and card edits explicitly neutralize global PTB parse-mode defaults.
         self.assertEqual([b.text for row in markup.inline_keyboard for b in row],
-                         ["👍", "👎", "نشر"])
+                         ["👍 يستحق", "👎 لا يستحق"])
         self.assertEqual([b.callback_data.rsplit(":", 1)[1] for row in markup.inline_keyboard for b in row],
-                         ["like", "ignore", "publish"])
+                         ["like", "ignore"])
         self.assertLessEqual(len(self.query.data.encode()), 64)
         with sqlite3.connect(self.voting.database) as db:
             self.assertEqual(db.execute("SELECT chat,message,bot,post FROM cards").fetchone(),
@@ -146,6 +150,18 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
             self.request.reset_mock()
             await self.voting.command(self.update, self.context)
             self.request.assert_not_awaited()
+
+    async def test_locked_cards_render_terminal_without_binding_or_buttons(self):
+        for status in ("published", "deleted", "uncertain", "failed"):
+            with self.subTest(status=status):
+                outcome = PUBLISHED.copy() if status == "published" else {
+                    "ghost_post_id": POST, "status": status}
+                self.item["action"] = outcome
+                await self.voting.command(self.update, self.context)
+                self.assertEqual(self.message.reply_text.call_args.args[0], plugin.action_text(outcome))
+                self.sent.edit_reply_markup.assert_not_awaited()
+                with sqlite3.connect(self.voting.database) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 0)
 
     async def test_command_and_callback_fail_closed_for_chat_and_actor(self):
         await self.issue()
@@ -232,16 +248,18 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts[0], attempts[1])
         self.assertEqual(attempts[0], {"label": "like", "telegram_user_id": 321,
                                      "telegram_chat_id": plugin.CHAT_ID, "callback_id": "callback-1", "message_id": 11})
-        self.assertIn("تم تأكيد", self.message.reply_text.call_args.args[0])
+        self.assertIn(PUBLISHED["url"], self.query.edit_message_text.call_args.args[0])
+        self.message.reply_text.assert_not_awaited()
 
-    async def test_duplicate_callback_passes_same_id_and_displays_latest_state(self):
+    async def test_duplicate_callback_passes_same_id_and_displays_terminal_action(self):
         await self.issue()
         saved_request = self.request.side_effect
 
         async def replay(method, path, payload=None):
             if method == "POST":
                 self.calls.append((method, path, copy.deepcopy(payload)))
-                return {"feedback": {"label": "ignore", "event_id": 12}, "event_id": 9, "replayed": True}
+                return {"feedback": {"label": "ignore", "event_id": 12}, "event_id": 9, "replayed": True,
+                        "action": PUBLISHED.copy()}
             result = await saved_request(method, path, payload)
             result["feedback"] = {"label": "ignore", "event_id": 12}
             return result
@@ -251,7 +269,9 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
             await self.voting.callback(self.update, self.context)
         posts = [payload for method, _, payload in self.calls if method == "POST"]
         self.assertEqual(posts[0], posts[1])
-        self.assertIn("التصويت المشترك الحالي: 👎", self.query.edit_message_text.call_args.args[0])
+        self.assertEqual(self.request.await_count, 2)
+        self.assertEqual(self.query.edit_message_text.call_args.args[0], "تم النشر\n\n" + PUBLISHED["url"])
+        self.assertIsNone(self.query.edit_message_text.call_args.kwargs["reply_markup"])
 
     async def test_save_failure_and_exhausted_timeout_never_claim_success(self):
         await self.issue()
@@ -268,9 +288,26 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_save_response_is_not_acknowledged_or_retried(self):
         await self.issue()
         self.request.side_effect = None
-        for response in ({"feedback": {"label": "like", "event_id": 1}, "event_id": True, "replayed": False},
-                         {"feedback": {"label": None, "event_id": None}, "event_id": 1, "replayed": True},
-                         {"feedback": {"label": "clear", "event_id": 1}, "event_id": 1, "replayed": False}):
+        valid = {"feedback": {"label": "like", "event_id": 9}, "event_id": 9, "replayed": False,
+                 "action": PUBLISHED.copy()}
+        responses = [None, [], {}, dict(valid, extra=True)]
+        responses += [{k: v for k, v in valid.items() if k != missing} for missing in valid]
+        responses += [dict(valid, event_id=value) for value in (True, None, 0, "9")]
+        responses += [dict(valid, replayed=value) for value in (None, 1, "true")]
+        responses += [dict(valid, feedback=value) for value in (
+            {"label": None, "event_id": None}, {"label": "clear", "event_id": 1},
+            {"label": "like", "event_id": True})]
+        actions = [None, [], {}, dict(PUBLISHED, extra=True)]
+        actions += [{k: v for k, v in PUBLISHED.items() if k != missing} for missing in PUBLISHED]
+        actions += [dict(PUBLISHED, ghost_post_id=value) for value in ("b" * 24, None, True)]
+        actions += [dict(PUBLISHED, status=value) for value in ("draft", None, True)]
+        actions += [dict(PUBLISHED, url=value) for value in (
+            None, True, "/news/", "javascript:alert(1)", "https://user:pass@example.org/news/",
+            "https://example.org:bad/", "https://example.org/\nnews/", "https://example.org\\@evil.org")]
+        actions += [dict(PUBLISHED, status="deleted"),
+                    {"ghost_post_id": POST, "status": "failed", "url": "javascript:evil()"}]
+        responses += [dict(valid, action=value) for value in actions]
+        for response in responses:
             self.request.reset_mock()
             self.request.return_value = response
             await self.voting.callback(self.update, self.context)
@@ -282,12 +319,12 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         await self.issue()
         self.query.edit_message_text.side_effect = RuntimeError("expired bot token")
         await self.voting.callback(self.update, self.context)
-        self.assertEqual([method for method, _, _ in self.calls], ["POST", "GET"])
-        self.assertIn("حُفظ التصويت", self.message.reply_text.call_args.args[0])
-        self.assertIn("/votes", self.message.reply_text.call_args.args[0])
+        self.assertEqual([method for method, _, _ in self.calls], ["POST"])
+        self.assertIn("تم النشر", self.message.reply_text.call_args.args[0])
+        self.assertIn(PUBLISHED["url"], self.message.reply_text.call_args.args[0])
         self.assertNotIn("expired", self.message.reply_text.call_args.args[0])
 
-    async def test_read_failure_after_save_does_not_repeat_write(self):
+    async def test_vote_success_never_reads_unavailable_draft(self):
         await self.issue()
         saved_request = self.request.side_effect
 
@@ -299,7 +336,41 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         self.request.side_effect = unreadable
         await self.voting.callback(self.update, self.context)
         self.assertEqual(sum(method == "POST" for method, _, _ in self.calls), 1)
-        self.assertIn("حُفظ التصويت", self.message.reply_text.call_args.args[0])
+        self.request.assert_awaited_once()
+        self.assertIn(PUBLISHED["url"], self.query.edit_message_text.call_args.args[0])
+        self.message.reply_text.assert_not_awaited()
+
+    async def test_ignore_permanently_deletes_and_removes_buttons(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[0][1].callback_data
+        await self.voting.callback(self.update, self.context)
+        self.request.assert_awaited_once_with("POST", f"/api/telegram/posts/{POST}/feedback", {
+            "label": "ignore", "telegram_user_id": 321, "telegram_chat_id": plugin.CHAT_ID,
+            "callback_id": "callback-1", "message_id": 11})
+        self.query.edit_message_text.assert_awaited_once_with(
+            "تم حذف المقال نهائياً.", reply_markup=None, parse_mode=None, disable_web_page_preview=True)
+        self.message.reply_text.assert_not_awaited()
+
+    async def test_failed_uncertain_actions_are_terminal_without_success_or_resend(self):
+        await self.issue()
+        self.request.side_effect = None
+        for status, phrase in (("failed", "تعذّر تنفيذ"), ("uncertain", "غير مؤكدة")):
+            for edit_error in (None, TimeoutError("secret")):
+                self.request.reset_mock()
+                self.query.edit_message_text.side_effect = edit_error
+                self.message.reply_text.reset_mock()
+                self.request.return_value = {
+                    "feedback": {"label": "like", "event_id": 9}, "event_id": 9, "replayed": False,
+                    "action": {"ghost_post_id": POST, "status": status}}
+                await self.voting.callback(self.update, self.context)
+                self.request.assert_awaited_once()
+                text = (self.message.reply_text.call_args.args[0] if edit_error else
+                        self.query.edit_message_text.call_args.args[0])
+                self.assertIn(phrase, text)
+                self.assertIn("لا تُعِد إرسال الطلب", text)
+                for misleading in ("تم النشر", "تم حذف", "حُفظ التصويت", "secret"):
+                    self.assertNotIn(misleading, text)
+                self.assertIsNone(self.query.edit_message_text.call_args.kwargs["reply_markup"])
 
     async def test_legacy_clear_refresh_are_ignored_after_restart(self):
         markup = await self.issue()
@@ -314,7 +385,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
     async def test_publish_bound_card_survives_restart_and_removes_buttons(self):
         markup = await self.issue()
         self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         await self.voting.callback(self.update, self.context)
         self.request.assert_awaited_once_with("POST", f"/api/telegram/posts/{POST}/publish", {
             "telegram_user_id": 321, "telegram_chat_id": plugin.CHAT_ID,
@@ -326,7 +397,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publish_uses_current_human_membership_and_card_binding(self):
         markup = await self.issue()
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         original = self.query.data
         for change, restore in (
             (lambda: setattr(self.message.chat, "id", -99), lambda: setattr(self.message.chat, "id", plugin.CHAT_ID)),
@@ -359,7 +430,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publish_transport_retry_reuses_payload_and_acks_first(self):
         markup = await self.issue()
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         attempts = []
 
         async def flaky(method, path, payload=None):
@@ -378,7 +449,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publish_failures_do_not_claim_success_or_retry_rejections(self):
         markup = await self.issue()
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         for error, attempts in ((TimeoutError("secret"), 2), (ConnectionError("secret"), 2),
                                 (ValueError("secret"), 1)):
             self.request.reset_mock()
@@ -392,7 +463,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publish_validates_exact_response_before_success(self):
         markup = await self.issue()
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         self.request.side_effect = None
         responses = [None, [], {}, dict(PUBLISHED, extra=True)]
         responses += [{k: v for k, v in PUBLISHED.items() if k != missing} for missing in PUBLISHED]
@@ -412,7 +483,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publish_render_failure_never_repeats_write(self):
         markup = await self.issue()
-        self.query.data = markup.inline_keyboard[1][0].callback_data
+        self.query.data = markup.inline_keyboard[0][0].callback_data.rsplit(":", 1)[0] + ":publish"
         self.query.edit_message_text.side_effect = TimeoutError("secret")
         await self.voting.callback(self.update, self.context)
         self.request.assert_awaited_once()
@@ -437,6 +508,46 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RegistrationTests(unittest.TestCase):
+    def test_draft_action_validation_and_historical_compatibility(self):
+        old = {key: value for key, value in ITEM.items() if key != "action"}
+        self.assertEqual(plugin.draft(old), old)
+        self.assertEqual(plugin.draft(ITEM), ITEM)
+        for status in ("published", "deleted", "uncertain", "failed"):
+            outcome = PUBLISHED.copy() if status == "published" else {
+                "ghost_post_id": POST, "status": status}
+            item = dict(ITEM, action=outcome)
+            self.assertEqual(plugin.draft(item, POST), item)
+        for outcome in (False, [], {}, dict(PUBLISHED, ghost_post_id="b" * 24),
+                        dict(PUBLISHED, extra=True), dict(PUBLISHED, status="draft"),
+                        {"ghost_post_id": POST, "status": "published"},
+                        dict(PUBLISHED, status="deleted"), dict(PUBLISHED, url="javascript:evil()")):
+            with self.subTest(outcome=outcome), self.assertRaises(ValueError):
+                plugin.draft(dict(ITEM, action=outcome))
+        with self.assertRaises(ValueError):
+            plugin.draft(dict(ITEM, extra=True))
+
+    def test_only_action_posts_use_long_timeout(self):
+        api = plugin.API("https://seharadar.com", "dedicated-test-token")
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = b'{}'
+        opener = unittest.mock.Mock()
+        opener.open.return_value = response
+        with patch.object(plugin, "build_opener", return_value=opener):
+            for method, path, timeout in (
+                ("POST", f"/api/telegram/posts/{POST}/feedback", 180),
+                ("POST", f"/api/telegram/posts/{POST}/publish", 180),
+                ("GET", f"/api/telegram/posts/{POST}/feedback", 8),
+                ("GET", "/api/telegram/drafts?limit=5", 8),
+                ("GET", "/api/telegram/announcements", 8),
+                ("POST", f"/api/telegram/announcements/{POST}/claim", 8),
+                ("POST", f"/api/telegram/announcements/{POST}/receipt", 8),
+            ):
+                with self.subTest(method=method, path=path):
+                    api.request(method, path, {} if method == "POST" else None)
+                    self.assertEqual(opener.open.call_args.kwargs, {"timeout": timeout})
+
     def test_native_factory_scoped_sdk_lazy_and_other_platforms_preserved(self):
         with tempfile.TemporaryDirectory() as home:
             constants = ModuleType("hermes_constants")
@@ -567,7 +678,7 @@ class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
                                  (self.row()["token"], plugin.CHAT_ID, 11, self.bot.id, POST))
             self.assertEqual(self.row()["message"], 11)
             self.assertEqual([b.text for row in kwargs["reply_markup"].inline_keyboard for b in row],
-                             ["👍", "👎", "نشر"])
+                             ["👍 يستحق", "👎 لا يستحق"])
 
         self.bot.send_message.side_effect = send
         self.bot.edit_message_reply_markup.side_effect = attach
@@ -578,6 +689,34 @@ class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
         self.bot.send_message.assert_awaited_once()
         self.assertEqual(self.row()["state"], "done")
         self.assertEqual(self.pending[POST]["state"], "sent")
+
+    async def test_locked_announcements_never_attach_buttons_even_after_restart(self):
+        original = self.backend
+        for index, status in enumerate(("published", "deleted", "uncertain", "failed")):
+            post = f"{index:024x}"
+            self.pending = {post: {"state": "pending", "receipts": {}}}
+            outcome = dict(PUBLISHED, ghost_post_id=post) if status == "published" else {
+                "ghost_post_id": post, "status": status}
+
+            async def locked(method, path, payload=None):
+                result = await original(method, path, payload)
+                if path.endswith("/claim"):
+                    result["draft"]["action"] = outcome
+                if path.endswith("/receipt"):
+                    raise TimeoutError("lost receipt")
+                return result
+
+            self.request.side_effect = locked
+            await self.tick()
+            self.assertEqual(self.bot.send_message.call_args.kwargs["text"], plugin.action_text(outcome))
+            self.assertEqual(self.row(post)["attached"], 1)
+            self.voting = self.restart()
+            self.request.side_effect = original
+            await self.tick()
+            self.assertEqual(self.row(post)["state"], "done")
+            self.bot.edit_message_reply_markup.assert_not_awaited()
+            with sqlite3.connect(self.voting.database) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 0)
 
     async def test_lost_claim_response_retries_durable_same_token(self):
         original = self.backend

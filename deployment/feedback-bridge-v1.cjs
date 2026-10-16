@@ -38,14 +38,33 @@ function createBridge({authenticate, verified, Post, canEdit, origin, token, req
             const response = await request(`http://backend:8000/api/ghost/posts/${id}/feedback`, {
                 method: req.method, headers: {Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json'},
                 ...(req.method === 'POST' ? {body: JSON.stringify({label: req.body.label, ghost_staff_id: req.user.id})} : {}),
-                signal: AbortSignal.timeout(8000), redirect: 'error'
+                signal: AbortSignal.timeout(req.method === 'POST' ? 180000 : 8000), redirect: 'error'
             });
             if (response.status === 404) return res.sendStatus(404);
             if (!response.ok) return res.sendStatus(503);
             const state = await response.json();
             if (![null, 'like', 'ignore'].includes(state.label) ||
                 !(state.event_id === null || Number.isSafeInteger(state.event_id))) return res.sendStatus(503);
-            return res.json(req.path.split('/')[2] === 'eligibility' ? {eligible: true} : {label: state.label, event_id: state.event_id});
+            const action = state.action;
+            if (req.method === 'POST' && (state.label !== (req.body.label === 'clear' ? null : req.body.label) ||
+                (req.body.label === 'clear' ? action !== null : !action) ||
+                (action?.status === 'published' && req.body.label !== 'like') ||
+                (action?.status === 'deleted' && req.body.label !== 'ignore'))) return res.sendStatus(503);
+            const result = {label: state.label, event_id: state.event_id, action: null};
+            if (action !== null) {
+                if (!action || action.ghost_post_id !== id ||
+                    !['published', 'deleted', 'uncertain', 'failed'].includes(action.status)) return res.sendStatus(503);
+                result.action = {ghost_post_id: id, status: action.status};
+                if (action.url !== undefined) {
+                    if (action.status !== 'published' || typeof action.url !== 'string' ||
+                        action.url.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(action.url) ||
+                        !/^https?:\/\//.test(action.url)) return res.sendStatus(503);
+                    const url = new URL(action.url);
+                    if (url.origin !== origin() || url.username || url.password) return res.sendStatus(503);
+                    result.action.url = url.href;
+                }
+            }
+            return res.json(req.path.split('/')[2] === 'eligibility' ? {eligible: true} : result);
         } catch { return res.sendStatus(503); }
     });
     router.use('/ghost/epinews-feedback', (err, req, res, next) => {

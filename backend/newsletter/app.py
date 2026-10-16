@@ -19,7 +19,7 @@ from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timez
 from newsletter.publication import configuration_error, enabled
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import social_error, targets
-from newsletter import assessment
+from newsletter import assessment, draft_actions
 from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, feedback_state, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
@@ -337,19 +337,32 @@ def staff_feedback(ghost_post_id: GhostId):
     with connect() as db:
         publication = require(db.execute("SELECT story_id FROM newsletter_publications WHERE ghost_id=%s",
                                          (ghost_post_id,)).fetchone())
-        return JSONResponse(current_feedback(db, publication["story_id"]),
+        return JSONResponse({**current_feedback(db, publication["story_id"]),
+                             "action": draft_actions.stored_result(db, ghost_post_id)},
                             headers={"Cache-Control": "private, no-store"})
 
 
 @api.post("/ghost/posts/{ghost_post_id}/feedback", dependencies=[Depends(require_feedback_token)])
 def save_staff_feedback(ghost_post_id: GhostId, payload: StaffFeedbackInput):
     # Ghost verifies the session, edit permission and staff identity before forwarding.
-    with connect() as db, db.transaction():
+    with connect() as db:
+        db.execute("SELECT pg_advisory_lock(710301)")
         publication = require(db.execute("SELECT story_id FROM newsletter_publications WHERE ghost_id=%s",
-                                         (ghost_post_id,)).fetchone())
-        event = require(write_feedback(db, publication["story_id"], payload.label,
-                                       ghost_staff_id=payload.ghost_staff_id))
-        state = feedback_state(event)
+                                          (ghost_post_id,)).fetchone())
+        action = {"like": "publish", "ignore": "delete", "clear": None}[payload.label]
+        previous = draft_actions.previous_action(db, ghost_post_id, action)
+        if previous:
+            event = db.execute("SELECT label,id AS event_id FROM newsletter_feedback_events WHERE id=%s",
+                               (previous["event_id"],)).fetchone()
+            return JSONResponse({**feedback_state(event), "action": draft_actions.perform(db, previous)},
+                                headers={"Cache-Control": "private, no-store"})
+        post = draft_actions.current_draft(ghost_post_id)
+        with db.transaction():
+            event = require(write_feedback(db, publication["story_id"], payload.label,
+                                           ghost_staff_id=payload.ghost_staff_id))
+            row = (draft_actions.persist_intent(db, ghost_post_id, event["event_id"], action)
+                   if payload.label != "clear" else None)
+        state = {**feedback_state(event), "action": draft_actions.perform(db, row, post) if row else None}
     return JSONResponse(state, headers={"Cache-Control": "private, no-store"})
 
 

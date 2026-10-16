@@ -15,6 +15,14 @@ EpiNews is an Arabic public-health news and newsletter publication. It discovers
 
 ## Feature testing — smoke only
 
+**Vote actions — deployed to production 2026-10-16:** new
+**يستحق / 👍** votes publish the saved managed Ghost draft; **لا يستحق / 👎**
+permanently deletes it. This applies to both Ghost editor/list controls and
+Telegram. The first accepted action wins; existing feedback triggers nothing.
+Captures, snapshots, feedback and delivery identities remain stored, and deleted
+drafts cannot be recreated by the outbox. See [operator details](deployment/OPERATORS.md#vote-actions--deployed-2026-10-16)
+and the [deployment record](deployment/FAYAALINK.md#vote-actions--deployed-2026-10-16).
+
 Use the isolated **`epinews-smoke` Docker project for all new-feature testing**: automated checks, manual Ghost testing, browser/layout checks and persistence checks. Build it from the feature branch, verify the change, then merge the PR and deploy the tested commit only when requested.
 
 **The entire normal local `epinews` stack remains stopped**, including its databases, Ghost, ChangeDetection, backend, UI and worker. Preserve its containers and volumes. Do not start, rebuild or recreate normal local services for testing without an explicit user override. Older local acceptance records below are historical, not startup instructions.

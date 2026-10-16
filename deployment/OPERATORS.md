@@ -1,6 +1,51 @@
 # SehaRadar operators
 
-## Telegram shared coverage feedback
+## Vote actions — deployed 2026-10-16
+
+In the updated source, Ghost's editor/list controls and Telegram share immediate
+actions: **يستحق / 👍** publishes the saved managed draft without changing its
+edited content; **لا يستحق / 👎** permanently deletes the Ghost draft. Ghost
+staff retain the existing native session/edit checks; Telegram retains current
+human membership and issued-card binding. Save editorial changes before voting.
+The separate Telegram publish button and Ghost clear controls are removed.
+
+Only new accepted votes act. The first accepted action owns that post permanently;
+opposing/later actions cannot reverse it. Historical feedback and operator feedback
+remain non-mutating. `newsletter_draft_actions` commits the triggering feedback and
+action intent before Ghost mutation; keep this table with existing publication,
+feedback and announcement history. Deletion retains source evidence, generated
+snapshots and delivery identity, and excludes that identity from outbox claims.
+
+Responses expose `action: null` or a result with `ghost_post_id`, `status` and a
+public `url` for publication. Status is `published`, `deleted`, `uncertain` or
+`failed`. Ghost reads display stored terminal actions; `/votes` excludes action-locked
+drafts. Failed/uncertain actions retain their barrier and require inspection in
+Ghost, not another automatic mutation. Exact callback replays may reconcile an
+uncertain outcome by reading only. Legacy publish callbacks keep their existing
+barriers. Native Ghost DELETE has no revision/status precondition in 6.67.0:
+the immediate draft recheck cannot make a simultaneous native edit/publication
+atomic with deletion.
+
+Verification: 375 automated tests (two skipped), native bridge/installer checks,
+real Ghost staff/Telegram/bridge publication and deletion, saved-content/history
+preservation, replay/conflict/no-recreation, and PostgreSQL/MySQL/Ghost recreation
+persistence passed in isolated smoke. Browser editor/list action, failure, focus,
+dirty-document and 1440/390px layout checks passed; screenshots timed out. Backend
+image built; a full Ghost image build remains blocked by the pre-existing excluded
+brand image (SehaRadar-8z5), so smoke used the retained Ghost image with current
+bridge/assets mounted read-only. Production deployment is recorded in
+`deployment/FAYAALINK.md`: runtime/data/configuration checks, exact public asset
+delivery, native plugin checks, eleven existing-card keyboard updates and three
+successful bot polls passed before worker resumption. No production article was
+published/deleted or vote cast as a test. Production Ghost was signed out, so new
+authenticated controls and actual human button actions remain unverified live.
+
+Reusable integration check: `tests/newsletter/check_draft_actions_real.py`, modes
+`verify`, `persistence-save`, `persistence-check`; use only retained isolated smoke
+with the worker held and its existing dedicated integration cache. Preserve its
+checkpoint at `/home/epinews/draft-actions-smoke.json`; do not reset accepted actions.
+
+## Telegram shared coverage feedback — production checkpoint 2026-10-15
 
 The Hermes `seha-bot` profile uses `deployment/hermes-seha-voting/` in group
 `-5042654924`. `/votes` shows five current managed drafts; `/votes 10` shows ten

@@ -115,10 +115,10 @@ def ghost_headers(key, origin):
             "X-Forwarded-Proto": origin.scheme}
 
 
-def request(client, method, path, **kwargs):
+def request(client, method, path, *, resource="posts", **kwargs):
     base, key, origin = configuration()
     try:
-        response = client.request(method, base + "/ghost/api/admin/posts/" + path,
+        response = client.request(method, base + "/ghost/api/admin/" + resource + "/" + path,
                                   headers=ghost_headers(key, origin),
                                   **kwargs)
         if not response.is_success:
@@ -126,10 +126,14 @@ def request(client, method, path, **kwargs):
             # failures and unexpected responses retain the durable barrier.
             raise GhostError("Ghost request rejected; check integration, permissions and service availability",
                              definitive=response.status_code in (400, 401, 403, 404, 409, 422, 429))
+        if method == "DELETE":
+            if response.status_code == 204:
+                return []
+            raise GhostError("Ghost deletion not confirmed; retry only reconciles")
         data = response.json()
-        if not isinstance(data.get("posts"), list):
+        if not isinstance(data.get(resource), list):
             raise ValueError
-        return data["posts"]
+        return data[resource]
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
         raise GhostError("Ghost connection unavailable; no request was sent, publication will retry", definitive=True) from None
     except (httpx.HTTPError, httpx.InvalidURL):
@@ -339,6 +343,8 @@ def process_publication(story_id=None):
             row = db.execute("""SELECT p.*,s.job_id FROM newsletter_publications p
                 JOIN newsletter_stories s ON s.id=p.story_id
                 WHERE p.status IN ('pending','failed') AND p.available_at<=now()
+                AND NOT EXISTS (SELECT 1 FROM newsletter_draft_actions a
+                    WHERE a.ghost_post_id=p.ghost_id AND a.action='delete')
                 AND (%s::bigint IS NULL OR p.story_id=%s)
                 ORDER BY p.available_at,p.story_id FOR UPDATE OF p SKIP LOCKED LIMIT 1""",
                 (story_id, story_id)).fetchone()

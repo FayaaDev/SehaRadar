@@ -319,6 +319,13 @@ def initialize():
                 created_at timestamptz NOT NULL DEFAULT now(),
                 result jsonb
             );
+            CREATE TABLE IF NOT EXISTS newsletter_draft_actions (
+                ghost_post_id text PRIMARY KEY,
+                event_id bigint UNIQUE NOT NULL REFERENCES newsletter_feedback_events(id),
+                action text NOT NULL CHECK (action IN ('publish','delete')),
+                result jsonb NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
             CREATE INDEX IF NOT EXISTS newsletter_feedback_story
                 ON newsletter_feedback_events(story_id,id DESC);
             CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger
