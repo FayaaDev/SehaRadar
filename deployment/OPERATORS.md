@@ -1,5 +1,51 @@
 # SehaRadar operators
 
+## Source freshness — deployed 2026-10-16, worker held
+
+`SOURCE_MAX_AGE_DAYS=7` (positive integer) is independent of Jev. Article dates
+from today minus seven days through today are accepted, inclusive, using
+`EPINEWS_TIMEZONE` (default Asia/Riyadh). Captures commit before the check. Old
+jobs become `skipped`; missing/future dates fail with an explicit freshness
+reason, then retire after the existing two-attempt budget. Capture, discovery
+and RSS timestamps do not replace an unavailable article date. Correct date
+extraction before attempting operator recovery; do not reset exhausted jobs.
+
+Initial Ghost deliveries check freshness before classifier/image work and again
+at the creation barrier. Invalid dates set the outbox `blocked`; explicit retry
+rechecks the same gate. Delivered identities, discovered existing posts and
+uncertain writes reconcile before freshness checking, preserving Ghost edits
+and deleted identities. This does not remove or change existing Ghost posts or
+weekly issue selection.
+
+Acceptance in isolated `epinews-smoke` passed 394 automated tests (three skipped)
+and `tests/newsletter/check_freshness_real.py` against real Ghost: saved-capture
+generation, inclusive boundary draft delivery, stale/missing/future holds,
+queued outbox blocking, lost-ack reconciliation despite subsequent staleness,
+editorial preservation and no deleted-identity recreation. Exact fixture
+SQL/outbox/blocked statuses and native Ghost content survived PostgreSQL,
+MySQL, Ghost and backend recreation. Classifier/generation/Jev results were
+synthetic; no live-provider quality claim. The first regression attempt exposed
+one missing-date migration fixture and two repository-mount import errors;
+the fixture was dated and the final suite used a full read-only repository mount.
+
+All new smoke volumes use `epinews-smoke-freshness-20261016`; older mixed-prefix
+volumes are preserved. The real check caches state at
+`/home/epinews/freshness-smoke.json` and its integration at
+`/home/epinews/ghost-smoke.json`. Use `verify` only once on fresh fixtures, then
+`persistence-save` / `persistence-check`; pass the same `SMOKE_VOLUME_PREFIX`
+both to Compose and the check process. Smoke is stopped with its refreshed
+worker held. Normal Mac `epinews` remains stopped.
+
+Production deployment is now complete; the worker remains held by user request.
+Backup: `/srv/backups/epinews-freshness-20261016-131353`. Runtime hashes, value `7`,
+unchanged data/configuration fingerprints, health/auth/privacy and three restored
+bot announcement polls passed. Read-only checks verified all 21 undelivered stale
+WHO source dates fail the deployed gate and have no Ghost identity. Their rows
+remain `pending` until processing runs, then block before creation. No queue was
+drained or test post/message sent. Current draft cleanup required zero deletions
+(99 stale WHO identities already absent, four published stale WHO posts preserved).
+See `deployment/FAYAALINK.md` for deployment evidence and rollback.
+
 ## Vote actions — deployed 2026-10-16
 
 In the updated source, Ghost's editor/list controls and Telegram share immediate

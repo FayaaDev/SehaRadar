@@ -13,7 +13,7 @@ MAX_GENERATION_ATTEMPTS = 2
 
 Event = Literal[
     "capture_saved", "generation_started", "llm_started", "generation_completed", "generation_failed",
-    "generation_recovered", "generation_retired", "generation_retry_requested", "publication_queued",
+    "generation_recovered", "generation_retired", "generation_skipped", "generation_retry_requested", "publication_queued",
     "publication_started", "publication_write_started", "publication_published",
     "publication_failed", "publication_blocked", "publication_recovered",
     "publication_retry_requested", "story_edited", "story_approved", "story_rejected",
@@ -21,7 +21,7 @@ Event = Literal[
 ]
 EVENTS = frozenset(Event.__args__)
 EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
-                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable"))
+                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable", "source_freshness"))
 
 
 # Public-health topics seeded once on a fresh database; editors own them afterwards.

@@ -25,6 +25,7 @@ from psycopg import sql
 
 from newsletter.app import app
 from newsletter.db import DEFAULT_COLUMNS, connect, initialize, record_event
+from newsletter.digest import local_today
 from newsletter.services import ServiceError, generate_story, llm_configured, public_url, sync_sources
 from newsletter.worker import process_one
 
@@ -135,6 +136,9 @@ class BackendTests(unittest.TestCase):
         with connect() as db:
             db.execute("TRUNCATE newsletter_stories,newsletter_jobs,newsletter_sources,newsletter_columns,newsletter_state RESTART IDENTITY CASCADE")
         initialize()
+        # Synthetic legacy snapshots have an explicit publication date by default.
+        with connect() as db:
+            db.execute("ALTER TABLE newsletter_jobs ALTER COLUMN source_published_at SET DEFAULT (now() AT TIME ZONE 'Asia/Riyadh')::date")
         self.watches = {WATCH: {"title": "Fixture source", "url": "https://example.com/news", "paused": False}}
         self.list_overrides = {}
         self.history = {str(1700000000 + i): f"Raw source text {i}" for i in range(3)}
@@ -162,6 +166,7 @@ class BackendTests(unittest.TestCase):
                 payload = json.loads(request.content)
                 return httpx.Response(200, json={
                     "url": payload["url"], "title": "Fixture article", "text": "Article facts. " * 30,
+                    "source_published_at": local_today().isoformat(),
                     "links": [{"url": f"https://example.com/news/article-{i}", "title": f"Article {i}"}
                               for i in range(3)] if payload["mode"] == "discover" else [],
                 })
@@ -468,7 +473,7 @@ class BackendTests(unittest.TestCase):
                                 "ghost_status", "image_url", "social",
                             "duplicate_score", "duplicate_story_id", "duplicate_headline"})
         self.assertEqual(datetime.fromisoformat(story["captured_at"]).timestamp(), 1700000000)
-        self.assertIsNone(story["source_published_at"])
+        self.assertEqual(story["source_published_at"], local_today().isoformat())
         self.assertNotEqual(story["captured_at"], story["created_at"])
         edited = {"headline": "Editor headline", "body": "Editor body", "column_id": 2}
         response = self.api.patch(f"/api/stories/{story['id']}", json=edited)

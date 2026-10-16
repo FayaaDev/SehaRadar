@@ -24,7 +24,7 @@ import psycopg
 from newsletter.db import connect, record_event
 from newsletter import assessment
 from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
-from newsletter.services import ServiceError
+from newsletter.services import ServiceError, SourceFreshnessError, require_fresh_source
 from newsletter.screening import check_relevance, relevance_configuration, RELEVANCE_VERSION, MIN_HEALTH_CONFIDENCE
 
 
@@ -361,7 +361,7 @@ def process_publication(story_id=None):
                 post = lookup(client, row)
                 # Delivered posts belong to Ghost, including unpublished/edited posts
                 # and legacy pending updates whose sent revision never arrived.
-                if row["ghost_id"] or row["published_revision"] > 0:
+                if row["delivered_at"] is not None or row["ghost_id"] or row["published_revision"] > 0:
                     if not post:
                         raise GhostError("Managed Ghost post is missing; restore it before retry")
                     finish(db, row, token, post)
@@ -383,10 +383,11 @@ def process_publication(story_id=None):
                 if post:
                     finish(db, row, token, post)
                     return True
+                job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
+                require_fresh_source(job["source_published_at"])
                 relevance = relevance_configuration()
                 if relevance is None:
                     raise ServiceError("Health classifier disabled; delivery held for retry")
-                job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
                 if (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
                         or job["relevance"] < MIN_HEALTH_CONFIDENCE):
                     skip, score = check_relevance(client, job, relevance)
@@ -459,6 +460,7 @@ def process_publication(story_id=None):
                                        (row["story_id"],)).fetchone()
                     if len(story["headline"]) > 255:
                         raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
+                    require_fresh_source(story["source_published_at"])
                     if (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
                             or story["relevance"] is None or story["relevance"] < MIN_HEALTH_CONFIDENCE):
                         raise ServiceError("Health classifier pass unavailable; delivery held for retry")
@@ -510,18 +512,20 @@ def process_publication(story_id=None):
                 finish(db, row, token, result)
         except ServiceError as exc:
             delay = min(3600, 30 * 2 ** min(row["attempts"], 7))
+            freshness_held = isinstance(exc, SourceFreshnessError)
             with db.transaction():
-                failed = db.execute("""UPDATE newsletter_publications SET status='failed',error=%s,
+                failed = db.execute("""UPDATE newsletter_publications SET status=%s,error=%s,
                     mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END,
                     available_at=now()+(%s * interval '1 second'),claim_token=NULL,lease_until=NULL
                     WHERE story_id=%s AND claim_token=%s AND status='processing'
                     AND lease_until>clock_timestamp() RETURNING story_id""",
-                           (str(exc), mutation_attempted and isinstance(exc, GhostError) and exc.definitive,
+                           ("blocked" if freshness_held else "failed", str(exc),
+                            mutation_attempted and isinstance(exc, GhostError) and exc.definitive,
                             delay, row["story_id"], token)).fetchone()
                 if failed:
-                    record_event(db, row["job_id"], "publication_failed", attempt=row["attempts"] + 1,
+                    record_event(db, row["job_id"], "publication_blocked" if freshness_held else "publication_failed", attempt=row["attempts"] + 1,
                                  revision=row["sent_revision"] if mutation_attempted or row["mutation_pending"] else row["revision"],
-                                 detail="ghost_error")
+                                 detail="source_freshness" if freshness_held else "ghost_error")
         return True
 
 

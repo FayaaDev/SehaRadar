@@ -216,8 +216,8 @@ class AssessmentWorkerTests(unittest.TestCase):
             assessed, frozen = self.queued(db)
             saved = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (assessed["job_id"],)).fetchone()
             generation_job = db.execute("""INSERT INTO newsletter_jobs
-                (source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
-                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (source_id,snapshot_id,source_title,source_url,captured_at,raw_content,source_published_at)
+                VALUES (%s,%s,%s,%s,%s,%s,(now() AT TIME ZONE 'Asia/Riyadh')::date) RETURNING id""",
                 (saved["source_id"], str(frozen["id"]), saved["source_title"], saved["source_url"],
                  saved["captured_at"], saved["raw_content"])).fetchone()["id"]
             delivered = self.story(db, review="approved")

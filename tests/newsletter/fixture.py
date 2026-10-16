@@ -4,6 +4,8 @@ import base64
 import html
 import json
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
@@ -45,6 +47,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(404, {"error": "Unknown fixture revision"})
                 return
             self.reply(200, "<!doctype html><html><head><title>Synthetic fixture article</title>"
+                       f'<meta property="article:published_time" content="{datetime.now(ZoneInfo("Asia/Riyadh")).date().isoformat()}">'
                        "</head><body><article>"
                        f"<h1>SYNTHETIC SMOKE SOURCE — Revision {revision}</h1>"
                        f"<p>SYNTHETIC SMOKE SOURCE. Revision {revision}. Run {html.escape(urlsplit(self.path).query)}</p>"

@@ -91,7 +91,9 @@ def seed():
             ids.append(story)
     ghost_ids = []
     for story in ids:
-        assert publication.process_publication(story)
+        # Fixed historical news week: run initial delivery against the same fixture clock.
+        with patch.object(digest, 'local_today', return_value=date(2026, 10, 7)):
+            assert publication.process_publication(story)
         with connect() as db:
             delivery = db.execute('SELECT * FROM newsletter_publications WHERE story_id=%s', (story,)).fetchone()
         assert delivery['status'] == 'published' and delivery['delivered_at']

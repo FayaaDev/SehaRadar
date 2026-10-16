@@ -10,8 +10,8 @@ import httpx
 from newsletter.articles import render_page
 from newsletter.assessment import assessment_loop
 from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
-from newsletter.services import (ServiceError, approval_required, discovery_interval_hours, generate_story,
-                                 llm_configured, sync_sources)
+from newsletter.services import (ServiceError, SourceFreshnessError, approval_required, discovery_interval_hours, generate_story,
+                                 llm_configured, require_fresh_source, source_max_age_days, sync_sources)
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
 from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
@@ -112,6 +112,7 @@ def process_one(job_id=None):
                     db.execute("""UPDATE newsletter_sources SET last_capture=GREATEST(last_capture,%s)
                         WHERE id=%s""", (saved["article_captured_at"], job["source_id"]))
                 job.update(saved)
+            require_fresh_source(job["source_published_at"])
             if screen(db, job, token):
                 return True
             columns = db.execute("SELECT id,name,description FROM newsletter_columns ORDER BY id").fetchall()
@@ -153,16 +154,21 @@ def process_one(job_id=None):
         except (ServiceError, psycopg.Error) as exc:
             error = str(exc) if isinstance(exc, ServiceError) else "Could not save story; column may have changed"
             retired = job["attempts"] + 1 >= MAX_GENERATION_ATTEMPTS
+            stale = isinstance(exc, SourceFreshnessError) and exc.reason == "stale"
+            status, event = ("retired", "generation_retired") if retired else ("failed", "generation_failed")
+            detail = "generation_error" if isinstance(exc, ServiceError) else "story_save_error"
+            if isinstance(exc, SourceFreshnessError):
+                detail = "source_freshness"
+                if stale:
+                    status, event = "skipped", "generation_skipped"
             with db.transaction():
                 failed = db.execute("""UPDATE newsletter_jobs SET status=%s, error=%s,
                     available_at=now()+(%s * interval '1 second'), claim_token=NULL, lease_until=NULL
                     WHERE id=%s AND claim_token=%s AND status='processing'
                     AND lease_until>clock_timestamp() RETURNING id""",
-                                    ("retired" if retired else "failed", error, 0 if retired else 30, job["id"], token)).fetchone()
+                                    (status, error, 0 if stale or retired else 30, job["id"], token)).fetchone()
                 if failed:
-                    record_event(db, job["id"], "generation_retired" if retired else "generation_failed",
-                                 attempt=job["attempts"] + 1,
-                                 detail="generation_error" if isinstance(exc, ServiceError) else "story_save_error")
+                    record_event(db, job["id"], event, attempt=job["attempts"] + 1, detail=detail)
         return True
 
 
@@ -175,6 +181,7 @@ def main():
     scheduled_weekday()  # Fail fast on an invalid newsletter schedule or week system.
     epi_system()
     newsroom_timezone()
+    source_max_age_days()
     validate_screening()
     output_format()
     initialize()

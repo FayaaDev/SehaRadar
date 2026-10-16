@@ -12,6 +12,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -23,6 +24,7 @@ from psycopg import sql
 from newsletter.app import app
 from newsletter import assessment
 from newsletter.db import connect, initialize
+from newsletter.digest import local_today
 from newsletter.images import generate_image
 from newsletter.publication import compact_assessment_tags, configuration_error, ghost_only, identity_tag, jwt, prepare_image, process_publication, revision_tag, request as ghost_request
 from newsletter.services import ServiceError, StoryInput, generate_story
@@ -361,8 +363,8 @@ class PublicationTests(unittest.TestCase):
             column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]
             source = uuid4()
             db.execute("INSERT INTO newsletter_sources(id,title,url) VALUES (%s,'Source','https://source.test/')", (source,))
-            job = db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
-                VALUES (%s,'1','<Source>','https://source.test/?a=1&b=2',now(),'raw') RETURNING id""", (source,)).fetchone()["id"]
+            job = db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content,source_published_at)
+                VALUES (%s,'1','<Source>','https://source.test/?a=1&b=2',now(),'raw',%s) RETURNING id""", (source, local_today())).fetchone()["id"]
         with patch("newsletter.worker.llm_configured", return_value=True), patch("newsletter.worker.generate_story", return_value=StoryInput(
                 headline="Headline", body='<script>alert("x")</script>\n\nActual story', column_id=column)):
             process_one()
@@ -795,7 +797,8 @@ class PublicationTests(unittest.TestCase):
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET source_published_at='2024-02-29' WHERE id=%s", (story["job_id"],))
             captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["captured_at"]
-        self.assertTrue(process_publication())
+        with patch("newsletter.digest.local_today", return_value=date(2024, 3, 1)):
+            self.assertTrue(process_publication())
         citation = 'تاريخ النشر في المصدر: <time datetime="2024-02-29">2024-02-29</time>'
         self.assertIn(citation, self.remote["html"])
         self.assertEqual(self.remote["published_at"], "2024-02-29T00:00:00.000Z")
@@ -815,15 +818,107 @@ class PublicationTests(unittest.TestCase):
     def test_legacy_publication_labels_capture_timestamp_fallback(self):
         self.activate()
         story = self.generate()
-        data = self.api.get("/api/stories").json()[0]
-        self.assertIsNone(data["source_published_at"])
         with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at=NULL WHERE id=%s", (story["job_id"],))
             captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
-                                  (story["job_id"],)).fetchone()["captured_at"].isoformat()
+                                  (story["job_id"],)).fetchone()["captured_at"]
+        # Historical rendering remains readable, but missing dates cannot create new posts.
+        from newsletter.publication import render
+        content = render({**story, "source_title": "Source", "source_url": "https://source.test/",
+                          "captured_at": captured})
+        self.assertIn(f'وقت الالتقاط: <time datetime="{captured.isoformat()}">{captured.isoformat()}</time>', content)
         self.assertTrue(process_publication())
-        self.assertIn(f'وقت الالتقاط: <time datetime="{captured}">{captured}</time>', self.remote["html"])
-        self.assertNotIn("تاريخ النشر في المصدر", self.remote["html"])
-        self.assertNotIn("published_at", json.loads(self.calls[-1].content)["posts"][0])
+        self.assertIsNone(self.remote)
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertIn("missing article publication date", self.row(story)["error"])
+
+    def test_queued_delivery_freshness_blocks_without_losing_snapshots_or_identity(self):
+        self.activate()
+        today = date(2026, 10, 16)
+        with patch("newsletter.digest.local_today", return_value=today), patch.dict(os.environ, {
+                "SOURCE_MAX_AGE_DAYS": "7", "EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
+                "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
+            for age, reason in ((0, None), (7, None), (8, "stale"), (None, "missing"), (-1, "future")):
+                with self.subTest(age=age):
+                    story = self.assessed_draft()
+                    with connect() as db:
+                        db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s",
+                                   (None if age is None else today - timedelta(days=age), story["job_id"]))
+                        job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()
+                    before = self.row(story)
+                    self.calls.clear()
+                    self.image_generator.reset_mock()
+                    self.assertTrue(process_publication(story_id=story["id"]))
+                    after = self.row(story)
+                    self.assertEqual(after["integration_id"], before["integration_id"])
+                    if reason:
+                        self.assertEqual(after["status"], "blocked")
+                        self.assertIn(reason + " article publication date", after["error"])
+                        self.assertFalse(after["mutation_pending"])
+                        self.assertIsNone(after["sent_revision"])
+                        self.assertIsNone(self.remote)
+                        self.image_generator.assert_not_called()
+                        self.assertEqual([r.method for r in self.calls], ["GET"])
+                        self.assertEqual(self.events(story)[-1]["detail"], "source_freshness")
+                        self.assertEqual(self.api.post(f"/api/stories/{story['id']}/publication/retry").status_code, 200)
+                        process_publication(story_id=story["id"])
+                        self.assertEqual(self.row(story)["status"], "blocked")
+                    else:
+                        self.assertEqual(after["status"], "published")
+                    with connect() as db:
+                        self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone(), job)
+                        self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), story)
+                    self.remote = None
+
+    def test_freshness_rechecked_after_slow_image_work_before_creation_barrier(self):
+        self.activate()
+        today = date(2026, 10, 16)
+        with patch("newsletter.digest.local_today", return_value=today) as clock, patch.dict(os.environ, {"SOURCE_MAX_AGE_DAYS": "7"}):
+            story = self.generate()
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s", (today - timedelta(days=7), story["job_id"]))
+            self.on_upload = lambda: setattr(clock, "return_value", today + timedelta(days=1))
+            process_publication(story_id=story["id"])
+        self.assertEqual(self.row(story)["status"], "blocked")
+        self.assertIn("stale", self.row(story)["error"])
+        self.assertFalse(self.row(story)["mutation_pending"])
+        self.assertIsNone(self.row(story)["sent_revision"])
+        self.assertIsNone(self.remote)
+        self.assertFalse(any(e["event"] == "publication_write_started" for e in self.events(story)))
+
+    def test_freshness_never_interferes_with_delivered_discovered_or_uncertain_identity(self):
+        self.activate()
+        for state in ("delivered", "uncertain", "discovered", "uncertain_missing", "delivered_marker_missing"):
+            with self.subTest(state=state):
+                story = self.generate()
+                self.mode = "ok" if state in ("delivered", "delivered_marker_missing") else "timeout-after"
+                if state == "uncertain_missing":
+                    self.mode = "timeout-before"
+                process_publication(story_id=story["id"])
+                with connect() as db:
+                    db.execute("UPDATE newsletter_jobs SET source_published_at=NULL WHERE id=%s", (story["job_id"],))
+                    db.execute("UPDATE newsletter_publications SET status='pending',available_at=now() WHERE story_id=%s", (story["id"],))
+                    if state == "discovered":
+                        db.execute("UPDATE newsletter_publications SET mutation_pending=false WHERE story_id=%s", (story["id"],))
+                    if state == "delivered_marker_missing":
+                        db.execute("UPDATE newsletter_publications SET ghost_id=NULL,published_revision=0 WHERE story_id=%s", (story["id"],))
+                        self.remote = None
+                if self.remote:
+                    self.remote.update(title="Ghost-owned edit", html="<p>Keep edited content</p>")
+                before = json.loads(json.dumps(self.remote))
+                self.calls.clear()
+                self.mode = "ok"
+                with patch("newsletter.publication.require_fresh_source", side_effect=AssertionError("Reconciliation ran freshness gate")):
+                    process_publication(story_id=story["id"])
+                self.assertEqual([r.method for r in self.calls], ["GET"])
+                self.assertEqual(self.remote, before)
+                expected = "blocked" if state == "uncertain_missing" else "published"
+                if state == "delivered_marker_missing":
+                    expected = "failed"
+                    self.assertIn("Managed Ghost post is missing", self.row(story)["error"])
+                self.assertEqual(self.row(story)["status"], expected)
+                self.assertEqual(self.row(story)["mutation_pending"], state == "uncertain_missing")
+                self.remote = None
 
     def test_invalid_public_origin_leaves_work_pending_and_reports_configuration(self):
         self.activate()
@@ -1625,8 +1720,8 @@ class RealGhostTests(unittest.TestCase):
         with connect() as db:
             source = uuid4()
             db.execute("INSERT INTO newsletter_sources(id,title,url) VALUES (%s,'Source','https://source.test/')", (source,))
-            db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
-                VALUES (%s,'1','Source','https://source.test/',now(),'Content')""", (source,))
+            db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,captured_at,raw_content,source_published_at)
+                VALUES (%s,'1','Source','https://source.test/',now(),'Content',%s)""", (source, local_today()))
             column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]
             topic = db.execute("SELECT name FROM newsletter_columns WHERE id=%s", (column,)).fetchone()["name"]
         with patch("newsletter.worker.generate_story", return_value=StoryInput(headline="Disposable crash recovery test", body="Real Ghost test", column_id=column)):

@@ -175,8 +175,8 @@ class ScreeningTests(unittest.TestCase):
                 "INSERT INTO newsletter_sources(id,title,url) VALUES (%s,'Feed','https://feed.test/rss') RETURNING id",
                 (uuid4(),)).fetchone()
             job = db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,raw_content,
-                status,claim_token,lease_until,attempts) VALUES (%s,%s,%s,'https://feed.test/a','Article body.',
-                'processing',%s,now()+interval '5 minutes',1) RETURNING *""",
+                status,claim_token,lease_until,attempts,source_published_at) VALUES (%s,%s,%s,'https://feed.test/a','Article body.',
+                'processing',%s,now()+interval '5 minutes',1,(now() AT TIME ZONE 'Asia/Riyadh')::date) RETURNING *""",
                              (source["id"], uuid4().hex, title, token)).fetchone()
             if story:
                 column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]

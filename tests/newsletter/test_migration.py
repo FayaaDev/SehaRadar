@@ -82,9 +82,11 @@ class MigrationDatabaseTests(unittest.TestCase):
         self.topic = self.db.execute("SELECT id FROM newsletter_columns ORDER BY id LIMIT 1").fetchone()["id"]
 
     def story(self, **changes):
+        from newsletter.digest import local_today
         job = self.db.execute("""INSERT INTO newsletter_jobs(source_id,snapshot_id,source_title,source_url,
-            captured_at,raw_content,status) VALUES (%s,%s,'Test','https://agency.test/article',now(),'Saved evidence','complete')
-            RETURNING id""", (self.source, str(uuid4()))).fetchone()["id"]
+            captured_at,raw_content,status,source_published_at)
+            VALUES (%s,%s,'Test','https://agency.test/article',now(),'Saved evidence','complete',%s)
+            RETURNING id""", (self.source, str(uuid4()), local_today())).fetchone()["id"]
         story = self.db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,review_status)
             VALUES (%s,%s,'Original','Saved snapshot','pending') RETURNING id""", (job, self.topic)).fetchone()["id"]
         for key, value in changes.items():

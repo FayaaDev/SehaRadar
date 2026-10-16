@@ -24,10 +24,10 @@ def snapshot(ids):
 
 def saved_job(db, source, saved):
     return db.execute("""INSERT INTO newsletter_jobs
-        (source_id,snapshot_id,source_title,source_url,captured_at,raw_content)
-        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (source_id,snapshot_id,source_title,source_url,captured_at,raw_content,source_published_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
         (source, str(uuid4()), saved["source_title"], saved["source_url"],
-         saved["captured_at"], saved["raw_content"])).fetchone()["id"]
+         saved["captured_at"], saved["raw_content"], saved["source_published_at"])).fetchone()["id"]
 
 
 def verify(state, *, recreated=False):

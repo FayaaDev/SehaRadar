@@ -17,6 +17,37 @@ class ServiceError(Exception):
     """Only fixed, credential-free messages may cross service boundaries."""
 
 
+class SourceFreshnessError(ServiceError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__("Source freshness held: " + reason + " article publication date")
+
+
+def source_max_age_days():
+    try:
+        days = int(os.getenv("SOURCE_MAX_AGE_DAYS", "7"))
+        if days < 1:
+            raise ValueError
+    except ValueError:
+        raise ServiceError("SOURCE_MAX_AGE_DAYS must be a positive integer") from None
+    return days
+
+
+def require_fresh_source(published):
+    """Article date only; today minus the configured calendar-day age is inclusive."""
+    # Digest imports publication, so reuse its newsroom clock after module loading.
+    from newsletter.digest import local_today
+
+    days = source_max_age_days()
+    if published is None:
+        raise SourceFreshnessError("missing")
+    age = (local_today() - published).days
+    if age < 0:
+        raise SourceFreshnessError("future")
+    if age > days:
+        raise SourceFreshnessError("stale")
+
+
 class StoryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     headline: Annotated[str, StringConstraints(min_length=1, max_length=255)]

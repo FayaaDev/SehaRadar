@@ -118,9 +118,10 @@ Edit `.env` before starting and set `APP_TOKEN` privately in `.env.local`, which
 | `POLL_INTERVAL_SECONDS` | `30` — worker synchronization/processing loop interval in seconds |
 | `DISCOVERY_INTERVAL_HOURS` | `24` — automatic article discovery per source (0–720); production `fayaalink` overrides this to `1` (hourly, verified 2026-10-15); operator `sync` checks immediately; failed discoveries retry hourly |
 | `DISCOVERY_NEW_ONLY` | `true` — a source's first successful discovery records the articles already listed without generating them |
+| `SOURCE_MAX_AGE_DAYS` | `7` — positive integer; article publication age in calendar days, inclusive cutoff, using `EPINEWS_TIMEZONE` |
 | `NEWSLETTER_EPI_WEEK` | `mmwr` — epidemiological week numbering: `mmwr` (US CDC, Sunday–Saturday) or `iso` (WHO/ECDC, Monday–Sunday) |
 | `NEWSLETTER_WEEKDAY` | `sunday` — weekday (in `EPINEWS_TIMEZONE`) for a new draft covering the week that just ended (use `monday` with `iso`); empty disables automatic creation, not hourly owned-section refresh |
-| `EPINEWS_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
+| `EPINEWS_TIMEZONE` | `Asia/Riyadh` — time zone (IANA name) for source freshness, newsletter weeks, the issue date and the schedule; Saudi time is UTC+3 all year |
 | `SOCIAL_WEBHOOK_URLS` | Empty — retained configuration inventory only; individual-article sends are retired and the worker never sends them |
 | `IMAGE_OUTPUT_FORMAT` | Empty (provider default, PNG for OpenAI) — `jpeg` makes new illustrations JPEG, which Instagram publishing requires |
 | `RELEVANCE_FILTER_URL` | `https://classifier.dev` — positive health gate; empty holds generation/initial delivery. `CLASSIFY_API_KEY` (legacy fallback `RELEVANCE_FILTER_API_KEY`); positive confidence ≥0.7, `RELEVANCE_SKIP_CONFIDENCE` (0.85) for non-health skips |
@@ -208,6 +209,8 @@ After changing smoke environment settings, recreate only affected smoke services
 **Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` and individual-article `POST /api/stories/{id}/social` return 410. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Individual social sends/resends are retired; no worker sends occur.
 
 ### Screening: health relevance and duplicates
+
+**Source freshness (deployed 2026-10-16; production worker held):** after article capture commits, generation requires an actual article publication date between today minus `SOURCE_MAX_AGE_DAYS` (default 7) and today, inclusive, in `EPINEWS_TIMEZONE` (default Asia/Riyadh). For example, on 16 October the default accepts 9–16 October. Older jobs become `skipped`; missing/future dates hold with informative errors, consume the existing initial-plus-one-retry budget and then remain `retired`. Saved captures and identities remain intact; capture/discovery/feed dates never substitute for the article date. Initial Ghost creation rechecks queued stories before classifier/image work and immediately before its durable write barrier; stale/missing/future outbox rows become `blocked`, and explicit publication retry rechecks the gate. Delivered identities, discovered existing posts and uncertain-write reconciliation run first, preserving Ghost-owned edits. Existing Ghost posts and weekly issue selection are unaffected.
 
 After capture, the health classifier is a mandatory positive gate before generation. Disabled, unavailable, malformed or uncertain checks hold the saved job for retry; duplicate detection remains optional and fail-open.
 

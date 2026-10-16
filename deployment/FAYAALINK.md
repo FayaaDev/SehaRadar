@@ -1,5 +1,75 @@
 # EpiNews on FayaaLink
 
+## Source freshness gate — deployed 2026-10-16, worker held
+
+User authorized deployment after the source/smoke checkpoint below. Deployed only
+`backend/newsletter/{services,worker,publication,db}.py`, the canonical root
+Compose addition and `.env.example`. Patched the deployed root Compose shared
+app environment to persist `SOURCE_MAX_AGE_DAYS=${SOURCE_MAX_AGE_DAYS:-7}`.
+Backend and refreshed worker both run the tested new image with the value `7`.
+The existing private `.env`, overlay, processing profile, hourly discovery,
+Jev, approval-required draft-first configuration and other runtime settings
+remain unchanged. The worker remains **stopped** (Created); this deployment did
+not resume processing.
+
+- Coordinated backup: `/srv/backups/epinews-freshness-20261016-131353` (0700),
+  with validated PostgreSQL/MySQL dumps, Ghost/ChangeDetection content,
+  source/configuration/bot profile, rollback artifacts and private evidence.
+  Worker, bot, backend, Ghost and ChangeDetection writers were held for backup.
+  Rollback backend tag: `epinews-backend:before-freshness-20261016-131353`.
+- Rebuilt backend using `/srv/apps/source/SehaRadar` from `/srv/docker/epinews`
+  with explicit production root/overlay/private environment files. Recreated
+  backend and worker only; existing Ghost/ChangeDetection containers were
+  restarted. Runtime hashes match all four tested modules in both containers.
+  The refreshed worker also catches up to the already-deployed canonical
+  Telegram-feedback module; it had lagged behind the backend before this rollout.
+- PostgreSQL table, Ghost posts/tags, persistent-theme and SQLite cards/outbound
+  fingerprints were unchanged while held. All 55 unrelated running containers
+  retained IDs/start times; `idirs` retained its active state/PID/start marker.
+- Read-only deployed-code verification accepted today and the inclusive cutoff,
+  rejected stale/missing/future dates, and checked all **21** saved undelivered
+  WHO identities: actual source dates 2002-08-23 through 2024-04-05, all rejected
+  as stale, all still absent from Ghost. No queue claims, model calls, Ghost
+  writes, test articles or messages. These rows remain `pending` until processing
+  runs; the gate will make them `blocked` before initial creation.
+- Internal and external health/news/auth/privacy checks passed, including native
+  Ghost access, latest weekly page, retired staff 410 and blocked feeds/sitemap/
+  Content API. Bot was restored and produced three successful announcement polls.
+  All seven non-worker EpiNews services are healthy. Smoke/normal Mac stay stopped.
+- An initial configuration comparison caught shared-extension and Ghost env-file
+  inheritance differences before image activation. Private `.env` was restored
+  byte-for-byte, and the gate setting was confined to the shared app environment.
+  Final resolved configuration differs only by that freshness setting.
+
+Rollback: keep worker held; restore the four modules/canonical Compose/example
+from `source-before`, deployed root from `root-before.yml`, and the saved backend
+image tag. Recreate backend and held worker with explicit production files;
+preserve current databases, delivery identities, delete barriers and bot SQLite.
+The old worker has no freshness gate: do not start it against this queue. Code
+rollback does not require restoring dumps over later editorial work.
+
+## WHO freshness incident — worker held, 2026-10-16
+
+User requested stopping the production worker, deleting stale WHO articles, and
+implementing a freshness gate. Only the production worker was stopped, using the
+explicit deployed Compose files and private environment. It remains stopped; all
+seven other EpiNews services were running and healthy at that checkpoint. No
+freshness code was deployed then; the subsequent authorized rollout is above.
+
+The earlier inventory showed newly delivered WHO archive drafts from 2020 and
+earlier. The action-time authoritative Ghost Admin API and direct MySQL inventory
+instead showed 31 posts (5 drafts, 26 published) and one draft Page: **zero**
+remaining stale managed WHO drafts. Across WHO sources, 99 stale delivered
+identities were already absent. Their cause of deletion was not established and
+no deletion was attributed to this operation. Four stale WHO posts were currently
+published (story IDs 559, 569, 698, 699), so the announced draft-only cleanup
+preserved them. No production deletion or data write was needed; no cleanup
+backup was created. Preserve all existing delivery IDs and histories.
+
+Twenty-one undelivered stale WHO stories remain in PostgreSQL. Do not resume the
+old worker: it has no freshness gate. Source/smoke acceptance is documented in
+`deployment/OPERATORS.md`; the subsequent rollout above retains the worker hold.
+
 ## Vote actions — deployed 2026-10-16
 
 User authorized production deployment after the 375-test smoke checkpoint (two

@@ -137,7 +137,8 @@ def public_check(story_id, editorial=None):
             capture = db.execute("SELECT j.* FROM newsletter_jobs j JOIN newsletter_stories s ON s.job_id=j.id WHERE s.id=%s", (story_id,)).fetchone()
         assert html.escape(capture["source_url"], quote=True) in post["html"]
         assert html.escape(capture["source_title"]) in post["html"]
-        assert capture["captured_at"].isoformat() in post["html"]
+        citation_date = capture["source_published_at"] or capture["captured_at"]
+        assert citation_date.isoformat() in post["html"]
     page = request(UI + urlsplit(post["url"]).path)
     assert 'lang="ar"' in page and 'dir="rtl"' in page
     assert html.escape(post["title"]) in page and "للاختبار" in page

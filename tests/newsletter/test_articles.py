@@ -79,6 +79,12 @@ class ArticleTests(unittest.TestCase):
             cls.env.stop()
 
     def setUp(self):
+        clock = patch("newsletter.digest.local_today", return_value=date(2024, 3, 1))
+        clock.start()
+        self.addCleanup(clock.stop)
+        config = patch.dict(os.environ, {"SOURCE_MAX_AGE_DAYS": "7"})
+        config.start()
+        self.addCleanup(config.stop)
         classifier = patch("newsletter.worker.check_relevance", return_value=(False, 0.95))
         classifier.start()
         self.addCleanup(classifier.stop)
@@ -100,7 +106,7 @@ class ArticleTests(unittest.TestCase):
         self.model_hook = None
         self.body = "Verified main article body. " * 20
         self.final_url = None
-        self.article_metadata = {}
+        self.article_metadata = {"source_published_at": "2024-02-29"}
         self.client_patch = patch("httpx.Client", side_effect=lambda **kwargs: REAL_CLIENT(
             transport=httpx.MockTransport(self.respond), **kwargs))
         self.client_patch.start()
@@ -356,11 +362,83 @@ class ArticleTests(unittest.TestCase):
 
     def test_missing_and_null_renderer_date_remain_null(self):
         self.links = self.links[:2]
+        self.article_metadata = {}
         sync_sources()
         process_one()
         self.article_metadata = {"source_published_at": None}
         process_one()
-        self.assertTrue(all(job["status"] == "complete" and job["source_published_at"] is None for job in self.jobs()))
+        self.assertTrue(all(job["status"] == "failed" and job["source_published_at"] is None for job in self.jobs()))
+        self.assertTrue(all(job["article_captured_at"] is not None and job["raw_content"] == self.body for job in self.jobs()))
+        self.assertEqual(self.model_inputs, [])
+
+    def test_freshness_after_committed_capture_and_before_classifier_or_generation(self):
+        self.links = self.links[:1]
+        for published, status in (("2024-03-01", "complete"), ("2024-02-23", "complete"),
+                                  ("2024-02-22", "skipped"), (None, "failed"), ("2024-03-02", "failed")):
+            with self.subTest(published=published):
+                self.links = [{"url": "https://publisher.test/article/" + str(published), "title": "Article"}]
+                self.article_metadata = {"source_published_at": published}
+                sync_sources()
+                job = self.jobs()[-1]
+                with patch("newsletter.worker.screen", return_value=False) as screen:
+                    self.assertTrue(process_one(job_id=job["id"]))
+                    self.assertEqual(screen.call_count, int(status == "complete"))
+                saved = self.jobs()[-1]
+                self.assertEqual((saved["id"], saved["snapshot_id"]), (job["id"], job["snapshot_id"]))
+                self.assertEqual(saved["status"], status)
+                self.assertEqual(saved["raw_content"], self.body)
+                self.assertIsNotNone(saved["article_captured_at"])
+                self.assertIsNone(saved["claim_token"])
+                self.assertIsNone(saved["lease_until"])
+                with connect() as db:
+                    events = [row["event"] for row in db.execute(
+                        "SELECT event FROM newsletter_events WHERE job_id=%s ORDER BY id", (job["id"],))]
+                self.assertEqual(events[:2], ["generation_started", "capture_saved"])
+                self.assertEqual("llm_started" in events, status == "complete")
+                if status != "complete":
+                    self.assertIn("Source freshness held", saved["error"])
+        self.assertEqual(len(self.model_inputs), 2)
+
+    def test_missing_and_future_dates_exhaust_budget_without_acceptance_or_recapture(self):
+        for published in (None, "2024-03-02"):
+            self.links = [{"url": "https://publisher.test/article/hold-" + str(published), "title": "Article"}]
+            self.article_metadata = {"source_published_at": published}
+            sync_sources()
+            job_id = self.jobs()[-1]["id"]
+            process_one(job_id=job_id)
+            saved = self.jobs()[-1]
+            self.retry(job_id)
+            process_one(job_id=job_id)
+            retired = self.jobs()[-1]
+            self.assertEqual((retired["status"], retired["attempts"]), ("retired", 2))
+            for key in ("id", "snapshot_id", "raw_content", "source_published_at", "captured_at", "article_captured_at"):
+                self.assertEqual(retired[key], saved[key])
+            with patch("newsletter.digest.local_today", return_value=date(2024, 3, 2)):
+                self.assertFalse(process_one(job_id=job_id))
+        self.assertEqual(len(self.renders("article")), 2)
+        self.assertEqual(self.model_inputs, [])
+
+    def test_stale_capture_cannot_skip_under_a_lost_claim(self):
+        from newsletter.services import require_fresh_source
+        self.links = self.links[:1]
+        self.article_metadata = {"source_published_at": "2024-02-22"}
+        sync_sources()
+        job_id = self.jobs()[0]["id"]
+
+        def lose_claim(published):
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET claim_token=%s WHERE id=%s", (uuid4(), job_id))
+            require_fresh_source(published)
+
+        with patch("newsletter.worker.require_fresh_source", side_effect=lose_claim):
+            process_one(job_id=job_id)
+        self.assertEqual(self.jobs()[0]["status"], "processing")
+        self.assertEqual(self.jobs()[0]["raw_content"], self.body)
+        self.assertEqual(self.model_inputs, [])
+        with connect() as db:
+            self.assertEqual([r["event"] for r in db.execute(
+                "SELECT event FROM newsletter_events WHERE job_id=%s ORDER BY id", (job_id,))],
+                ["generation_started", "capture_saved"])
 
     def test_malformed_date_cannot_persist_capture_or_call_model(self):
         self.links = self.links[:1]
@@ -417,7 +495,8 @@ class ArticleTests(unittest.TestCase):
                                 (self.schema,)).fetchone()
         self.assertEqual(column, {"data_type": "date", "is_nullable": "YES"})
         with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false"}), TestClient(app) as api:
-            self.assertIsNone(api.get("/api/stories").json()[0]["source_published_at"])
+            self.assertEqual(api.get("/api/stories").json(), [])
+        self.assertIn("missing article publication date", migrated["error"])
 
     def test_rendered_article_attribution_survives_redirect(self):
         self.links = self.links[:1]
@@ -621,6 +700,8 @@ class ArticleTests(unittest.TestCase):
     def test_transition_preserves_completed_legacy_story_and_editorial_revision(self):
         del self.watch["fetch_backend"]
         sync_sources()
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at='2024-02-29'")
         process_one()
         legacy = self.jobs()[0]
         with connect() as db:
