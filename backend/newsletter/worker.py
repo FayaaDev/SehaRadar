@@ -13,6 +13,7 @@ from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_e
 from newsletter.services import (ServiceError, SourceFreshnessError, approval_required, discovery_interval_hours, generate_story,
                                  llm_configured, require_fresh_source, source_max_age_days, sync_sources)
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
+from newsletter.editorial_memory import process_editorial_memory
 from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
                                   relevance_configuration, RELEVANCE_VERSION, validate as validate_screening)
@@ -198,6 +199,10 @@ def main():
                     break
         except psycopg.Error:
             logging.warning("Database unavailable; will retry")
+        try:
+            process_editorial_memory()
+        except Exception:
+            logging.warning("Editorial memory check failed; will retry")
         try:
             scheduled_digest()
         except (ServiceError, psycopg.Error):

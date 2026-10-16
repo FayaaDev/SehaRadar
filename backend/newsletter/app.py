@@ -19,7 +19,7 @@ from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timez
 from newsletter.publication import configuration_error, enabled
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import social_error, targets
-from newsletter import assessment, draft_actions
+from newsletter import assessment, draft_actions, editorial_memory
 from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, feedback_state, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
@@ -364,6 +364,32 @@ def save_staff_feedback(ghost_post_id: GhostId, payload: StaffFeedbackInput):
                    if payload.label != "clear" else None)
         state = {**feedback_state(event), "action": draft_actions.perform(db, row, post) if row else None}
     return JSONResponse(state, headers={"Cache-Control": "private, no-store"})
+
+
+def require_editorial_memory_token():
+    if not os.getenv("APP_TOKEN", "").strip():
+        raise HTTPException(503, "Editorial memory authentication unavailable")
+
+
+@api.get("/preferences/editorial-memory", dependencies=[Depends(require_editorial_memory_token)])
+def inspect_editorial_memory():
+    with connect() as db:
+        state = editorial_memory.memory_status(db)
+        memory = (editorial_memory.memory_context(db, version_id=state["version_id"])
+                  if state["version_id"] is not None else None)
+    return JSONResponse({**state, "memory": memory,
+                         "character_count": len(memory["content"]) if memory else 0,
+                         "max_characters": editorial_memory.MAX_CHARACTERS,
+                         "rebuild_days": editorial_memory.REBUILD_DAYS},
+                        headers={"Cache-Control": "private, no-store"})
+
+
+@api.post("/preferences/editorial-memory/rebuild", dependencies=[Depends(require_editorial_memory_token)])
+def rebuild_editorial_memory():
+    with connect() as db, db.transaction():
+        requested = editorial_memory.request_rebuild(db)
+    return JSONResponse({**requested, "pending": True}, status_code=202,
+                        headers={"Cache-Control": "private, no-store"})
 
 
 @api.get("/preferences/calibration")

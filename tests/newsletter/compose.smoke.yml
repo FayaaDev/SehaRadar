@@ -114,6 +114,9 @@ services:
       retries: 15
 
 volumes:
+  editorial_memory:
+    name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_editorial_memory
+    external: false
   database:
     name: ${SMOKE_VOLUME_PREFIX:-epinews-smoke}_database
     external: false

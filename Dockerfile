@@ -7,7 +7,9 @@ FROM python:3.12.12-slim AS backend
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=dependencies /install /usr/local
-RUN useradd --uid 10001 --create-home epinews
+RUN useradd --uid 10001 --create-home epinews \
+    && mkdir -p /data/editorial-memory \
+    && chown epinews:epinews /data/editorial-memory
 COPY backend/newsletter/ ./newsletter/
 USER epinews
 EXPOSE 8000
