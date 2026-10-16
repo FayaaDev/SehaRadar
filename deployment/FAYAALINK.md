@@ -1,5 +1,10 @@
 # EpiNews on FayaaLink
 
+**Current worker state — 2026-10-16:** resumed after explicit user request following
+freshness deployment. Existing worker started with the deployed Compose/environment
+files; confirmed running, `SOURCE_MAX_AGE_DAYS=7`, zero restarts and no startup
+traceback after observation. Worker-held statements below record earlier checkpoints.
+
 ## Source freshness gate — deployed 2026-10-16, worker held
 
 User authorized deployment after the source/smoke checkpoint below. Deployed only

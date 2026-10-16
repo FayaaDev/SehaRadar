@@ -1,6 +1,6 @@
 # SehaRadar operators
 
-## Source freshness — deployed 2026-10-16, worker held
+## Source freshness — deployed 2026-10-16, worker resumed
 
 `SOURCE_MAX_AGE_DAYS=7` (positive integer) is independent of Jev. Article dates
 from today minus seven days through today are accepted, inclusive, using
@@ -36,7 +36,9 @@ volumes are preserved. The real check caches state at
 both to Compose and the check process. Smoke is stopped with its refreshed
 worker held. Normal Mac `epinews` remains stopped.
 
-Production deployment is now complete; the worker remains held by user request.
+Production deployment is complete; the user subsequently requested worker resumption.
+The existing worker is running with `SOURCE_MAX_AGE_DAYS=7`, zero restarts and no
+startup traceback after observation. The following evidence records the held checkpoint.
 Backup: `/srv/backups/epinews-freshness-20261016-131353`. Runtime hashes, value `7`,
 unchanged data/configuration fingerprints, health/auth/privacy and three restored
 bot announcement polls passed. Read-only checks verified all 21 undelivered stale
