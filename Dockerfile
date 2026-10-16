@@ -32,7 +32,6 @@ FROM python:3.12.12-slim AS edition
 ADD --checksum=sha256:b7004576007e4be9468ea7be92f38db1fd1cfc49d6d6948342a50a6806bdd3d7 https://codeload.github.com/TryGhost/Edition/tar.gz/ea97608b985137e8439e96776a57328702e5b81b /tmp/edition.tar.gz
 RUN mkdir /theme && tar -xzf /tmp/edition.tar.gz --strip-components=1 -C /theme
 COPY deployment/edition/ /adaptation/
-COPY docs/tham/*.woff2 /theme/assets/fonts/
 RUN python /adaptation/adapt.py /theme
 
 FROM edition AS epinews
@@ -50,7 +49,6 @@ COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
 COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-news.hbs deployment/weekly-navigation-v1.hbs deployment/weekly-citation-date-v1.hbs /opt/
 COPY deployment/feedback-bridge-v1.cjs deployment/install-feedback-v1.cjs deployment/epinews-feedback-v1.js deployment/epinews-feedback-v1.css /opt/
-COPY docs/brand/seharadar-logo-circle.png /opt/epiweeks-logo.png
 RUN chmod 755 /usr/local/bin/epinews-ghost
 ENTRYPOINT ["epinews-ghost"]
 CMD ["node", "current/index.js"]

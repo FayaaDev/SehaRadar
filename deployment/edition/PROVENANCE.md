@@ -10,6 +10,6 @@ Actual upstream theme: https://github.com/TryGhost/Edition
 
 Docker verifies the archive checksum and uses upstream's versioned compiled CSS/JS, templates, icons and images. No floating package install or reconstructed Edition layout. `adapt.py` applies checked template edits; the remaining files in this directory are the focused overlay. The packaged name is `edition-newsroom-ea97608`.
 
-Arabic labels, RTL document flow, local font, native pagination and empty-state copy are EpiNews adaptations. Membership prompts and member discussions are removed. Upstream attribution remains in the footer. Fonts are copied from the existing `frontend/fonts/` assets during the build; Edition's MIT license does not grant rights to those separately supplied fonts.
+Arabic labels, RTL document flow, system typography, native pagination and empty-state copy are EpiNews adaptations. Membership prompts and member discussions are removed. Upstream attribution remains in the footer. The obsolete `docs/tham/` fonts are no longer bundled.
 
 Startup installs this packaged directory into the persistent Ghost content volume, including existing volumes. Activate it once through Ghost Admin. Package updates replace this managed directory; make changes in this overlay rather than in the running volume. Other installed themes, uploaded images and Ghost settings are preserved.

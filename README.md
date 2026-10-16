@@ -64,12 +64,11 @@ Logo files are in [`docs/brand/`](docs/brand/):
 
 | File | Use |
 | --- | --- |
-| `seharadar-logo-circle.png` | Circle with transparent corners: website header, footer, documents, anywhere on a light or dark background |
 | `seharadar-logo-square.png` | Original square artwork: X and Instagram profile pictures (both platforms crop it to a circle themselves) |
 | `seharadar-logo-glow-transparent.png` | Navy removed, glow only: dark backgrounds only (it disappears on white) |
-| `favicon-32.png`, `favicon-64.png`, `apple-touch-icon-180.png` | Browser tab and phone home-screen icons; for Ghost → Settings → Design → Publication icon, upload `seharadar-logo-circle.png` (Ghost wants a square image of at least 60 px) |
+| `favicon-32.png`, `favicon-64.png`, `apple-touch-icon-180.png` | Browser tab and phone home-screen icons |
 
-The site theme already bundles the circle version. Fonts: Noto Naskh Arabic (SIL Open Font License), bundled with the theme.
+Fonts: Noto Naskh Arabic (SIL Open Font License), bundled with the theme.
 
 ## Repository layout
 

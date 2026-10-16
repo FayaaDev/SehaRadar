@@ -22,7 +22,7 @@ replace("default.hbs", '{{body_class}}', '{{> "public-body-class"}}')
 replace("default.hbs", '{{ghost_head}}', '{{ghost_head}}\n    <link rel="stylesheet" href="{{asset "css/newsroom-rtl.css"}}">')
 replace("default.hbs", '<div class="site">', '''<!--
 THESIS: Edition's quiet chronological publication, adapted for Arabic readers.
-OWN-WORLD: Upstream white canvas, fine rules, generous reading column, local Thmanyah Sans.
+OWN-WORLD: Upstream white canvas, fine rules, generous reading column, system typography.
 STORY: Browse dated news, read attributed articles, follow topics and adjacent posts.
 FIRST VIEWPORT: Edition masthead, publication description, featured stories and dated feed.
 FORM: User-pinned Edition; preserve upstream composition and responsive breakpoints.
@@ -113,8 +113,7 @@ del custom["email_signup_text"]
 assert (theme / "LICENSE").is_file()
 assert (theme / "assets/built/screen.css").stat().st_size > 10000
 assert (theme / "assets/built/main.min.js").stat().st_size > 10000
-assert (theme / "assets/fonts/thmanyahsans-Regular.woff2").is_file()
-assert (theme / "assets/fonts/thmanyahsans-Bold.woff2").is_file()
+assert "thmanyahsans" not in (theme / "assets/css/newsroom-rtl.css").read_text()
 for file in theme.rglob("*.hbs"):
     assert '{{post_class' not in file.read_text(), file
     assert '{{body_class' not in file.read_text() or file.name == 'public-body-class.hbs', file

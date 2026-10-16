@@ -1,21 +1,9 @@
 /* Edition composition remains upstream; this overlay handles Arabic reading. */
-@font-face {
-    font-family: "Thmanyah Sans";
-    src: url("../fonts/thmanyahsans-Regular.woff2") format("woff2");
-    font-weight: 400;
-    font-display: swap;
-}
-@font-face {
-    font-family: "Thmanyah Sans";
-    src: url("../fonts/thmanyahsans-Bold.woff2") format("woff2");
-    font-weight: 700;
-    font-display: swap;
-}
 :root {
-    --font-sans: "Thmanyah Sans", sans-serif;
-    --font-serif: "Thmanyah Sans", sans-serif;
-    --gh-font-heading: "Thmanyah Sans", sans-serif;
-    --gh-font-body: "Thmanyah Sans", sans-serif;
+    --font-sans: system-ui, sans-serif;
+    --font-serif: system-ui, sans-serif;
+    --gh-font-heading: system-ui, sans-serif;
+    --gh-font-body: system-ui, sans-serif;
     --secondary-text-color: #636363;
 }
 body { font-family: var(--font-sans); }

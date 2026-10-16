@@ -194,7 +194,7 @@ The historical admin reference above does not govern native Ghost Admin or publi
 The versioned adaptation lives in `deployment/edition/`; the build retains upstream templates, compiled CSS/JS, icons and MIT license. `newsroom-rtl.css` overlays rather than rebuilds that visual system:
 
 - Document direction is RTL; supported Ghost publication language is `ar`.
-- Locally hosted Thmanyah Sans Regular/Bold from `docs/tham/` supplies heading/body roles. Arabic tracking is zero, heading line height 1.5, and prose/excerpts 1.9.
+- System sans-serif supplies the base Edition heading/body roles; the obsolete `docs/tham/` fonts are no longer bundled. Arabic tracking is zero, heading line height 1.5, and prose/excerpts 1.9. The current production branding supplies its own separate font overlay.
 - Public ink follows Edition `#15171a` on white; muted metadata uses `#636363` for readability. Mobile menu/search targets are 44px with explicit separation.
 - Feed/calendar spacing and previous/next arrows follow reading direction. Tiny Slider keeps its physical LTR coordinate system with RTL article text. Code and the photo viewer remain isolated LTR; mixed-script article links use bidi isolation and wrap.
 - Native Arabic pagination remains usable without JavaScript; empty feeds explain that news will appear after publishing. Home, tag and author feeds use persisted Ghost content.

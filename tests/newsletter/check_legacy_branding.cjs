@@ -18,13 +18,16 @@ try {
     const first = fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8');
     assert(first.includes('Keep editor layout') && first.includes('EpiWeeks ©'));
     assert(!first.includes('manfathtech') && !first.includes('أحد منتجات منفذ'));
-    assert(fs.readFileSync(path.join(theme, 'partials/manfath-image.hbs'), 'utf8').includes('epiweeks-logo.png'));
+    for (const name of ['manfath-image', 'manfath-logo']) {
+        assert.equal(fs.readFileSync(path.join(theme, `partials/${name}.hbs`), 'utf8'), '{{asset "images/manfath-logo.png"}}');
+    }
+    assert(!fs.existsSync(path.join(theme, 'assets/images/epiweeks-logo.png')));
     assert.equal(run().status, 0);
     assert.equal(fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8'), first);
-    fs.writeFileSync(path.join(theme, 'default.hbs'), original);
-    fs.writeFileSync(path.join(theme, 'partials/manfath-logo.hbs'), 'Unknown editor modification');
+    const conflicting = original.replace('أحد منتجات منفذ', 'Unknown editor modification');
+    fs.writeFileSync(path.join(theme, 'default.hbs'), conflicting);
     assert.notEqual(run().status, 0);
-    assert.equal(fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8'), original);
+    assert.equal(fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8'), conflicting);
     console.log('Legacy branding: replacement, idempotency and conflict protection passed');
 } finally {
     fs.rmSync(theme, {recursive: true, force: true});
