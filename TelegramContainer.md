@@ -1,6 +1,6 @@
 # Seha-bot container migration plan
 
-Status: draft; implementation and production cutover are not authorized by this document.
+Status: implementation/config inclusion explicitly authorized by user on 2026-10-16, **with no container starts**. Disabled runtime integration is in `deployment/seha-bot/`; see its README for scoped evidence and blockers. Production cutover/state migration and runner activation are NOT authorized. Running-bot completion criteria below remain unaccepted.
 
 ## Goal and authorization
 

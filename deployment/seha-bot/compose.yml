@@ -1,0 +1,43 @@
+# Imported with extends by both repository and deployed EpiNews Compose.
+services:
+  seha-bot:
+    profiles: [seha-bot-cutover]
+    build:
+      context: ../..
+      dockerfile: deployment/seha-bot/Dockerfile
+    image: epinews-seha-bot:contained-v1
+    user: "10000:10000"
+    init: true
+    read_only: true
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    cpus: 2.0
+    mem_limit: 2g
+    stop_grace_period: 75s
+    environment:
+      # Literal denial, deliberately NOT interpolated from the production .env.
+      SEHA_BOT_START_APPROVED: "false"
+      HOME: /opt/data/profiles/seha-bot/home
+      HERMES_HOME: /opt/data/profiles/seha-bot
+      HERMES_WRITE_SAFE_ROOT: /opt/data
+      HERMES_SUPERVISED_CHILD: "1"
+      XDG_CACHE_HOME: /workspace/.cache
+      XDG_RUNTIME_DIR: /tmp/hermes-runtime
+      UV_CACHE_DIR: /workspace/.cache/uv
+      npm_config_cache: /workspace/.cache/npm
+      PYTHONDONTWRITEBYTECODE: "1"
+    working_dir: /workspace
+    volumes:
+      - seha_bot_state:/opt/data
+      - seha_bot_workspace:/workspace
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m,mode=1777
+      - /run:rw,nosuid,nodev,noexec,size=16m,uid=10000,gid=10000,mode=0700
+    networks: [seha_bot_isolated]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

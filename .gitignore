@@ -51,6 +51,19 @@ Thumbs.db
 # Backups
 *.backup
 *.bak
+# Private Hermes snapshots and any corresponding in-repository extraction.
+/hermes-backup-*.zip
+/hermes-backup-*/
+/hermes-backup/
+# Top-level private trees if an archive is accidentally unpacked at repo root.
+/profiles/
+/.hermes/
+/auth.json
+/state.db*
+/shared-state.db*
+/sessions/
+/memories/
+/cron/
 
 # Test coverage
 coverage/

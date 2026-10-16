@@ -48,6 +48,11 @@ x-app: &app
       condition: service_healthy
 
 services:
+  seha-bot:
+    extends:
+      file: deployment/seha-bot/compose.yml
+      service: seha-bot
+
   ghost-db:
     image: mysql:8.4.8
     restart: unless-stopped
@@ -198,7 +203,13 @@ services:
       timeout: 5s
       retries: 10
 
+networks:
+  seha_bot_isolated:
+    internal: true
+
 volumes:
+  seha_bot_state:
+  seha_bot_workspace:
   database:
     external: true
     name: newsroom_database
