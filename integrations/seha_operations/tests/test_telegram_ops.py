@@ -559,6 +559,83 @@ class OperationsTests(unittest.TestCase):
         with self.ops.db() as db:
             self.assertEqual(['uncertain'], [row[0] for row in db.execute('SELECT state FROM ops_telegram_proposals')])
 
+    def test_invalid_money_values_issue_no_controls_and_allow_correction(self):
+        from seha_ops.store import Store
+        cases = {
+            'confirmexpense': [('paid_on', '2026-10-160'), ('paid_on', None),
+                               ('payer', 'unknown'), ('evidence', ' ')],
+            'reimburse': [('paid_on', '2026-10-160'), ('amount', '-1'), ('amount', 5),
+                          ('currency', 'INVALID'), ('from_founder', 'unknown'),
+                          ('to_founder', 'Dab'), ('evidence', ' '), ('reference', ' ')],
+        }
+        for kind, invalid in cases.items():
+            for field, value in invalid:
+                with self.subTest(kind=kind, field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                    self.store = Store(Path(directory) / 'operations.sqlite3')
+                    self.ops = Operations(self.store, button=lambda text, **kw: NS(text=text, **kw), markup=lambda rows: rows)
+                    self.message = Message()
+                    self.update.effective_message = self.message
+                    invoice = self.store.add_expense(7123797904, vendor='offline fixture', invoice_id='validation', amount='11.01', currency='SAR')
+                    payload = (dict(expense_id=invoice['id'], payer='Fayaa', paid_on='2026-10-16', evidence='offline receipt')
+                               if kind == 'confirmexpense' else
+                               dict(from_founder='Dab', to_founder='Fayaa', amount='5.505', currency='SAR',
+                                    paid_on='2026-10-16', evidence='offline receipt', reference='validation'))
+                    before = self.store.read_state()
+                    self.command(kind, dict(payload, **{field:value}))
+                    self.assertTrue(all(child.markup is None for _, _, child in self.message.sent))
+                    self.assertEqual(before, self.store.read_state())
+                    with self.ops.db() as db:
+                        self.assertEqual(0, db.execute('SELECT COUNT(*) FROM ops_telegram_proposals').fetchone()[0])
+                        self.assertEqual(1, db.execute('SELECT COUNT(*) FROM audit').fetchone()[0])
+                    self.command(kind, payload)
+                    card, data = self.click_proposal()
+                    self.click_proposal(card=card, data=data)
+                    self.store = Store(self.store.path)
+                    self.assertEqual(kind == 'confirmexpense', self.store.list_expenses()[0]['payment_confirmed'])
+                    self.assertEqual(1 if kind == 'reimburse' else 0, len(self.store.list_reimbursements()))
+                    with self.ops.db() as db:
+                        self.assertEqual(['done'], [row[0] for row in db.execute('SELECT state FROM ops_telegram_proposals')])
+                        self.assertEqual(2, db.execute('SELECT COUNT(*) FROM audit').fetchone()[0])
+
+    def test_legacy_invalid_money_card_is_not_claimed_and_corrected_card_can_complete(self):
+        from seha_ops.store import Store
+        for kind in ('confirmexpense', 'reimburse'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                self.store = Store(Path(directory) / 'operations.sqlite3')
+                self.ops = Operations(self.store, button=lambda text, **kw: NS(text=text, **kw), markup=lambda rows: rows)
+                self.message = Message()
+                self.update.effective_message = self.message
+                invoice = self.store.add_expense(7123797904, vendor='offline fixture', invoice_id='legacy', amount='11.01', currency='SAR')
+                payload = (dict(expense_id=invoice['id'], payer='Fayaa', paid_on='2026-10-16', evidence='offline receipt')
+                           if kind == 'confirmexpense' else
+                           dict(from_founder='Dab', to_founder='Fayaa', amount='5.505', currency='SAR',
+                                paid_on='2026-10-16', evidence='offline receipt', reference='legacy'))
+                self.command(kind, payload)
+                card = self.message.sent[-1][2]
+                data = card.markup[0][0].callback_data
+                # Model an invalid pending card created by the previous implementation.
+                invalid = dict(payload, paid_on='2026-10-160')
+                card.text = card.text.replace('2026-10-16', '2026-10-160')
+                with self.ops.db() as db:
+                    db.execute('UPDATE ops_telegram_proposals SET payload=?', (self.ops.frozen(invalid),))
+                before = self.store.read_state()
+                self.store = Store(self.store.path)
+                self.ops = Operations(self.store, button=lambda text, **kw: NS(text=text, **kw), markup=lambda rows: rows)
+                self.click_proposal(card=card, data=data)
+                self.assertEqual(before, self.store.read_state())
+                with self.ops.db() as db:
+                    self.assertEqual(('pending', None), tuple(db.execute('SELECT state,callback_id FROM ops_telegram_proposals').fetchone()))
+                    self.assertEqual(1, db.execute('SELECT COUNT(*) FROM audit').fetchone()[0])
+                self.command(kind, payload)
+                corrected, corrected_data = self.click_proposal()
+                self.click_proposal(card=card, data=data)
+                self.click_proposal(card=corrected, data=corrected_data)
+                with self.ops.db() as db:
+                    self.assertEqual(['superseded', 'done'], [row[0] for row in db.execute('SELECT state FROM ops_telegram_proposals ORDER BY rowid')])
+                    self.assertEqual(2, db.execute('SELECT COUNT(*) FROM audit').fetchone()[0])
+                self.assertEqual(kind == 'confirmexpense', self.store.list_expenses()[0]['payment_confirmed'])
+                self.assertEqual(1 if kind == 'reimburse' else 0, len(self.store.list_reimbursements()))
+
     def test_newer_money_proposal_supersedes_old_details(self):
         self.command('expense', {'vendor':'host','invoice_id':'i1','amount':'11.01','currency':'SAR'})
         payload = {'expense_id':'expense-1','payer':'Fayaa','paid_on':'2026-10-16','evidence':'receipt'}

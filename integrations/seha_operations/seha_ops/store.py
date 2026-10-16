@@ -181,9 +181,9 @@ class Store:
             self._save(conn, 'expenses', record, actor_id, key)
         return record
 
-    def confirm_expense(self, actor_id, expense_id, **fields):
-        actor(actor_id)
-        self._allowed(fields, {'payer', 'paid_on', 'evidence', 'payment_confirmed'})
+    @staticmethod
+    def validate_expense_confirmation(fields):
+        Store._allowed(fields, {'payer', 'paid_on', 'evidence', 'payment_confirmed'})
         if fields.get('payment_confirmed', True) is not True:
             raise OpsError('Explicit payment confirmation required')
         if not {'payer', 'paid_on', 'evidence'} <= fields.keys():
@@ -192,6 +192,10 @@ class Store:
         date_value(fields['paid_on'], 'paid_on', required=True)
         if fields['payer'] not in ('Fayaa', 'Dab'):
             raise OpsError('Invalid payer')
+
+    def confirm_expense(self, actor_id, expense_id, **fields):
+        actor(actor_id)
+        self.validate_expense_confirmation(fields)
         with self._connection(write=True) as conn:
             row = conn.execute('SELECT data FROM expenses WHERE id=?', (expense_id,)).fetchone()
             if row is None:
@@ -210,10 +214,10 @@ class Store:
         with self._connection() as conn:
             return [json.loads(r[0]) for r in conn.execute('SELECT data FROM reimbursements ORDER BY rowid')]
 
-    def add_reimbursement(self, actor_id, **fields):
-        actor(actor_id)
+    @staticmethod
+    def validate_reimbursement(fields):
         allowed = {'from_founder', 'to_founder', 'amount', 'currency', 'paid_on', 'evidence', 'reference'}
-        self._allowed(fields, allowed)
+        Store._allowed(fields, allowed)
         if set(fields) != allowed:
             raise OpsError('All reimbursement fields required')
         record = dict(fields)
@@ -225,6 +229,11 @@ class Store:
         date_value(record['paid_on'], 'paid_on', required=True)
         text(record['evidence'], 'evidence', required=True)
         text(record['reference'], 'reference', limit=240, required=True)
+        return record
+
+    def add_reimbursement(self, actor_id, **fields):
+        actor(actor_id)
+        record = self.validate_reimbursement(fields)
         record.update(id=uuid.uuid4().hex, created_by=actor_id, created_at=now())
         with self._connection(write=True) as conn:
             self._save(conn, 'reimbursements', record, actor_id, record['reference'].strip().casefold())

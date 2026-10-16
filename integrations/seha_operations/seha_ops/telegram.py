@@ -8,6 +8,8 @@ import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from .store import Store
+
 CHAT_ID = -5042654924
 FOUNDERS = {7123797904: 'Fayaa', 242367638: 'Dab'}
 
@@ -72,11 +74,21 @@ class Operations:
         if any(self.event_key(kind, json.loads(prior['payload'])) == key for prior in previous):
             raise MoneyEventHeld(MONEY_HOLD_MESSAGE)
 
-    async def propose(self, message, actor, context, payload, kind='confirmexpense'):
+    @staticmethod
+    def validate_money_payload(kind, payload):
+        if kind not in ('confirmexpense', 'reimburse'):
+            raise ValueError('unknown proposal kind')
         required = ({'expense_id','payer','paid_on','evidence'} if kind == 'confirmexpense' else
                     {'from_founder','to_founder','amount','currency','paid_on','evidence','reference'})
         if not isinstance(payload, dict) or set(payload) != required:
             raise ValueError('invalid confirmation')
+        if kind == 'confirmexpense':
+            Store.validate_expense_confirmation({key:value for key, value in payload.items() if key != 'expense_id'})
+        else:
+            Store.validate_reimbursement(payload)
+
+    async def propose(self, message, actor, context, payload, kind='confirmexpense'):
+        self.validate_money_payload(kind, payload)
         snapshot = self.expense_snapshot(payload['expense_id']) if kind == 'confirmexpense' else ''
         text = ('تأكيد دفع — لا يتم تحويل أي مال. التأكيد يسجّل واقعة الدفع فقط.\n'
                 + kind + '\n' + self.frozen(payload) + '\nالفاتورة:\n' + snapshot)
@@ -119,6 +131,7 @@ class Operations:
                 return
             payload = json.loads(row['payload'])
             if action == 'confirm':
+                self.validate_money_payload(row['kind'], payload)
                 self.require_unheld_event(db, row['kind'], payload)
             if row['kind'] == 'confirmexpense' and row['snapshot'] != self.expense_snapshot(payload['expense_id']):
                 raise ValueError('stale invoice')
