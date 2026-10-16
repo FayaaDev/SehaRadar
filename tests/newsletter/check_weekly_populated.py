@@ -98,12 +98,23 @@ def news(admin, anon, base):
                     not any(t['slug'] == 'weekly-newsletter' for t in p['tags'])]
         for index in range(max(0, page_size + 1 - len(articles))):
             inventory.append(create('published', index))
+        same_day = (datetime.now(timezone.utc) - timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def publish_same_day():
+            draft = create('draft')
+            return publication.request(admin, 'PUT', draft['id'] + '/', params={'source': 'html', 'include': 'tags,authors'},
+                                       json={'posts': [{'updated_at': draft['updated_at'], 'status': 'published',
+                                                       'published_at': same_day.isoformat()}]})[0]
+
+        earlier_same_day = publish_same_day()
+        later_same_day = publish_same_day()
         # Re-read authoritative publication dates, including any disposable fixtures.
         inventory = publication.request(admin, 'GET', '', params={'filter': 'status:[published,draft,scheduled]',
-            'formats': 'html', 'include': 'tags,authors', 'limit': 'all', 'order': 'published_at desc'})
+            'formats': 'html', 'include': 'tags,authors', 'limit': 'all', 'order': 'published_at desc, updated_at desc'})
         articles = [p for p in inventory if p['status'] == 'published' and
                     not any(t['slug'] == 'weekly-newsletter' for t in p['tags'])]
         expected = [urlsplit(p['url']).path for p in articles]
+        assert expected.index(urlsplit(later_same_day['url']).path) < expected.index(urlsplit(earlier_same_day['url']).path)
         published_at = {urlsplit(p['url']).path: p['published_at'] for p in articles}
         excluded = [p for p in inventory if p not in articles]
         visited, seen, path = set(), [], '/news/'

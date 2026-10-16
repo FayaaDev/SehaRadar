@@ -7,7 +7,7 @@ const routes = originalRoutes ? yaml.load(originalRoutes) : {routes: null, taxon
 const collections = routes.collections || {};
 const weeklyCollection = collections['/weekly-newsletter/'] || collections['/'];
 delete collections['/'];
-const newsCollection = {permalink: '/{slug}/', template: 'news', filter: 'tag:-weekly-newsletter', order: 'published_at desc'};
+const newsCollection = {permalink: '/{slug}/', template: 'news', filter: 'tag:-weekly-newsletter', order: 'published_at desc, updated_at desc'};
 // Native collections provide public pagination without exposing the Content API.
 routes.collections = {
     '/news/': newsCollection,

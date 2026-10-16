@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const gscan = require(require.resolve('gscan', {paths: ['/var/lib/ghost/current']}));
+const yaml = require('/var/lib/ghost/current/node_modules/js-yaml');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epinews-theme-setting-'));
 const name = process.argv[3] || 'manfath-newsroom';
 const theme = path.join(root, 'content/themes', name);
@@ -38,6 +39,8 @@ function install() {
     if (name === 'edition-epinews-ea97608') delete expected.config.custom.publication_cover_style;
     install();
     assert.deepEqual(JSON.parse(fs.readFileSync(manifest, 'utf8')), expected);
+    const routes = yaml.load(fs.readFileSync(path.join(root, 'content/settings/routes.yaml'), 'utf8'));
+    assert.equal(routes.collections['/news/'].order, 'published_at desc, updated_at desc');
     if (name === 'edition-epinews-ea97608') assert.equal(fs.existsSync(path.join(theme, 'partials/cover.hbs')), false);
     const first = fs.readFileSync(manifest, 'utf8');
     const layout = fs.readFileSync(path.join(theme, 'default.hbs'), 'utf8');
