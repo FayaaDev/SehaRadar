@@ -505,6 +505,72 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(self.bot.get(page_path).status_code, 404)
         self.assertEqual(self.bot.post(page_path, json=self.payload()).status_code, 404)
 
+    def test_draft_list_excludes_historical_shared_votes_without_actions_and_preserves_history(self):
+        for index, (provenance, label) in enumerate(
+                (source, label) for source in ("staff", "telegram") for label in ("like", "ignore")):
+            post_id = f"{index + 1:024x}"
+            story = self.managed(post_id)
+            with connect() as db:
+                identity = {"ghost_staff_id": "a" * 24} if provenance == "staff" else {
+                    "telegram_user_id": 123, "telegram_chat_id": self.chat_id,
+                    "telegram_message_id": 456 + index, "telegram_callback_id": f"historical-{index}",
+                    "telegram_ghost_post_id": post_id}
+                write_feedback(db, story["id"], label, semantics_version=SEMANTICS_VERSION, **identity)
+        tables = ("newsletter_feedback_events", "newsletter_stories", "newsletter_jobs",
+                  "newsletter_publications", "newsletter_draft_actions", "newsletter_telegram_publications")
+        with connect() as db:
+            before = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() for table in tables}
+        self.assertEqual(len(before["newsletter_feedback_events"]), 4)
+        self.assertEqual(before["newsletter_draft_actions"], [])
+        self.assertEqual(before["newsletter_telegram_publications"], [])
+        posts = [post.copy() for post in self.posts]
+        for limit in (1, 20):
+            with self.subTest(limit=limit):
+                result = self.bot.get(f"/api/telegram/drafts?limit={limit}")
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.headers["cache-control"], "private, no-store")
+                self.assertEqual(result.json(), {"drafts": []})
+        with connect() as db:
+            for table, rows in before.items():
+                self.assertEqual(db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(), rows)
+        self.assertEqual(self.posts, posts)
+        self.assertTrue(all(call.method == "GET" for call in self.calls))
+
+    def test_draft_list_filters_current_shared_votes_before_ordered_limit(self):
+        older = self.managed("1" * 24, updated_at="2026-10-15T08:00:00Z")
+        newest = self.managed("2" * 24, updated_at="2026-10-15T10:00:00Z")
+        middle = self.managed("3" * 24, updated_at="2026-10-15T09:00:00Z")
+        liked = self.managed("4" * 24, updated_at="2026-10-15T12:00:00Z")
+        ignored = self.managed("5" * 24, updated_at="2026-10-15T11:00:00Z")
+        with connect() as db:
+            for story, previous, current in ((liked, "ignore", "like"), (ignored, "like", "ignore")):
+                write_feedback(db, story["id"], previous, ghost_staff_id="a" * 24)
+                write_feedback(db, story["id"], current, semantics_version=SEMANTICS_VERSION,
+                               telegram_user_id=123)
+        for limit, expected in ((1, [newest]), (2, [newest, middle]), (20, [newest, middle, older])):
+            with self.subTest(limit=limit):
+                result = self.bot.get(f"/api/telegram/drafts?limit={limit}")
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual([row["story_id"] for row in result.json()["drafts"]],
+                                 [story["id"] for story in expected])
+
+    def test_draft_list_latest_clear_or_mismatched_semantics_is_pending(self):
+        story = self.managed()
+        for previous in ("like", "ignore"):
+            for label, semantics in (("clear", SEMANTICS_VERSION), ("like", None),
+                                     ("ignore", "coverage-feedback-v0")):
+                with self.subTest(previous=previous, label=label, semantics=semantics):
+                    with connect() as db:
+                        write_feedback(db, story["id"], previous, ghost_staff_id="a" * 24)
+                        event = write_feedback(db, story["id"], label, semantics_version=semantics,
+                                               telegram_user_id=123)
+                    result = self.bot.get("/api/telegram/drafts?limit=1")
+                    self.assertEqual(result.status_code, 200, result.text)
+                    rows = result.json()["drafts"]
+                    self.assertEqual([row["story_id"] for row in rows], [story["id"]])
+                    self.assertEqual(rows[0]["feedback"], {"label": None, "event_id": event["event_id"]})
+                    self.assertIsNone(rows[0]["action"])
+
     def test_fresh_eligibility_and_ghost_failures_never_write(self):
         self.assertEqual(self.bot.get(self.path).status_code, 404)
         self.assertEqual(self.bot.post(self.path, json=self.payload()).status_code, 404)

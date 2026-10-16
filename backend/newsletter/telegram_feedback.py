@@ -173,9 +173,17 @@ def drafts(limit: Annotated[int, Query(ge=1, le=20)] = 5):
             JOIN newsletter_jobs j ON j.id=s.job_id WHERE p.ghost_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM newsletter_draft_actions a WHERE a.ghost_post_id=p.ghost_id)
             AND NOT EXISTS (SELECT 1 FROM newsletter_telegram_publications t WHERE t.ghost_post_id=p.ghost_id)""")}
-        posts = [post for post in posts if post["id"] in mappings and post["status"] == "draft"
-                 and post.get("type", "post") == "post"][:limit]
-        return private({"drafts": [draft(db, post, mappings[post["id"]]) for post in posts]})
+        pending = []
+        for post in posts:
+            if (post["id"] not in mappings or post["status"] != "draft"
+                    or post.get("type", "post") != "post"):
+                continue
+            item = draft(db, post, mappings[post["id"]])
+            if item["feedback"]["label"] is None:
+                pending.append(item)
+                if len(pending) == limit:
+                    break
+        return private({"drafts": pending})
 
 
 @router.get("/posts/{ghost_post_id}/feedback")
