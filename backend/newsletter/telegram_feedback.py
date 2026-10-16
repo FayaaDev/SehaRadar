@@ -1,4 +1,5 @@
 """Managed Ghost drafts, shared votes and human publication through Hermes."""
+from contextlib import nullcontext
 import hmac
 import os
 from typing import Annotated, Literal
@@ -165,9 +166,14 @@ def announcement_receipt(ghost_post_id: GhostId, payload: AnnouncementReceipt):
 
 
 @router.get("/drafts")
-def drafts(limit: Annotated[int, Query(ge=1, le=20)] = 5):
+def drafts(limit: Annotated[int, Query(ge=1, le=20)] = 5,
+           page: Annotated[int | None, Query(ge=1)] = None):
     posts = read_posts()
-    with connect() as db:
+    with connect() as db, (db.transaction() if page is not None else nullcontext()):
+        if page is not None:
+            # Mapping exclusions and latest feedback must see one DB snapshot,
+            # even when a human action commits while this full list is read.
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         mappings = {row["ghost_id"]: row for row in db.execute("""SELECT p.ghost_id,p.story_id,j.source_url
             FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
             JOIN newsletter_jobs j ON j.id=s.job_id WHERE p.ghost_id IS NOT NULL
@@ -181,9 +187,17 @@ def drafts(limit: Annotated[int, Query(ge=1, le=20)] = 5):
             item = draft(db, post, mappings[post["id"]])
             if item["feedback"]["label"] is None:
                 pending.append(item)
-                if len(pending) == limit:
+                if page is None and len(pending) == limit:
                     break
-        return private({"drafts": pending})
+        if page is None:
+            return private({"drafts": pending})
+        # Count and slice the same fully filtered, ordered Ghost read. Metadata is
+        # current for this request, not a frozen queue across later navigation.
+        total = len(pending)
+        start = (page - 1) * limit
+        return private({"drafts": pending[start:start + limit], "total": total,
+                        "page": page, "pages": max(1, (total + limit - 1) // limit),
+                        "page_size": limit, "has_more": start + limit < total})
 
 
 @router.get("/posts/{ghost_post_id}/feedback")

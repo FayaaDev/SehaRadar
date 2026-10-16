@@ -1,0 +1,3 @@
+# Preserve raw local verification evidence without committing generated logs.
+*
+!.gitignore

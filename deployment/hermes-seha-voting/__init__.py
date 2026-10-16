@@ -23,6 +23,9 @@ LABELS = {"like": "👍 يستحق", "ignore": "👎 لا يستحق"}
 FAILURE = "تعذّر تأكيد نتيجة الطلب. تحقّق من حالة المقال في Ghost؛ لا تُعِد إرسال الطلب."
 PUBLISH_FAILURE = "تعذّر تأكيد النشر. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ تحقّق من حالة المقال في Ghost."
 log = logging.getLogger(__name__)
+UPGRADE_UNAVAILABLE = "العدد الإجمالي والتنقّل غير متاحين: يلزم تحديث واجهة الخلفية. المعروض دفعة محدودة فقط؛ الإجمالي غير معروف."
+NAV_STALE = "انتهت صلاحية التنقّل أو تغيّرت القائمة. افتح /votes مجدداً."
+NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصويت أو نشر أو حذف. افتح /votes مجدداً."
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
 
 
@@ -178,6 +181,9 @@ class Voting:
         fd = os.open(self.database, os.O_CREAT | os.O_RDWR, 0o600)
         os.close(fd)
         with sqlite3.connect(self.database) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS navigation (nonce TEXT PRIMARY KEY, chat INTEGER NOT NULL, "
+                       "message INTEGER NOT NULL, bot INTEGER NOT NULL, actor INTEGER NOT NULL, "
+                       "page INTEGER NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS cards (nonce TEXT PRIMARY KEY, chat INTEGER NOT NULL, "
                        "message INTEGER NOT NULL, bot INTEGER NOT NULL, post TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS outbound (bot INTEGER NOT NULL, chat INTEGER NOT NULL, "
@@ -345,30 +351,156 @@ class Voting:
         if len(args) > 1 or (args and not re.fullmatch(r"(?:[1-9]|1[0-9]|20)", args[0])):
             await self.tell(message, "الاستخدام: /votes [1–20] (الافتراضي 5)")
             return
-        count = int(args[0]) if args else 5
+        await self.open_votes(update, context, int(args[0]) if args else 5)
+
+    @staticmethod
+    def listing(result, size, page=None):
+        keys = {"drafts"} if page is None else {"drafts", "total", "page", "pages", "page_size", "has_more"}
+        if (not isinstance(result, dict) or set(result) != keys
+                or not isinstance(result["drafts"], list) or len(result["drafts"]) > size):
+            raise ValueError("Invalid drafts")
+        items = [draft(item) for item in result["drafts"]]
+        if len({item["ghost_post_id"] for item in items}) != len(items):
+            raise ValueError("Duplicate drafts")
+        if page is not None:
+            if (any(type(result[k]) is not int for k in ("total", "page", "pages", "page_size"))
+                    or result["total"] < 0 or result["page"] != page or result["page_size"] != size
+                    or result["pages"] != max(1, (result["total"] + size - 1) // size)
+                    or type(result["has_more"]) is not bool
+                    or result["has_more"] != (page * size < result["total"])
+                    or len(items) != min(size, max(0, result["total"] - (page - 1) * size))
+                    or any(item["feedback"]["label"] is not None or item.get("action") is not None for item in items)):
+                raise ValueError("Invalid pagination")
+        return items
+
+    async def send_cards(self, message, context, items):
+        if not items:
+            await self.tell(message, "لا توجد مسودات متاحة للتصويت.")
+        for item in items:
+            nonce = secrets.token_hex(12)
+            sent = await message.reply_text(self.card(item), parse_mode=None, disable_web_page_preview=True)
+            if item.get("action") is not None:
+                continue
+            if not positive(sent.message_id):
+                raise ValueError("Invalid Telegram message")
+            with sqlite3.connect(self.database) as db:
+                db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (nonce, CHAT_ID, sent.message_id,
+                           context.bot.id, item["ghost_post_id"]))
+            await sent.edit_reply_markup(reply_markup=self.keyboard(nonce))
+
+    @staticmethod
+    def page_text(result):
+        return (f'تقييم الأخبار — الإجمالي المعلّق: {result["total"]}\n'
+                f'الصفحة: {result["page"]}/{result["pages"]} — حجم الصفحة: {result["page_size"]}\n'
+                'العدد لحظة القراءة؛ قد تتغيّر القائمة مع قرارات الأعضاء. التنقّل للقراءة فقط.')
+
+    def bind_navigation(self, context, message_id, actor, result, previous=None):
+        nonce = secrets.token_hex(12)
+        if not positive(message_id):
+            raise ValueError("Invalid Telegram message")
+        with sqlite3.connect(self.database) as db:
+            if previous is not None:
+                removed = db.execute("DELETE FROM navigation WHERE nonce=? AND chat=? AND bot=? AND actor=?",
+                                     (previous, CHAT_ID, context.bot.id, actor)).rowcount
+                if removed != 1:
+                    raise LookupError("Navigation superseded")
+            else:
+                db.execute("DELETE FROM navigation WHERE chat=? AND bot=? AND actor=?",
+                           (CHAT_ID, context.bot.id, actor))
+            db.execute("INSERT INTO navigation VALUES (?,?,?,?,?,?,?,?)", (
+                nonce, CHAT_ID, message_id, context.bot.id, actor, result["page"],
+                result["page_size"], result["pages"]))
+        buttons = []
+        if result["page"] > 1:
+            buttons.append(self.button("→ السابق", callback_data=f"seha_vote:nav:{nonce}:prev"))
+        if result["has_more"]:
+            buttons.append(self.button("التالي ←", callback_data=f"seha_vote:nav:{nonce}:next"))
+        return self.markup([buttons]) if buttons else None
+
+    async def open_votes(self, update, context, count=5):
+        """Native menu entrypoint: same membership checks; never call via model tool."""
+        if not await self.allowed(update, context):
+            return
+        message = update.callback_query.message if update.callback_query else update.effective_message
+        actor = update.callback_query.from_user if update.callback_query else update.effective_user
+        if type(count) is not int or not 1 <= count <= 20:
+            await self.tell(message, "الاستخدام: /votes [1–20] (الافتراضي 5)")
+            return
         try:
-            result = await self.request("GET", f"/api/telegram/drafts?limit={count}")
-            if (not isinstance(result, dict) or set(result) != {"drafts"}
-                    or not isinstance(result["drafts"], list) or len(result["drafts"]) > count):
-                raise ValueError("Invalid drafts")
-            items = [draft(item) for item in result["drafts"]]
-            if len({item["ghost_post_id"] for item in items}) != len(items):
-                raise ValueError("Duplicate drafts")
-            if not items:
-                await self.tell(message, "لا توجد مسودات متاحة للتصويت.")
-            for item in items:
-                nonce = secrets.token_hex(12)
-                sent = await message.reply_text(self.card(item), parse_mode=None, disable_web_page_preview=True)
-                if item.get("action") is not None:
-                    continue
-                with sqlite3.connect(self.database) as db:
-                    db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (nonce, CHAT_ID, sent.message_id,
-                               context.bot.id, item["ghost_post_id"]))
-                await sent.edit_reply_markup(reply_markup=self.keyboard(nonce))
+            result = await self.request("GET", f"/api/telegram/drafts?limit={count}&page=1")
+            if isinstance(result, dict) and set(result) == {"drafts"}:
+                self.listing(result, count)
+                # Explicit compatibility fallback: old backend can ignore unknown page.
+                legacy = await self.request("GET", f"/api/telegram/drafts?limit={count}")
+                items = self.listing(legacy, count)
+                await self.tell(message, UPGRADE_UNAVAILABLE)
+            else:
+                items = self.listing(result, count, 1)
+                sent = await message.reply_text(self.page_text(result), parse_mode=None,
+                                                disable_web_page_preview=True)
+                markup = self.bind_navigation(context, sent.message_id, actor.id, result)
+                if markup is not None:
+                    await sent.edit_reply_markup(reply_markup=markup)
+            await self.send_cards(message, context, items)
         except Exception:
             await self.tell(message, "تعذّر عرض المسودات. حاول مجدداً.")
 
+    async def navigate(self, update, context):
+        query = update.callback_query
+        with suppress(Exception):
+            await query.answer()
+        if not await self.allowed(update, context):
+            return
+        message = query.message
+        sender = getattr(message, "from_user", None)
+        data = query.data if isinstance(query.data, str) else ""
+        match = re.fullmatch(r"seha_vote:nav:([0-9a-f]{24}):(prev|next)", data)
+        if (not match or len(data.encode()) > 64
+                or not isinstance(query.id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", query.id)
+                or not positive(message.message_id)
+                or sender is None or sender.id != context.bot.id or sender.is_bot is not True):
+            return
+        nonce, direction = match.groups()
+        reservation = secrets.token_hex(12)
+        try:
+            with sqlite3.connect(self.database) as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT page,size,pages FROM navigation WHERE nonce=? AND chat=? "
+                                 "AND message=? AND bot=? AND actor=?", (nonce, CHAT_ID, message.message_id,
+                                 context.bot.id, query.from_user.id)).fetchone()
+                if row is not None:
+                    # Rotate to an unissued reservation before awaits. Duplicates are
+                    # inert; a new /votes can supersede this in-flight read safely.
+                    db.execute("UPDATE navigation SET nonce=? WHERE nonce=?", (reservation, nonce))
+            if row is None:
+                await self.tell(message, NAV_STALE)
+                return
+            page = row[0] + (1 if direction == "next" else -1)
+            if not 1 <= page <= row[2]:
+                await self.tell(message, NAV_STALE)
+                return
+            result = await self.request("GET", f"/api/telegram/drafts?limit={row[1]}&page={page}")
+            if isinstance(result, dict) and set(result) == {"drafts"}:
+                await self.tell(message, UPGRADE_UNAVAILABLE)
+                return
+            items = self.listing(result, row[1], page)
+            if page > result["pages"]:
+                await self.tell(message, NAV_STALE)
+                return
+            markup = self.bind_navigation(context, message.message_id, query.from_user.id, result,
+                                          previous=reservation)
+            await query.edit_message_text(self.page_text(result), reply_markup=markup,
+                                          parse_mode=None, disable_web_page_preview=True)
+            await self.send_cards(message, context, items)
+        except LookupError:
+            await self.tell(message, NAV_STALE)
+        except Exception:
+            await self.tell(message, NAV_FAILURE)
+
     async def callback(self, update, context):
+        if isinstance(update.callback_query.data, str) and update.callback_query.data.startswith("seha_vote:nav:"):
+            await self.navigate(update, context)
+            return
         query = update.callback_query
         # Ack before membership/network reads; this is not a persistence acknowledgement.
         with suppress(Exception):
@@ -514,6 +646,10 @@ def register(ctx):
         voting = Voting(home, origin, api, InlineKeyboardButton, InlineKeyboardMarkup)
         application.add_handler(CommandHandler("votes", voting.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
+        # Resolve this callable at menu-click time, after native factories are wired.
+        # Minimal test doubles may lack bot_data; PTB Application always provides it.
+        if hasattr(application, "bot_data"):
+            application.bot_data["seha_votes"] = voting.open_votes
         current = (application, adapter, voting)
         if ctx.profile_name == "seha-bot" and (task is None or task.done()):
             task = ctx.spawn_task(announcements_loop(), name="seha-draft-announcements")
