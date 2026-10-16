@@ -24,7 +24,7 @@ ENV/
 
 # Logs
 *.log
-
+.beads/interactions.jsonl
 # Dependencies
 node_modules/
 npm-debug.log*
