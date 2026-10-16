@@ -7,6 +7,8 @@ x-app: &app
   image: epinews-backend:local
   restart: unless-stopped
   env_file: .env.local
+  volumes:
+    - editorial_memory:/data/editorial-memory
   environment: &environment
     DATABASE_URL: postgresql://newsroom:${POSTGRES_PASSWORD:-newsroom-local}@database:5432/newsroom
     CHANGEDETECTION_URL: http://changedetection:5000
@@ -14,6 +16,7 @@ x-app: &app
     LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
     LLM_API_KEY: ${LLM_API_KEY:-}
     LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+    EDITORIAL_MEMORY_PATH: ${EDITORIAL_MEMORY_PATH:-/data/editorial-memory/EditorialMemory.md}
     IMAGE_BASE_URL: ${IMAGE_BASE_URL:-https://api.openai.com/v1}
     IMAGE_MODEL: ${IMAGE_MODEL:-gpt-image-2}
     IMAGE_API_KEY: ${IMAGE_API_KEY:-}
@@ -209,6 +212,7 @@ networks:
     internal: true
 
 volumes:
+  editorial_memory:
   seha_bot_state:
   seha_bot_workspace:
   database:

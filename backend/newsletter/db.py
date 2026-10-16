@@ -335,6 +335,74 @@ def initialize():
             DROP TRIGGER IF EXISTS newsletter_feedback_append_only ON newsletter_feedback_events;
             CREATE TRIGGER newsletter_feedback_append_only BEFORE UPDATE OR DELETE ON newsletter_feedback_events
                 FOR EACH ROW EXECUTE FUNCTION newsletter_feedback_append_only();
+            CREATE TABLE IF NOT EXISTS newsletter_editorial_memory_runs (
+                id bigserial PRIMARY KEY,
+                vote_cutoff bigint NOT NULL CHECK (vote_cutoff >= 0),
+                previous_version bigint,
+                rebuild boolean NOT NULL,
+                rebuild_requested bigint NOT NULL,
+                covered_event_ids bigint[] NOT NULL,
+                active_event_ids bigint[] NOT NULL,
+                input_event_ids bigint[] NOT NULL,
+                provider text NOT NULL,
+                model text NOT NULL,
+                prompt_version text NOT NULL,
+                status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','complete','superseded')),
+                cursor integer NOT NULL DEFAULT 0 CHECK (cursor >= 0),
+                summary text NOT NULL DEFAULT '' CHECK (char_length(summary) <= 2200),
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                available_at timestamptz NOT NULL DEFAULT now(),
+                error text,
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                completed_at timestamptz
+            );
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='newsletter_editorial_memory_runs'::regclass
+                        AND conname='newsletter_editorial_memory_runs_status_check'
+                        AND pg_get_constraintdef(oid) LIKE '%superseded%') THEN
+                    ALTER TABLE newsletter_editorial_memory_runs DROP CONSTRAINT IF EXISTS newsletter_editorial_memory_runs_status_check;
+                    ALTER TABLE newsletter_editorial_memory_runs ADD CONSTRAINT newsletter_editorial_memory_runs_status_check
+                        CHECK (status IN ('pending','complete','superseded'));
+                END IF;
+            END $$;
+            CREATE UNIQUE INDEX IF NOT EXISTS newsletter_editorial_memory_pending
+                ON newsletter_editorial_memory_runs((true)) WHERE status='pending';
+            CREATE TABLE IF NOT EXISTS newsletter_editorial_memory_versions (
+                id bigserial PRIMARY KEY,
+                run_id bigint NOT NULL UNIQUE REFERENCES newsletter_editorial_memory_runs(id),
+                content text NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2200 AND btrim(content) <> ''),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_editorial_memory_state (
+                id integer PRIMARY KEY CHECK (id=1),
+                version_id bigint REFERENCES newsletter_editorial_memory_versions(id),
+                rebuild_requested bigint NOT NULL DEFAULT 0,
+                completed_rebuild bigint NOT NULL DEFAULT 0,
+                rebuilt_at timestamptz,
+                artifact_error text
+            );
+            INSERT INTO newsletter_editorial_memory_state(id) VALUES (1) ON CONFLICT DO NOTHING;
+            CREATE OR REPLACE FUNCTION newsletter_editorial_memory_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF TG_OP='DELETE' OR TG_TABLE_NAME='newsletter_editorial_memory_versions' THEN
+                    RAISE EXCEPTION 'Editorial memory provenance is immutable';
+                END IF;
+                IF ROW(NEW.vote_cutoff,NEW.previous_version,NEW.rebuild,NEW.rebuild_requested,
+                       NEW.covered_event_ids,NEW.active_event_ids,NEW.input_event_ids,
+                       NEW.provider,NEW.model,NEW.prompt_version) IS DISTINCT FROM
+                   ROW(OLD.vote_cutoff,OLD.previous_version,OLD.rebuild,OLD.rebuild_requested,
+                       OLD.covered_event_ids,OLD.active_event_ids,OLD.input_event_ids,
+                        OLD.provider,OLD.model,OLD.prompt_version) OR OLD.status<>'pending' THEN
+                    RAISE EXCEPTION 'Editorial memory provenance is immutable';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_editorial_memory_frozen ON newsletter_editorial_memory_runs;
+            CREATE TRIGGER newsletter_editorial_memory_frozen BEFORE UPDATE OR DELETE ON newsletter_editorial_memory_runs
+                FOR EACH ROW EXECUTE FUNCTION newsletter_editorial_memory_frozen();
+            DROP TRIGGER IF EXISTS newsletter_editorial_memory_frozen ON newsletter_editorial_memory_versions;
+            CREATE TRIGGER newsletter_editorial_memory_frozen BEFORE UPDATE OR DELETE ON newsletter_editorial_memory_versions
+                FOR EACH ROW EXECUTE FUNCTION newsletter_editorial_memory_frozen();
             CREATE TABLE IF NOT EXISTS newsletter_publications (
                 story_id bigint PRIMARY KEY REFERENCES newsletter_stories(id),
                 integration_id uuid NOT NULL UNIQUE,

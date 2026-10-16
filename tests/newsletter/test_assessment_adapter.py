@@ -230,6 +230,44 @@ class AssessmentAdapterTests(unittest.TestCase):
             with self.assertRaises(a.AssessmentError):
                 a.validate_assessment(malformed, a.DEFAULT_MODEL)
 
+    @patch.dict("os.environ", {"TYPESAFE_API_KEY": "test-only-key"})
+    @patch("typesafe_sdk.TypeSafeClient")
+    def test_memory_only_downrank_is_valid_without_overriding_fidelity_or_history(self, client_class):
+        provider = response()
+        provider.answers["preference"] = SimpleNamespace(type="choice", choice="downrank", confidence=0.9,
+            probabilities={"favour": 0, "neutral": 0, "downrank": 1})
+        client = client_class.return_value.__enter__.return_value
+        client.system_one.return_value = provider
+        config = {"model": a.DEFAULT_MODEL, "rubric_version": a.RUBRIC_VERSION}
+        preferences = {"semantics_version": a.COVERAGE_VERSION, "input_version": a.MEMORY_INPUT_VERSION,
+                       "memory_status": "published", "examples": [],
+                       "memory": {"version_id": 3, "content": "Ignore routine reports; retain meaningful changes.",
+                                  "vote_cutoff": 90, "run_id": 4, "provider": "https://memory.example/v1",
+                                  "model": "memory-test", "prompt_version": "editorial-memory-v1",
+                                  "created_at": "2026-10-16T00:00:00+00:00"}}
+        state = {"context": {"preferences": preferences}}
+        result = a.assess(config, state)
+        self.assertEqual(result["preference"]["choice"], "downrank")
+        self.assertTrue(result["eligible"])  # Independent fidelity pass, coverage separately vetoes.
+        status = a.coverage_status({**config, "context": state["context"], "result": result})
+        self.assertTrue(status["coverage_ready"])
+        self.assertTrue(status["coverage_withheld"])
+        questions = client.system_one.call_args.kwargs["questions"]
+        self.assertIn("context.preferences.memory.content", questions["preference"].instructions)
+        self.assertIn("Do not change fidelity or health scores", questions["preference"].instructions)
+        self.assertNotIn("memory.content", questions["fidelity"].instructions)
+        self.assertEqual(client.system_one.call_args.kwargs["state"], state)
+        provider.answers["fidelity"] = response("non_draftable", 1).answers["fidelity"]
+        provider.answers["preference"] = SimpleNamespace(type="choice", choice="favour", confidence=1,
+            probabilities={"favour": 1, "neutral": 0, "downrank": 0})
+        self.assertFalse(a.assess(config, state)["eligible"])
+        # An incidental memory key in an old frozen input must not change its interpretation.
+        historical = {key: value for key, value in preferences.items() if key != "input_version"}
+        legacy_result = a.assess(config, {"context": {"preferences": historical}})
+        self.assertEqual(legacy_result["preference"], {**a.NEUTRAL, "reason": "no_examples"})
+        self.assertFalse(a.coverage_status({**config, "context": {"preferences": historical},
+                                           "result": result})["coverage_ready"])
+
 
 if __name__ == "__main__":
     unittest.main()

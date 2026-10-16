@@ -5,6 +5,7 @@ import json
 EXAMPLE_BYTES = 8000
 EXAMPLE_LIMIT = 12
 COVERAGE_VERSION = "coverage-feedback-v1"
+MEMORY_INPUT_VERSION = "editorial-memory-v1"
 PREFERENCE = {
     "favour": "The saved like/ignore examples suggest the editor would favour this story.",
     "neutral": "Examples give no clear editorial preference for this story.",
@@ -15,12 +16,15 @@ NEUTRAL = {"choice": "neutral", "confidence": 1.0,
 
 
 def preference_examples(db, *, cutoff, exclude_story_ids=(), limit=EXAMPLE_LIMIT,
-                        byte_budget=EXAMPLE_BYTES, semantics_version=None):
+                        byte_budget=EXAMPLE_BYTES, semantics_version=None, use_memory=False):
     """Latest active labels as of cutoff, newest per label, balanced within bounds.
 
     Return JSON-compatible cutoff/examples/omitted; each example carries the label's
     frozen article snapshot, never current mutable story text. Clear removes an example.
     """
+    if use_memory:
+        return preference_context(db, cutoff=cutoff, exclude_story_ids=exclude_story_ids,
+                                  semantics_version=semantics_version, limit=limit, byte_budget=byte_budget)
     context = {"cutoff": cutoff.isoformat(), "examples": [], "omitted": 0}
     if semantics_version is not None:
         context["semantics_version"] = semantics_version
@@ -60,3 +64,47 @@ def preference_tier(preference):
     if not preference or preference.get("confidence", 0) < 0.7:
         return 1
     return {"favour": 0, "neutral": 1, "downrank": 2}.get(preference.get("choice"), 1)
+
+
+def preference_context(db, *, cutoff, exclude_story_ids=(), semantics_version=COVERAGE_VERSION,
+                       limit=EXAMPLE_LIMIT, byte_budget=EXAMPLE_BYTES):
+    """Freeze published DB memory, falling back to coverage examples before publication.
+
+    A cumulative summary cannot be redacted per story. Omit the whole version if
+    its active evidence includes an excluded story, rather than leak its own label.
+    Failed/pending refreshes leave the last published version authoritative at cutoff.
+    """
+    # Memory's feedback writer imports assessment; resolve after module initialization.
+    from newsletter.editorial_memory import memory_context
+
+    # The caller may have spent time reading Ghost since capturing cutoff. Bound
+    # history by the published pointer and timestamp, not the pointer's current value.
+    version = db.execute("""SELECT v.id FROM newsletter_editorial_memory_versions v
+        JOIN newsletter_editorial_memory_runs r ON r.id=v.run_id
+        JOIN newsletter_editorial_memory_state s ON s.id=1 AND v.id<=s.version_id
+        WHERE r.status='complete' AND v.created_at<=%s AND NOT EXISTS (
+            SELECT 1 FROM newsletter_feedback_events e
+            WHERE e.id=ANY(r.active_event_ids) AND e.created_at>%s)
+        ORDER BY v.created_at DESC,v.id DESC LIMIT 1""", (cutoff, cutoff)).fetchone()
+    memory = memory_context(db, version_id=version["id"]) if version else None
+    status = "published" if memory else "not_published"
+    excluded_version = None
+    if memory and exclude_story_ids and db.execute("""SELECT 1
+        FROM newsletter_editorial_memory_runs r JOIN newsletter_feedback_events e
+        ON e.id=ANY(r.active_event_ids) WHERE r.id=%s AND e.story_id=ANY(%s::bigint[])
+        LIMIT 1""", (memory["run_id"], list(exclude_story_ids))).fetchone():
+        status, excluded_version, memory = "excluded_self", memory["version_id"], None
+    context = ({"cutoff": cutoff.isoformat(), "examples": [], "omitted": 0,
+                "semantics_version": COVERAGE_VERSION} if memory else
+               preference_examples(db, cutoff=cutoff, exclude_story_ids=exclude_story_ids,
+                                   semantics_version=semantics_version, limit=limit, byte_budget=byte_budget))
+    return {**context, "input_version": MEMORY_INPUT_VERSION, "memory": memory,
+            "memory_status": status, "excluded_memory_version_id": excluded_version}
+
+
+def has_preference_evidence(context):
+    """Historical inputs without the memory marker retain example-only semantics."""
+    return bool(context.get("examples") or (
+        context.get("input_version") == MEMORY_INPUT_VERSION
+        and context.get("memory_status") == "published"
+        and isinstance(context.get("memory"), dict) and context["memory"].get("content")))

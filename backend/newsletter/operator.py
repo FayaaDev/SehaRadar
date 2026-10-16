@@ -69,7 +69,8 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--base-url", default=os.getenv("EPINEWS_OPERATOR_URL", "http://localhost:8080"))
     commands = p.add_subparsers(dest="command", required=True)
-    for name in ("status", "sources", "topics", "stories", "jobs", "calibration", "digests", "sync", "digest-prepare"):
+    for name in ("status", "sources", "topics", "stories", "jobs", "calibration", "digests", "sync", "digest-prepare",
+                 "editorial-memory", "editorial-memory-rebuild"):
         commands.add_parser(name)
     for name in ("story", "assessment", "events", "generation-retry", "publication-retry", "topic-delete"):
         commands.add_parser(name).add_argument("id", type=positive_id)
@@ -98,7 +99,8 @@ def execute(args):
     name = args.command
     payload = None
     method = "GET"
-    path = {"topics": "columns", "calibration": "preferences/calibration"}.get(name, name)
+    path = {"topics": "columns", "calibration": "preferences/calibration",
+            "editorial-memory": "preferences/editorial-memory"}.get(name, name)
     if name in ("story", "assessment"):
         rows = request(args.base_url, "GET", "stories")
         row = next((row for row in rows if row["id"] == args.id), None)
@@ -111,6 +113,8 @@ def execute(args):
         return row
     if name == "events":
         path = f"jobs/{args.id}/events"
+    elif name == "editorial-memory-rebuild":
+        method, path = "POST", "preferences/editorial-memory/rebuild"
     elif name in ("sync", "digest-prepare"):
         method, path = "POST", "sync" if name == "sync" else "digests"
     elif name == "source-add":

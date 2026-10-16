@@ -316,6 +316,196 @@ Compose loads it server-side. The browser receives no credentials.
 `/api/staff/weekly` are retired with 410. Use native Ghost editorial views.
 Public news, latest issue and weekly archive routing remain unchanged.
 
+### Cumulative editorial memory
+
+```sh
+python3 -m newsletter.operator editorial-memory
+python3 -m newsletter.operator editorial-memory-rebuild
+```
+
+These use operator `APP_TOKEN` authentication at `GET /api/preferences/editorial-memory`
+and `POST /api/preferences/editorial-memory/rebuild`. Inspection returns the current
+Markdown and immutable version/run provenance (provider, model, prompt version, creation
+time and processed vote cutoff), Unicode character count including headings/whitespace
+(maximum 2200), pending work, batch progress and credential-safe failure status. Before
+first publication, memory is null and character count is zero. Responses are private,
+no-store; the Telegram scoped token does not grant operator access.
+
+The worker advances one bounded memory batch per tick, after generation processing.
+Full-history rebuild is due **7 days after the last completed full rebuild**; it uses
+the same validated publication path as bootstrap and incremental updates. The rebuild
+command returns HTTP 202 with `pending=true`: it queues work without calling a model
+or changing votes, Ghost actions or delivery identities. A held worker or missing
+`LLM_*` configuration leaves work pending. Repeated requests coalesce; a request during
+an active build survives for a subsequent rebuild. Every run freezes its vote cutoff;
+later events remain pending. A database advisory lock serializes publication. Provider
+failure preserves the last valid version and progress, with 30-second exponential
+retry backoff capped at one hour. Inspect before repeating an uncertain request.
+
+If a pending run's provider URL, model or prompt version differs from current
+configuration, the next configured tick marks it `superseded` and freezes a new
+full-history rebuild under the current configuration and a fresh committed cutoff.
+The superseded run, inputs and partial progress remain audit evidence; the last
+published version remains authoritative until replacement completes. Missing
+configuration holds work. Do not restore obsolete settings or reset SQL progress
+to unblock rollover. An idle published version is not replaced merely by changing
+configuration; request a rebuild for immediate refresh. Assessment/digest inputs
+select a version published by their frozen cutoff with no later-dated active
+evidence, rather than accidentally consuming a version published during a slow read.
+
+Backend and worker share the Compose `editorial_memory` named volume mounted at
+`/data/editorial-memory`. `EDITORIAL_MEMORY_PATH` defaults to
+`/data/editorial-memory/EditorialMemory.md`; keep overrides within that mount (or
+explicitly provide another persistent shared mount). PostgreSQL versions, runs, state
+and immutable feedback evidence are authoritative; Markdown is an atomically replaced
+cache. Back up PostgreSQL with the existing coordinated writer-stopped backup, and
+include the named volume as a convenience copy. Restore PostgreSQL first; the next
+worker tick repairs a missing/stale file from its current validated database version,
+even without provider credentials. A file repair failure reports `artifact_error`;
+fix volume permissions/path and allow another tick. Never recover by editing the file,
+clearing cutoffs, deleting versions or resetting feedback. Volume loss alone does not
+require an LLM rebuild; loss of authoritative history cannot be recovered from the
+Markdown file alone. Preserve the volume across container recreation.
+
+This cumulative full-history memory supersedes earlier recent-only examples and
+no-memory guidance for editorial learning. Recent examples may remain supplementary;
+they do not replace cumulative memory or authorize historical vote-action backfill.
+
+#### Isolated acceptance — 2026-10-16, source only
+
+The implementation owner reported the final baked-image regression suite:
+**422 tests, OK, three skipped, 59 seconds**, including configuration-rollover and
+cutoff review fixes. Final backend image is
+`sha256:2763ff6f2efa468f515996d36a1b922e621f65127445ed1395e6edf3e63659fc`.
+Backend recreation and held-worker refresh to that image passed stored checkpoint
+verification in both backend and a one-off worker, plus backend/UI health and
+operator-memory auth/provenance/count/no-store checks. Anonymous, wrong-token and
+scoped Telegram-token GET/rebuild requests returned 401 without mutation.
+
+`tests/newsletter/check_editorial_memory_real.py` acceptance evidence:
+
+- 45 events aged 120 days, three actual HTTP batches, both labels, 16 recurring
+  procurement ignores and a meaningful-change like; old evidence and frozen
+  snapshots survive incremental updates and multibatch correction/clear rebuilds.
+- Actual HTTP 503, invalid whitespace, bounded condensation failure, retry backoff,
+  exact 2200-code-point Arabic/emoji/combining-mark/trailing-whitespace output and
+  untruncated 2201-character condensation input; last valid DB/file preserved.
+- Concurrent processors/votes/rebuild requests, committed-cutoff ordering and
+  actual SIGKILL during an HTTP request; durable retry and lock recovery passed.
+- Real HTTP staff API, native Ghost session bridge and Telegram API: six accepted
+  actions (three publish, three permanent delete), saved edits and delivery mappings
+  unchanged, replay/conflict/refusal/no-recreation and uncertain Page reconciliation.
+  Thirteen feedback events and seven action rows (six terminal, one uncertain Page)
+  supplied seven active events to the memory HTTP provider. A real Jev SDK HTTP
+  request received the exact published memory; validated assessment/withholding passed.
+- PostgreSQL/MySQL/Ghost/backend/UI recreation preserved native posts/deletion,
+  delivery/action history, DB/file memory and frozen assessments. Comparisons exclude
+  related author clocks and membership-tier `updated_at`, not post editorial fields;
+  raw checkpoints remain retained. Missing/corrupt-file repair and real filesystem
+  failure handling passed.
+- Canonical `smoke.py` ingestion passed with actual ChangeDetection/worker captures,
+  synthetic classifier/provider, failure/retry/retirement, deduplication, auth,
+  admin/assets and retired-mutation checks. The worker ran only for this processing.
+  This was the ingestion segment, not the build-owning full `run_smoke.sh` runner.
+
+The full deterministic run was repeated on fresh `*_newimage_state` and
+`*_newimage_memory` volumes, without root execution or manual ownership changes:
+57 events, 13 versions, 30 captured HTTP requests. Fresh-volume UID10001 write checks
+passed; Dockerfile creation/chown of `/data/editorial-memory` resolves the original
+root-owned-volume failure for new volumes. Existing volumes with incorrect ownership
+still need explicit permission repair. Final-image replay preserved both this run and
+the original run; their artifact SHA256 is
+`dff8c52c0a68ce0bd8dd42a7c2a27867427c0c629c982fb70c4ade4135753ccc`.
+The handler artifact SHA256 is
+`36796c4475060bd55940108b7c1df3db72c1d4aad97dba721bf67669cc18b372`.
+
+All resources use project `epinews-smoke`, prefix
+`epinews-smoke-editorial-memory-20261016-r3`. In its `*_smoke_state` volume,
+`/home/epinews/editorial-memory-real/` retains `checkpoint.json`, `requests.jsonl`,
+`handlers.json`, `handlers-requests.jsonl`, `results.log` and
+`ingestion-f1749fc0030d473cbfe34def424088ab.log`. Dedicated smoke owner/integration
+caches in that directory are mode0600; never print them. The ordinary and handler
+artifacts are at `/data/editorial-memory/EditorialMemory.md` and
+`/data/editorial-memory/handlers/EditorialMemory.md`. Fresh-run evidence uses volumes
+`${SMOKE_VOLUME_PREFIX}_newimage_state` and `${SMOKE_VOLUME_PREFIX}_newimage_memory`
+with the same internal checkpoint/artifact paths. Earlier failed-run volumes remain.
+
+These deterministic rules prove transport, provenance, persistence and recovery,
+not live-model semantic learning/effectiveness. Jev's hard-coded base URL alone was
+redirected; SDK serialization/HTTP/validation were real. Telegram transport/group UI
+was not contacted. Handler fixtures were natively created and recorded as delivered;
+this does not establish a new automatic generation-to-Ghost delivery cycle. Ghost
+used the retained image and current read-only bridge/assets, without a Ghost build.
+No production rollout, commit or issue closure was authorized by this acceptance.
+
+##### Reproduce retained verification
+
+From the editorial-memory worktree, use this same explicit temporary overlay. It
+avoids the absent worktree `.env.local`; `serve` reads only the protected smoke
+integration cache. The baked backend code is used, with the repository mounted
+read-only at `/workspace` for tests. Do not run `run`, `handlers` or `handlers-setup`
+again against retained fixtures; use verification modes below.
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-editorial-memory-20261016-r3
+smoke_memory() {
+  docker compose -p epinews-smoke -f docker-compose.yml \
+    -f tests/newsletter/compose.smoke.yml -f /dev/stdin "$@" <<'YAML'
+services:
+  backend:
+    env_file: !reset []
+    command: [python, /checks/check_editorial_memory_real.py, serve]
+    environment:
+      SMOKE_VOLUME_PREFIX: epinews-smoke-editorial-memory-20261016-r3
+    volumes: !override
+      - editorial_memory:/data/editorial-memory
+      - smoke_state:/home/epinews
+      - ./tests/newsletter:/checks:ro
+      - .:/workspace:ro
+  worker:
+    env_file: !reset []
+    environment:
+      SMOKE_VOLUME_PREFIX: epinews-smoke-editorial-memory-20261016-r3
+      EDITORIAL_MEMORY_PATH: /data/editorial-memory/handlers/EditorialMemory.md
+    volumes: !override
+      - editorial_memory:/data/editorial-memory
+      - smoke_state:/home/epinews
+      - ./tests/newsletter:/checks:ro
+      - .:/workspace:ro
+  ghost:
+    env_file: !reset []
+    volumes:
+      - ./deployment/feedback-bridge-v1.cjs:/opt/feedback-bridge-v1.cjs:ro
+      - ./deployment/install-feedback-v1.cjs:/opt/install-feedback-v1.cjs:ro
+      - ./deployment/epinews-feedback-v1.js:/opt/epinews-feedback-v1.js:ro
+      - ./deployment/epinews-feedback-v1.css:/opt/epinews-feedback-v1.css:ro
+YAML
+}
+smoke_memory up -d --no-deps --no-build --wait database ghost-db ghost backend ui
+smoke_memory up --no-start --no-deps --no-build --force-recreate worker
+smoke_memory exec -T backend python /checks/check_editorial_memory_real.py verify
+smoke_memory exec -T backend python /checks/check_editorial_memory_real.py handlers-verify
+smoke_memory exec -T backend python /checks/check_editorial_memory_real.py endpoints
+smoke_memory run --rm --no-deps worker sh -c \
+  'python /checks/check_editorial_memory_real.py verify && python /checks/check_editorial_memory_real.py handlers-verify'
+
+# Verify the separate fresh-image checkpoint on the same retained PostgreSQL.
+docker run --rm --network epinews-smoke_default \
+  -e DATABASE_URL=postgresql://epinews:smoke-postgres@database:5432/epinews \
+  -e SMOKE_VOLUME_PREFIX -e PYTHONPATH=/app:/checks \
+  -v "$PWD/tests/newsletter:/checks:ro" \
+  -v "${SMOKE_VOLUME_PREFIX}_newimage_state:/home/epinews" \
+  -v "${SMOKE_VOLUME_PREFIX}_newimage_memory:/data/editorial-memory" \
+  epinews-smoke-backend:local python /checks/check_editorial_memory_real.py verify
+
+# End with all smoke services stopped, preserving containers and every volume.
+smoke_memory stop
+smoke_memory ps -a
+```
+
+Final acceptance ends with all smoke services stopped and the refreshed worker
+Created/held. The normal Mac stack and production remain untouched.
+
 ### Explicit feedback, calibration and weekly drafts
 
 ```sh
