@@ -160,7 +160,7 @@ backlogs over 20, bot-scoped persistence, connection guards, factory rewiring an
 native supervised-task cancellation. These are synthetic checks; actual Ghost
 finish-transaction insertion is verified separately by the backend/end-to-end suite.
 
-Native compatibility inspected on FireLink: plugin manifest plus `register(ctx)`,
+Native compatibility inspected on Fayaalink: plugin manifest plus `register(ctx)`,
 `ctx.register_platform_handler('telegram', factory)`, factory `(application,
 adapter)`, PTB `CommandHandler` and pattern-scoped `CallbackQueryHandler` in
 default group 0. Installed Hermes declares version `0.0.0`, PTB `22.8`; its

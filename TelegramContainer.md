@@ -72,7 +72,7 @@ Because the bot has no host Docker socket, provide test execution through a sepa
 6. The runner performs the project's coordinated backup procedure, deploys only the affected EpiNews services, and verifies service health, public pages and privacy boundaries. Backup exceptions require an explicit operator instruction for that deployment.
 7. Record revision, authorizing identity, deployment time, backup reference and verification outcome. On failure, report clearly and follow the authorized recovery procedure; do not silently broaden permissions or deploy another revision.
 
-On FireLink, preserve the canonical source path `/srv/apps/source/SehaRadar` and build/Compose working directory `/srv/docker/epinews`. Supply the deployed root Compose, overlay Compose and private environment files explicitly. Validate the revision's build/deployment inputs: bot-editable Compose files and Dockerfiles must not become a route to privileged host access. Keep runner policy and privileged orchestration host-owned and independently controlled.
+On Fayaalink, preserve the canonical source path `/srv/apps/source/SehaRadar` and build/Compose working directory `/srv/docker/epinews`. Supply the deployed root Compose, overlay Compose and private environment files explicitly. Validate the revision's build/deployment inputs: bot-editable Compose files and Dockerfiles must not become a route to privileged host access. Keep runner policy and privileged orchestration host-owned and independently controlled.
 
 Do not expose unrestricted SSH, `sudo`, Docker management, database administration or generic command execution through the deployment interface. Preserve unrelated services, volumes, content, publication markers and the existing worker configuration.
 
