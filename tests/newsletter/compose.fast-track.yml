@@ -1,0 +1,17 @@
+# Layer after compose.smoke.yml; reuse retained infrastructure images.
+services:
+  backend:
+    environment:
+      SMOKE_VOLUME_PREFIX: ${SMOKE_VOLUME_PREFIX}
+      EPINEWS_TELEGRAM_FEEDBACK_TOKEN: smoke-telegram-token
+      EPINEWS_TELEGRAM_CHAT_ID: "-123456"
+    volumes:
+      - ./tests/newsletter:/checks:ro
+  ghost:
+    volumes:
+      - ./deployment/weekly-access-v1.cjs:/opt/epinews-weekly-access-v1.cjs:ro
+      - ./deployment/feedback-bridge-v1.cjs:/opt/epinews-feedback-bridge-v1.cjs:ro
+      - ./deployment/epinews-feedback-v1.js:/opt/epinews-feedback-v1.js:ro
+      - ./deployment/epinews-feedback-v1.css:/opt/epinews-feedback-v1.css:ro
+  fixture:
+    command: [python, /checks/check_fast_track_real.py, fixture]

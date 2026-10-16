@@ -72,20 +72,23 @@ def screen(db, job, token):
     return False
 
 
-def process_one(job_id=None):
+def process_one(job_id=None, *, fast_track_only=False):
     with connect() as db:
         recover_claims(db)
         if not llm_configured():
             return False
         token = uuid4()
         with db.transaction():
-            job = db.execute("""SELECT j.* FROM newsletter_jobs j
-                JOIN newsletter_sources s ON s.id=j.source_id
-                WHERE j.status IN ('pending','failed') AND j.available_at <= now() AND s.enabled AND s.present
-                AND (NOT s.article_mode OR j.article_url IS NOT NULL)
+            job = db.execute("""SELECT j.*,j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
+                    WHERE f.job_id=j.id AND f.policy='telegram-source-v1') AS fast_track
+                FROM newsletter_jobs j LEFT JOIN newsletter_sources s ON s.id=j.source_id
+                WHERE j.status IN ('pending','failed') AND j.available_at <= now()
+                AND ((%s AND j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
+                    WHERE f.job_id=j.id AND f.policy='telegram-source-v1'))
+                    OR (NOT %s AND s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
                 AND j.attempts < %s AND (%s::bigint IS NULL OR j.id=%s)
                 ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""",
-                             (MAX_GENERATION_ATTEMPTS, job_id, job_id)).fetchone()
+                             (fast_track_only, fast_track_only, MAX_GENERATION_ATTEMPTS, job_id, job_id)).fetchone()
             if job is None:
                 return False
             db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+1,
@@ -101,21 +104,24 @@ def process_one(job_id=None):
                     saved = db.execute("""UPDATE newsletter_jobs j SET raw_content=%s,
                         source_url=%s,source_title=%s,source_published_at=%s,
                         captured_at=statement_timestamp(),article_captured_at=statement_timestamp()
-                        FROM newsletter_sources s WHERE j.id=%s AND j.claim_token=%s
+                        WHERE j.id=%s AND j.claim_token=%s
                         AND j.status='processing' AND j.lease_until>clock_timestamp()
-                         AND s.id=j.source_id AND s.enabled AND s.present
+                         AND (%s OR EXISTS (SELECT 1 FROM newsletter_sources s
+                             WHERE s.id=j.source_id AND s.enabled AND s.present))
                         RETURNING j.raw_content,j.source_url,j.source_title,j.source_published_at,j.captured_at,j.article_captured_at""",
                                        (page["text"].replace("\x00", "\ufffd"), page["url"],
-                                        page["title"][:500], page["source_published_at"], job["id"], token)).fetchone()
+                                         page["title"][:500], page["source_published_at"], job["id"], token,
+                                         job["fast_track"])).fetchone()
                     if saved is None:
                         return True
                     record_event(db, job["id"], "capture_saved")
                     db.execute("""UPDATE newsletter_sources SET last_capture=GREATEST(last_capture,%s)
                         WHERE id=%s""", (saved["article_captured_at"], job["source_id"]))
                 job.update(saved)
-            require_fresh_source(job["source_published_at"])
-            if screen(db, job, token):
-                return True
+            if not job["fast_track"]:
+                require_fresh_source(job["source_published_at"])
+                if screen(db, job, token):
+                    return True
             columns = db.execute("SELECT id,name,description FROM newsletter_columns ORDER BY id").fetchall()
             with db.transaction():
                 owned = db.execute("""SELECT id FROM newsletter_jobs
@@ -125,17 +131,23 @@ def process_one(job_id=None):
                     return True
                 record_event(db, job["id"], "llm_started", attempt=job["attempts"] + 1)
             story = generate_story(job, columns)
+            if job["fast_track"] and (len(story.headline) > 90 or len(story.body) > 700
+                    or len(story.body.split("\n\n")) != 2
+                    or any(not paragraph.strip() for paragraph in story.body.split("\n\n"))):
+                raise ServiceError("Fast-track brief must have two paragraphs within headline/body limits")
             with db.transaction():
                 # Serialize the activation boundary with startup migration.
                 db.execute("SELECT pg_advisory_xact_lock(710301)")
-                owned = db.execute("""SELECT j.id FROM newsletter_jobs j JOIN newsletter_sources s ON s.id=j.source_id
+                owned = db.execute("""SELECT j.id FROM newsletter_jobs j LEFT JOIN newsletter_sources s ON s.id=j.source_id
                     WHERE j.id=%s AND j.claim_token=%s AND j.status='processing' AND j.lease_until>clock_timestamp()
-                     AND s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)
-                     FOR UPDATE OF j""", (job["id"], token)).fetchone()
+                     AND ((j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
+                         WHERE f.job_id=j.id AND f.policy='telegram-source-v1'))
+                         OR (s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
+                      FOR UPDATE OF j""", (job["id"], token)).fetchone()
                 if owned:
                     # Existing stories may be edited: retries never overwrite them.
-                    draft_handoff = ghost_only()
-                    review = "pending" if draft_handoff or approval_required() else "approved"
+                    draft_handoff = ghost_only() and not job["fast_track"]
+                    review = "pending" if not job["fast_track"] and (draft_handoff or approval_required()) else "approved"
                     inserted = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,review_status,created_at)
                         VALUES (%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(job_id) DO NOTHING RETURNING id,created_at""",
                                (job["id"], story.column_id, story.headline, story.body, review)).fetchone()
@@ -143,9 +155,9 @@ def process_one(job_id=None):
                     if inserted and (draft_handoff or review == "approved"):
                         queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status,ghost_only)
                             SELECT %s,%s,%s,%s FROM newsletter_state WHERE id=1
-                            AND publication_activated_at <= %s RETURNING revision""",
+                             AND (%s OR publication_activated_at <= %s) RETURNING revision""",
                                    (inserted["id"], uuid4(), "draft" if draft_handoff else "published",
-                                    draft_handoff, inserted["created_at"])).fetchone()
+                                     draft_handoff, job["fast_track"], inserted["created_at"])).fetchone()
                     db.execute("""UPDATE newsletter_jobs SET status='complete', claim_token=NULL,
                         lease_until=NULL, error=NULL WHERE id=%s""", (job["id"],))
                     record_event(db, job["id"], "generation_completed", attempt=job["attempts"] + 1,
@@ -173,6 +185,18 @@ def process_one(job_id=None):
         return True
 
 
+def fast_track_loop(interval):
+    """Dedicated durable claims keep manual intake independent of slow discovery."""
+    while True:
+        try:
+            for _ in range(10):
+                if not process_one(fast_track_only=True):
+                    break
+        except (ServiceError, psycopg.Error):
+            logging.warning("Fast-track generation unavailable; will retry")
+        time.sleep(interval)
+
+
 def main():
     logging.basicConfig(level=logging.INFO)
     interval = float(os.getenv("POLL_INTERVAL_SECONDS", "30"))
@@ -188,6 +212,7 @@ def main():
     initialize()
     Thread(target=publication_loop, args=(interval,), daemon=True).start()
     Thread(target=assessment_loop, args=(interval,), daemon=True).start()
+    Thread(target=fast_track_loop, args=(min(interval, 2),), daemon=True).start()
     while True:
         try:
             sync_sources()

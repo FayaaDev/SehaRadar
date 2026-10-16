@@ -1,5 +1,182 @@
 # SehaRadar operators
 
+## Telegram source fast-track — source-only 2026-10-17
+
+This manual lane is implemented in the shared fast-track worktree, not deployed.
+Production actions require a separate user request; acceptance and closure status
+remain in Beads. The automatic freshness/draft requirements below still govern automatic
+jobs. Plugin protocol details live in `deployment/hermes-seha-voting/README.md`.
+
+### Intake and authority
+
+Send a **new** group message or media caption, for example:
+
+```text
+#source https://example.org/article-one https://example.org/article-two
+```
+
+The exact case-sensitive hashtag must stand alone: `#sources`, `#source2`,
+`#source_name`, `word#source`, `##source` and hashtags inside URLs do not qualify.
+Visible HTTP(S) links and hidden Telegram `text_link` entities work, including
+UTF-16 offsets after emoji. Plain-text fallback trims sentence punctuation and
+unmatched closing parentheses; native entities retain their target. Each URL is
+independent; invalid links fail separately, and no links produces an invalid-link
+reply. Edits are ignored, including edits adding the hashtag or links. Corrections
+need a new message; replay cannot change the original actor or persisted URL set.
+
+Any current human member of group `-5042654924` may submit, irrespective of Hermes
+founder privileges. The native handler checks live membership; anonymous senders,
+bots, other groups and failed membership checks are refused. Bot privacy must
+allow ordinary messages/captions (BotFather `/setprivacy` disabled, following
+Telegram's re-add instructions, or appropriate group-admin delivery). The bot also
+needs permission to check other members. `/votes` working does not prove hashtag
+delivery. The native PTB message handler must run before Hermes' ordinary-message
+catch-all; it uses the existing connection and supervised two-second task.
+
+Use the genuine profile's existing Telegram bot identity and a private, dedicated
+`EPINEWS_TELEGRAM_FEEDBACK_TOKEN`, distinct from `APP_TOKEN` and Ghost keys.
+Backend and profile must share that scoped token; profile origin is
+`EPINEWS_TELEGRAM_FEEDBACK_URL=https://seharadar.com`, with matching
+`EPINEWS_TELEGRAM_CHAT_ID`. Never substitute smoke tokens, invented actor IDs,
+operator credentials or Ghost staff credentials for authenticated Telegram
+provenance. The backend trusts the authenticated plugin's membership check; the
+scoped credential therefore now carries direct-publication authority.
+
+### Processing, dates and durable identities
+
+The worker calls the authenticated ChangeDetection renderer directly with article
+mode; ChangeDetection and its guarded browser remain required, but no watch/source
+is created. Keep `CHANGEDETECTION_URL`/`CHANGEDETECTION_API_KEY`, text-model
+configuration and server-only Ghost integration configuration working. No new
+fast-track enable flag exists. Missing model configuration leaves jobs pending;
+disabled/invalid Ghost publishing holds delivery, not intake or saved generation.
+
+Only source-less jobs with append-only `newsletter_fast_track` provenance and
+server-fixed policy `telegram-source-v1` bypass discovery/baseline, health and
+duplicate screening, Jev, source freshness, draft approval and image work. They
+retain guarded fetching/content rejection, saved evidence before model calls,
+structured output/topic validation, claim fencing and durable Ghost outbox writes.
+The existing Arabic generator must return headline ≤90 characters and body ≤700
+characters in exactly two nonempty paragraphs. Citations/dates are rendered
+separately; no image request or automatic managed-draft announcement is made.
+This exception does not relax the automatic lane or require disabling approval.
+
+Ghost creation requests `status='published'`, source date as `published_at` at
+00:00 UTC when present, otherwise Ghost's publication time. **Real Ghost accepted
+a future source date and returned a public, published post**, not a schedule.
+Old, missing and future dates do not invoke the automatic freshness gate here.
+The pinned behavior is not a promise about another Ghost version: a rejection or
+non-published acknowledgement must surface as failure/uncertainty, never a false
+publication confirmation. `/news/` sorts by Ghost `published_at desc`, so old
+submissions can appear deep in the archive and future-dated posts ahead of today.
+
+Weekly inclusion still requires a delivered managed identity confirmed currently
+published in Ghost. Its news date is saved source date, else **generation date in
+`EPINEWS_TIMEZONE`**, not Telegram receipt time, Ghost edit date or necessarily
+Ghost publication time. An old article belongs to its historical week; a future
+article belongs to that future week. Neither enters today's week just because
+submitted today. Existing managed historical issues can refresh hourly, even if
+already published, preserving their status/title/URL and native nodes outside
+owned sections. Intake does not automatically create every missing historical
+issue; separately scoped weekly preparation is required. Smoke explicitly built
+a 2019 draft and confirmed full content, citation and source date.
+
+Normalization strips fragments, lowercases scheme/host and removes default ports;
+path/query remain distinct. Duplicate URLs within one message collapse; later
+messages in the same group reuse the same job, including failures and deleted
+identities. This is manual-lane URL deduplication, not cross-lane/content deduplication.
+Preserve original URLs, actor/bot/chat/message IDs and job/story/integration/Ghost
+IDs with `newsletter_fast_track`, jobs, captures, stories, publications and events.
+The provenance table rejects UPDATE/DELETE. Preserve the whole profile
+`seha-voting/messages.sqlite3`, including `cards`, `navigation`, `outbound`,
+`source_messages`, `source_intake` and `source_replies`, plus any SQLite WAL/SHM
+files needed for a consistent backup. Never reset these to force a retry.
+
+### Status and recovery
+
+The same scoped Bearer credential protects private/no-store routes:
+
+| Route | Contract |
+| --- | --- |
+| `POST /api/telegram/fast-track` | One URL with positive `bot_id`, `telegram_user_id`, `message_id`, negative `telegram_chat_id`, and `url`; returns one submission |
+| `GET /api/telegram/fast-track?bot_id=...&telegram_chat_id=...&message_id=...` | All results for that message; plugin uses this for recovery |
+| Same GET without `message_id` | Latest 100 submissions for bot/chat only; not a complete inventory |
+
+Each result has `id`, `job_id`, nullable `story_id`, `url`, `normalized_url`,
+`status`, nullable `error`, and `publication_url` only after confirmed handoff.
+Wrong credential/chat returns 401/403, changed actor for a saved message 409,
+malformed input 422. Message-scoped reads and the plugin accept more than 100
+results; the latest-100 limit applies only when `message_id` is omitted.
+
+| Status | Meaning / action |
+| --- | --- |
+| `pending` | Waiting for worker/configuration or retry availability |
+| `processing` | Fenced generation claim; expired five-minute leases recover |
+| `failed` | Generation or publication failure; inspect job and outbox independently |
+| `retired` | Generation exhausted initial attempt plus one retry; no reset/resubmit bypass |
+| `publishing` | Generation complete; Ghost outbox has not confirmed delivery |
+| `uncertain` | Durable Ghost mutation barrier exists; reconcile by reads only |
+| `blocked` | Held outbox requiring inspection; plugin stops observing this result |
+| `published` | Confirmed Ghost handoff/link, not a live assertion that editors have kept it public |
+
+Capture/model failures and expired generation claims consume the existing two
+attempts; retry after 30 seconds reuses saved extracted evidence. Operator
+`generation-retry JOB_ID` remains limited to eligible failed jobs within budget.
+Publication retries are independent, with backoff 30 seconds to one hour. Inspect
+Ghost plus stored integration/revision/barrier evidence before using
+`publication-retry STORY_ID`; it never clears `mutation_pending`. Lost responses
+reconcile the existing identity/revision, never force-create. A missing delivered
+post stays missing; re-submission cannot recreate a deleted identity or republish
+a manually unpublished post. Ghost owns all edits after delivery.
+
+Plugin intake transport/auth/server failures defer with 30-second backoff;
+400/403/409/422 are final per URL. Acceptance follows validated backend intake.
+Failed/uncertain processing is reported once and remains observed; published,
+retired and blocked stop observation. Per-message GET retrieves outcomes without
+another publication request. Telegram reply sends persist a barrier before send:
+ambiguous sends/crashes remain `uncertain` and are never automatically resent;
+definite Telegram rejection retries only the reply. A missing notification is
+not evidence that publication failed. Inspect status/Ghost rather than resetting
+SQLite or changing URL queries to evade deduplication.
+
+### Recorded smoke acceptance and limits
+
+Implementation/smoke acceptance is complete: final suite **456 tests / 3 skipped**
+(65 plugin tests) in 73.386 seconds, including backend message-scoped >100 and
+plugin >100-result regressions. Skips: two older retained real-Ghost tests
+superseded by dedicated integration, and one host Docker-CLI static Compose check.
+The full suite mounted the worktree at `/repo` and current
+`backend/newsletter:/app/newsletter:ro`, used `PYTHONPATH=/app:/repo/tests/newsletter`, unset
+`ASSESSMENT_ENABLED` in the test process, and ran with
+`TEST_DATABASE_URL=$DATABASE_URL python -m unittest discover -s /repo/tests/newsletter -p 'test_*.py' -v`.
+
+`tests/newsletter/check_fast_track_real.py` modes `verify`, `verify-recovery`,
+`persistence-save`, `persistence-check`, using `compose.fast-track.yml` after the
+smoke override, passed seven-URL intake through actual backend HTTP, real renderer
+and Ghost; paywall/403/model failure; old/missing/future publication; concurrency;
+expired-lease evidence reuse; lost-response GET-only reconciliation; historical
+weekly draft and current-week exclusions. Exact SQL/Ghost/SQLite snapshots and
+completed replay survived PostgreSQL/MySQL/Ghost/CD/backend/fixture/UI recreation.
+1440/390px screenshots were actually inspected: two paragraphs, citation, no
+image, no horizontal overflow. Renderer/parser, fetch guard, browser egress/kernel,
+weekly boundary and health checks also passed.
+
+`tests/newsletter/check_fast_track_native.py` passed offline using actual Hermes
+snapshot `9dd6634c5635321cf38840cc30e9b51226689128`, Python 3.12.12 and PTB 22.8
+in a disposable UV Docker container with `--network none`. It verified native
+doctor/`PluginManager`, seha-bot tool registration, actual PTB text/caption routing,
+edited-message exclusion and catch-all precedence, and `ctx.spawn_task` reconnect
+and unload lifecycle. Model responses and Telegram transport were synthetic.
+Actual live privacy/membership/caption reception and provider quality remain
+untested. Bead closure remains with the coordinator. Final backend build passed;
+backend and worker are refreshed Created/held on identical image
+`sha256:8b027ba6b65249d915865eb3be5a007dbdac8af9b8db0265d6a9a82cc2b7d7b4`.
+All smoke services, including the database, are stopped; normal Mac remained
+untouched/stopped. Preserve fresh volume prefix
+`epinews-smoke-fast-track-20261017`, `/home/epinews/fast-track-smoke.json` and
+integration/SQLite evidence. Do not rerun fixture-writing `verify` over retained
+state. No external Telegram message, production action, commit or push occurred.
+
 ## Source freshness — deployed 2026-10-16, worker resumed
 
 `SOURCE_MAX_AGE_DAYS=7` (positive integer) is independent of Jev. Article dates

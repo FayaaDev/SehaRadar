@@ -177,3 +177,99 @@ The read-only tool additionally uses the verified native synchronous
 `(args: dict, **kwargs) -> str`, default `is_async=False`), `ctx.profile_name`,
 `hermes_constants.get_hermes_home`, and gateway task-local session metadata.
 Missing/changed session APIs fail closed before any draft read.
+
+## Manual `#source` fast-track intake
+
+In group `-5042654924`, a current human member may send a **new** text message
+or media caption containing the exact, case-sensitive hashtag `#source` and
+HTTP(S) article links. Example:
+
+```text
+#source https://example.org/article-one https://example.org/article-two
+```
+
+`#sources`, `#source2`, `#source_name`, `word#source` and `##source` do not
+match. Visible Telegram URL entities and hidden `text_link` targets are read;
+entity offsets/lengths are decoded as UTF-16 code units, including text after
+emoji. Visible HTTP(S) text without entities also works. The fallback removes
+sentence punctuation and unmatched closing parentheses; native URL entities
+retain their exact target. Each distinct normalized URL is submitted separately;
+malformed URLs receive independent failures. A hashtag without links receives an
+invalid-link reply. Anonymous senders, bots, wrong groups and failed live
+membership checks produce no intake. The same membership rules as voting apply.
+
+**Receiving ordinary group messages is required:** disable bot privacy through
+BotFather (`/setprivacy`), or make the bot a group administrator that receives
+ordinary messages. Follow Telegram's re-add instructions when changing privacy.
+`/votes` working alone does not establish that hashtag messages/captions reach
+the bot. Verify both with a human in isolated acceptance testing. The native
+PTB `MessageHandler` is installed in default group 0 after `/votes` and voting
+callbacks, before Hermes' ordinary-message catch-all under the existing native
+factory ordering. Its filter is `UpdateType.MESSAGE & (Regex | CaptionRegex)`;
+the handler additionally requires `update.message` and no `edit_date`. Edited
+messages/captions are ignored even when they add `#source` or new links.
+Replay of a saved message never adds links or changes its original actor.
+
+The existing SQLite file gains `source_messages` (immutable message intake
+identity), `source_intake` (one row per distinct URL), and `source_replies`
+(per-URL acceptance/error/result send barriers). All message URLs commit before
+any network call. Preserve these tables with cards and `outbound` across
+restarts. An interrupted intake request retries with the same bot, actor, group,
+message and URL; the backend reuses its saved job. Normalization strips fragments,
+lowercases scheme/host and removes default ports; paths/queries remain distinct.
+Repeated URLs in a later message reuse the backend job, including its failure,
+uncertain-write or deleted identity, and return its current result. They do not
+request a second publication. Corrections require a new message; a replay or edit
+does not revise the persisted URL set.
+
+The existing supervised two-second task processes intake and results using the
+same connected `application.bot`; there is no second Telegram consumer or task.
+One URL's rejection, transport failure or malformed result does not block the
+others. Intake retries back off 30 seconds; 400/403/409/422 rejections are final
+for that URL. Authentication/server/transport failures remain deferred, with one
+credential-safe notification and automatic recovery. Acceptance replies follow
+validated backend intake, never just receipt of the Telegram update. Each active
+message shares one status read per tick. Processing failures and uncertain writes
+are reported once and continue being observed; confirmed publication later reports
+its public link. Published, retired and blocked results stop local observation.
+Backend exception/error strings are not sent to the group.
+
+Authenticated API, using the existing `EPINEWS_TELEGRAM_FEEDBACK_TOKEN`:
+
+- POST `/api/telegram/fast-track` with `bot_id`, `telegram_user_id`,
+  `telegram_chat_id`, `message_id`, `url` → one submission result.
+- GET `/api/telegram/fast-track?bot_id=...&telegram_chat_id=...&message_id=...`
+  → `{items:[result]}` with every submission for that message. Omitting
+  `message_id` returns only the latest 100 submissions for the bot/group.
+- A result has exactly `id`, `job_id`, `story_id`, `url`, `normalized_url`,
+  `status`, `error`, `publication_url`. Status is `pending`, `processing`,
+  `failed`, `retired`, `publishing`, `uncertain`, `blocked` or `published`.
+  A public link is required only for `published`; other results have null links.
+
+Result/acceptance sends commit `sending` before Telegram. Known success becomes
+`sent`; a crash/cancellation or ambiguous failure becomes `uncertain` and is
+**never resent automatically**. Definite BadRequest/Forbidden/RetryAfter failures
+retry the reply only, with at least 30 seconds' persisted backoff. Results use
+only GET and never repeat intake/publication. Replies target the original message,
+allow delivery if it was deleted, use plain text and disable previews. A reconnect
+rechecks the active connection before sending. Uncertain reply delivery can lose a
+notification, but cannot repeat publication or create duplicate result replies.
+
+The plugin always uses message-scoped status reads, which include all submissions
+even when a message has over 100 distinct URLs. Earlier pending URLs remain
+observable after restart without repeating POST or publication. The latest-100
+limit applies only to unscoped reads and does not limit plugin result recovery.
+
+The smoke command above now also runs `FastTrackTests` in `test_hermes_voting.py`.
+Coverage includes hashtag boundaries, caption/hidden/UTF-16 entities, per-message
+deduplication, edits/replays, actor/group/membership rejection, malformed links,
+partial backend failure, response identity checks, restart status recovery with
+over 100 statuses and an older URL completing outside the latest-100 window,
+result send barriers, cancellation, definite-send backoff and connection guards.
+The factory test checks the handler filter and ordering. Coordinator-reported
+offline native acceptance through `tests/newsletter/check_fast_track_native.py`
+passed on snapshot `9dd6634`: real Hermes doctor/PluginManager, actual PTB 22.8
+dispatch ordering, and native `spawn_task`/unload cancellation. These checks used
+no live Telegram. Live privacy-mode, membership permissions and actual group
+message/caption reception remain unverified. The coordinator runs final smoke
+regressions for subsequent source changes; no production verification is implied.

@@ -834,7 +834,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_queued_delivery_freshness_blocks_without_losing_snapshots_or_identity(self):
         self.activate()
-        today = date(2026, 10, 16)
+        today = local_today()
         with patch("newsletter.digest.local_today", return_value=today), patch.dict(os.environ, {
                 "SOURCE_MAX_AGE_DAYS": "7", "EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
                 "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
@@ -872,7 +872,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_freshness_rechecked_after_slow_image_work_before_creation_barrier(self):
         self.activate()
-        today = date(2026, 10, 16)
+        today = local_today()
         with patch("newsletter.digest.local_today", return_value=today) as clock, patch.dict(os.environ, {"SOURCE_MAX_AGE_DAYS": "7"}):
             story = self.generate()
             with connect() as db:

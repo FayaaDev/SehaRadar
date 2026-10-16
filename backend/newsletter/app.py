@@ -23,6 +23,7 @@ from newsletter import assessment, draft_actions, editorial_memory
 from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, feedback_state, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
+from newsletter.fast_track import router as fast_track_router
 
 
 @asynccontextmanager
@@ -541,3 +542,4 @@ def job_events(job_id: int):
 
 app.include_router(api)
 app.include_router(telegram_router)
+app.include_router(fast_track_router)

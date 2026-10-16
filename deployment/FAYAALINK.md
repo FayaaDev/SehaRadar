@@ -1,5 +1,118 @@
 # EpiNews on FayaaLink
 
+## Telegram fast-track — rollout handoff only, 2026-10-17
+
+**Not deployed; no deployment or service restart authorized.** Acceptance and
+closure status remain in Beads. The operational contract and recorded .5 evidence
+are in [OPERATORS.md](OPERATORS.md#telegram-source-fast-track--source-only-2026-10-17).
+Implementation/smoke acceptance is complete: final suite passed **456 tests / 3
+skipped** in 73.386 seconds (65 plugin tests), including backend/plugin >100-result
+regressions. The recorded suite command used current
+`backend/newsletter:/app/newsletter:ro`. Real renderer/backend/Ghost, recovery and
+recreation persistence, and inspected 1440/390px screenshots passed. Model/Telegram were
+synthetic. `check_fast_track_native.py` passed actual offline Hermes
+doctor/PluginManager/seha-bot tool registration, PTB 22.8 text/caption/edit/catch-all
+routing and `ctx.spawn_task` reconnect/unload on snapshot
+`9dd6634c5635321cf38840cc30e9b51226689128`, Python 3.12.12, in disposable UV Docker
+with `--network none`. Live privacy/membership/caption reception and provider
+quality remain untested. Final backend build passed; backend/worker refreshed
+Created/held on identical image
+`sha256:8b027ba6b65249d915865eb3be5a007dbdac8af9b8db0265d6a9a82cc2b7d7b4`.
+All smoke services, including the database, are stopped; normal Mac is untouched.
+Bead closure remains with the coordinator.
+
+### Conditional rollout sequence
+
+Only after a separate explicit user request, re-inventory live state rather than
+assuming historical counts or worker status:
+
+1. Record affected service/container/image IDs, runtime hashes, resolved private
+   environment fingerprints, PostgreSQL/Ghost identities and content, installed
+   plugin/profile state, theme/routing mounts and unrelated container/`idirs`
+   markers. Preserve production hourly discovery, Jev, draft-first approval,
+   freshness, weekly schedule and provider configuration. No global bypass flag
+   is required. Verify real text-model/CD renderer/Ghost configuration privately;
+   never copy smoke credentials or `.env.local` from this worktree.
+2. Hold production worker and the **seha-bot profile** writer, then coordinate all
+   remaining database/content writers for a consistent backup. Back up PostgreSQL,
+   MySQL, Ghost content, ChangeDetection datastore, canonical source, deployed
+   Compose/private environment, prior backend image and complete bot profile.
+   Include `seha-voting/messages.sqlite3` with all existing and new tables; stop
+   its writer or use SQLite's consistent backup mechanism, never copy only a live
+   main file while ignoring WAL. Save exact artifacts/image tags and fingerprints
+   in a new timestamped private backup; no fast-track production backup exists yet.
+3. Transfer reviewed `backend/newsletter/{app,db,fast_track,worker,publication}.py`
+   and the reviewed native plugin artifacts from `deployment/hermes-seha-voting/`
+   to canonical source `/srv/apps/source/SehaRadar`. The installed copy is
+   `/home/fayaalink/.hermes/profiles/seha-bot/plugins/seha-voting/`; updating the
+   repository alone does not update Hermes. Preserve profile enablement, private
+   environment, Telegram identity and `/home/fayaalink/.hermes/profiles/seha-bot/seha-voting/`
+   state. Use the existing profile-native plugin flow; do not touch another
+   Hermes profile or introduce a second Telegram polling consumer.
+4. Build/recreate **backend and worker only** from `/srv/docker/epinews`, explicitly
+   supplying `--project-name epinews`,
+   `--env-file /srv/docker/epinews/.env`,
+   `-f /srv/docker/epinews/docker-compose.yml` and
+   `-f /srv/docker/epinews/fayaalink.compose.yml`. Confirm build contexts resolve
+   to `/srv/apps/source/SehaRadar`, not the deployment directory or Mac worktree.
+   Keep worker Created/held while checking. Existing startup migration allows
+   nullable `newsletter_jobs.source_id` and adds append-only provenance, indexes
+   and trigger; backend/worker must match. No destructive migration, schema reset,
+   historical backfill, Ghost/theme build or ingress restart is required.
+5. Verify hashes in both app containers and installed plugin. Check database
+   compatibility with retained rows, ordinary source jobs/gates and untouched
+   identities/configuration; confirm the new provenance table starts empty.
+   Scoped Telegram auth must reject missing/wrong/operator credentials and wrong
+   group. Confirm message-scoped GET has all results and no-message GET is latest
+   100. Check health/news/weekly/Ghost, anonymous privacy boundaries and ordinary
+   voting/announcement behavior without creating test articles or messages unless
+   separately authorized.
+6. Run native plugin validation/doctor in the deployed Hermes environment and
+   confirm registration, `ctx.spawn_task` lifecycle,
+   PTB message/caption handler before Hermes catch-all, and one existing Telegram
+   connection. Check profile token/origin/group isolation without printing secrets.
+   Verify BotFather privacy/admin reception and live member lookup capability;
+   `/votes` alone is insufficient. A real human `#source` smoke in the production
+   group immediately publishes and therefore requires explicit authorization for
+   that content/action. Native validation alone is not evidence of real receipt.
+7. Restore only previously authorized writers/services and resume worker only
+   under the rollout's explicit authority. The manual generation thread starts
+   with that worker; publication is asynchronous through its normal outbox loop,
+   so two-second bot polling is not a publication latency guarantee. Observe
+   credential-safe polling/recovery and compare preservation fingerprints and
+   unrelated service markers. Record actual evidence, backup path and unresolved
+   live checks; do not relabel this handoff as a deployment record.
+
+### Rollback and preservation caveats
+
+Hold bot/worker first and inventory **new fast-track source-less jobs**, saved
+captures, generated stories, outboxes, Ghost posts and pending/uncertain Telegram
+replies before restoring backed-up source/image/plugin artifacts. Preserve all
+current PostgreSQL rows (especially provenance/policy, integration/revision and
+mutation barriers), Ghost MySQL/content together, source/watch data, native edits,
+published/deleted identities, draft actions, announcements and entire bot SQLite.
+Leave compatible added schema in place; do not reapply NOT NULL to `source_id`,
+drop provenance, relabel source-less jobs or delete replay state.
+
+**An old worker/publication path does not understand the manual policy.** It can
+strand source-less jobs or apply ordinary gates to their outbox, so code rollback
+alone is not a verified queue recovery. Keep the old worker held until outstanding
+manual work has been explicitly reconciled under compatible code or a separately
+approved recovery procedure. Restoring an old plugin stops new hashtag intake but
+cannot cancel already accepted backend jobs. `GHOST_PUBLISHING_ENABLED=false`
+holds all deliveries, not only this lane; do not silently change it as a rollback
+shortcut. Backend rollback must be coordinated with plugin rollback.
+
+Published fast-track posts remain public after code rollback, and historical
+weekly issues may already contain their full content. Code rollback neither
+unpublishes/deletes posts nor reverses issue revisions. Those are separate
+editorial actions requiring explicit scope. Never restore pre-rollout dumps over
+later editorial work as routine rollback: a point-in-time data restore loses
+subsequent content and can erase delivery/replay evidence, causing duplicate
+mutations or messages. Any disaster restore needs coordinated PostgreSQL/MySQL/
+content/profile state and reconciliation of external Telegram effects. Replays
+must never recreate deleted identities or republish manually unpublished posts.
+
 **Current worker state — 2026-10-16:** resumed after explicit user request following
 freshness deployment. Existing worker started with the deployed Compose/environment
 files; confirmed running, `SOURCE_MAX_AGE_DAYS=7`, zero restarts and no startup

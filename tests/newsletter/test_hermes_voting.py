@@ -43,6 +43,17 @@ class Handler:
         self.args, self.kwargs = args, kwargs
 
 
+class Filter:
+    def __init__(self, label):
+        self.label = label
+
+    def __and__(self, other):
+        return Filter(("and", self.label, other.label))
+
+    def __or__(self, other):
+        return Filter(("or", self.label, other.label))
+
+
 class NetworkError(Exception):
     pass
 
@@ -68,7 +79,10 @@ def telegram_modules():
     telegram = ModuleType("telegram")
     telegram.InlineKeyboardButton, telegram.InlineKeyboardMarkup = Button, Markup
     ext = ModuleType("telegram.ext")
-    ext.CommandHandler = ext.CallbackQueryHandler = Handler
+    ext.CommandHandler = ext.CallbackQueryHandler = ext.MessageHandler = Handler
+    ext.filters = NS(UpdateType=NS(MESSAGE=Filter("new-message")),
+                     Regex=lambda pattern: Filter(("text", pattern)),
+                     CaptionRegex=lambda pattern: Filter(("caption", pattern)))
     errors = ModuleType("telegram.error")
     errors.BadRequest, errors.Forbidden, errors.RetryAfter = BadRequest, Forbidden, RetryAfter
     errors.NetworkError, errors.TimedOut = NetworkError, TimedOut
@@ -564,17 +578,16 @@ class RegistrationTests(unittest.TestCase):
             ctx.register_platform_handler.assert_called_once()
             platform, factory = ctx.register_platform_handler.call_args.args
             self.assertEqual(platform, "telegram")
-            telegram = ModuleType("telegram")
-            telegram.InlineKeyboardButton, telegram.InlineKeyboardMarkup = Button, Markup
-            ext = ModuleType("telegram.ext")
-            ext.CommandHandler = ext.CallbackQueryHandler = Handler
             app = NS(add_handler=unittest.mock.Mock())
-            with patch.dict(sys.modules, {"telegram": telegram, "telegram.ext": ext}):
+            with patch.dict(sys.modules, telegram_modules()):
                 factory(app, object())
             handlers = [call.args[0] for call in app.add_handler.call_args_list]
             self.assertEqual(handlers[0].args[0], "votes")
             self.assertEqual(handlers[1].kwargs, {"pattern": r"^seha_vote:"})
-            self.assertEqual(app.add_handler.call_count, 2)
+            self.assertEqual(app.add_handler.call_count, 3)
+            self.assertEqual(handlers[2].args[0].label, ("and", "new-message", ("or",
+                ("text", plugin.SOURCE_PATTERN), ("caption", plugin.SOURCE_PATTERN))))
+            self.assertEqual(handlers[2].args[1].__name__, "source")
             ctx.spawn_task.assert_called_once()
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
@@ -901,6 +914,378 @@ class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(db.execute("SELECT state FROM outbound WHERE bot=123").fetchone()[0], "sending")
 
 
+class FastTrackTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.sdk = patch.dict(sys.modules, telegram_modules())
+        self.sdk.start()
+        self.addCleanup(self.sdk.stop)
+        self.items = {}
+        self.calls = []
+
+        async def request(method, path, payload=None):
+            self.calls.append((method, path, copy.deepcopy(payload)))
+            if method == "POST":
+                key = (payload["message_id"], plugin.source_url(payload["url"]))
+                job = next((item["job_id"] for item in self.items.values()
+                            if item["normalized_url"] == key[1]), len(self.items) + 1)
+                self.items.setdefault(key, {"id": len(self.items) + 1, "job_id": job,
+                    "story_id": None, "url": payload["url"], "normalized_url": key[1],
+                    "status": "pending", "error": None, "publication_url": None})
+                return copy.deepcopy(self.items[key])
+            message = int(path.rsplit("message_id=", 1)[1])
+            return {"items": [copy.deepcopy(item) for (mid, _), item in self.items.items() if mid == message]}
+
+        self.request = AsyncMock(side_effect=request)
+        self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
+        self.bot = NS(id=987, get_chat_member=AsyncMock(return_value=NS(status="member")),
+                      send_message=AsyncMock(return_value=NS(message_id=99)))
+        self.message = NS(message_id=17, chat=NS(id=plugin.CHAT_ID), sender_chat=None,
+                          text="#source https://example.org/one https://example.org/two", caption=None,
+                          entities=[], caption_entities=[], edit_date=None)
+        self.actor = NS(id=321, is_bot=False)
+        self.update = NS(message=self.message, effective_message=self.message, effective_user=self.actor,
+                         callback_query=None)
+        self.context = NS(bot=self.bot)
+
+    def rows(self, table):
+        with sqlite3.connect(self.voting.database) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute("SELECT * FROM " + table + " ORDER BY rowid")]
+
+    def ready(self):
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE source_intake SET retry_at=0")
+            db.execute("UPDATE source_replies SET retry_at=0")
+
+    def restart(self):
+        self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
+        self.ready()
+
+    async def tick(self, active=lambda: True):
+        await self.voting.source_tick(self.bot, active)
+
+    async def test_hashtag_boundaries_and_unmarked_messages(self):
+        for prefix in ("#sources", "#source2", "#source_name", "x#source", "ع#source", "##source", "#Source"):
+            self.message.text = prefix + " https://example.org/one"
+            self.assertIsNone(plugin.source_urls(self.message))
+            await self.voting.source(self.update, self.context)
+        self.assertEqual(self.rows("source_messages"), [])
+        self.bot.get_chat_member.assert_not_awaited()
+        self.message.text = "https://example.org/#source"
+        self.assertIsNone(plugin.source_urls(self.message))
+        for prefix in ("#source", "😀 #source:", "(#source)", "نص #source\n"):
+            self.message.text = prefix + " https://example.org/one"
+            self.assertEqual(plugin.source_urls(self.message), ["https://example.org/one"])
+
+    async def test_caption_hidden_and_visible_utf16_entities_deduplicate(self):
+        text = "😀 #source شاهد https://EXAMPLE.org:443/one#part"
+        visible = "https://EXAMPLE.org:443/one#part"
+        hidden = NS(type="text_link", offset=len("😀 #source ".encode("utf-16-le")) // 2,
+                    length=4, url="https://example.org/one")
+        entity = NS(type="url", offset=len(text[:text.index("https")].encode("utf-16-le")) // 2,
+                    length=len(visible))
+        self.message.text, self.message.caption = None, text
+        self.message.caption_entities = [hidden, entity]
+        self.assertEqual(plugin.source_urls(self.message), ["https://example.org/one"])
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        posts = [call for call in self.calls if call[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0][2], {"bot_id": 987, "telegram_chat_id": plugin.CHAT_ID,
+                         "telegram_user_id": 321, "message_id": 17, "url": "https://example.org/one"})
+
+    async def test_unicode_url_entity_not_python_slice_and_invalid_entity_offsets(self):
+        self.message.text = "😀 #source https://example.org/صحة"
+        url = "https://example.org/صحة"
+        self.message.entities = [NS(type="url", offset=11, length=len(url)),
+                                 NS(type="url", offset=0, length=1),  # Half a surrogate pair.
+                                 NS(type="url", offset=-1, length=4),
+                                 NS(type="url", offset=9000, length=4)]
+        self.assertEqual(plugin.source_urls(self.message), [url])
+        self.message.entities = []
+        self.message.text = "#source (https://example.org/a_(b))."
+        self.assertEqual(plugin.source_urls(self.message), ["https://example.org/a_(b)"])
+
+    async def test_edits_duplicates_replays_and_actor_reuse_do_not_add_urls(self):
+        await self.voting.source(self.update, self.context)
+        self.message.text += " https://example.org/edited"
+        self.message.edit_date = object()
+        await self.voting.source(self.update, self.context)
+        self.message.edit_date = None
+        self.actor.id = 999
+        await self.voting.source(self.update, self.context)
+        self.update.message = None  # Native edited_message update, effective_message still populated.
+        await self.voting.source(self.update, self.context)
+        self.assertEqual(len(self.rows("source_intake")), 2)
+        self.assertEqual({row["actor"] for row in self.rows("source_intake")}, {321})
+        await self.tick()
+        await self.tick()
+        self.assertEqual(sum(method == "POST" for method, _, _ in self.calls), 2)
+        self.assertEqual(self.bot.send_message.await_count, 2)
+
+    async def test_later_message_repeated_url_reuses_job_and_durable_result(self):
+        self.message.text = "#source https://example.org/one https://EXAMPLE.org:443/one#fragment"
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(len(self.items), 1)
+        self.message.message_id = 18
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(len(self.items), 2)
+        self.assertEqual({item["job_id"] for item in self.items.values()}, {1})
+        self.assertEqual({row["message"] for row in self.rows("source_intake")}, {17, 18})
+        for item in self.items.values():
+            item.update(status="published", story_id=1, publication_url="https://seharadar.com/one/")
+        self.restart()
+        self.calls.clear()
+        await self.tick()
+        self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
+        self.assertEqual(self.bot.send_message.await_count, 4)  # One acceptance/result per message.
+
+    async def test_wrong_group_bots_anonymous_and_nonmembers(self):
+        self.message.chat.id = -99
+        await self.voting.source(self.update, self.context)
+        self.bot.get_chat_member.assert_not_awaited()
+        self.message.chat.id = plugin.CHAT_ID
+        for actor in (None, NS(id=5, is_bot=True), NS(id=777000, is_bot=False), NS(id=0, is_bot=False)):
+            self.update.effective_user = actor
+            await self.voting.source(self.update, self.context)
+        self.update.effective_user = self.actor
+        self.message.sender_chat = NS(id=1)
+        await self.voting.source(self.update, self.context)
+        self.message.sender_chat = None
+        for status in ("left", "kicked", "restricted"):
+            self.bot.get_chat_member.return_value = NS(status=status, is_member=False)
+            await self.voting.source(self.update, self.context)
+        self.bot.get_chat_member.side_effect = TimeoutError("private")
+        await self.voting.source(self.update, self.context)
+        self.assertEqual(self.rows("source_messages"), [])
+        self.request.assert_not_awaited()
+
+    def test_source_normalization_and_rejected_url_forms(self):
+        self.assertEqual(plugin.source_url("HTTPS://EXAMPLE.org:443/a?x=1#section"),
+                         "https://example.org/a?x=1")
+        self.assertEqual(plugin.source_url("http://[::1]:80/"), "http://[::1]/")
+        for url in ("https://user:pass@example.org/", "https://example.org:0/", "https://[bad/",
+                    "javascript:alert(1)", "ftp://example.org/", "https://example.org/a b",
+                    "https://example.org/\x00", "https://example.org\\evil", "https://", "x" * 4097):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                plugin.source_url(url)
+
+    async def test_bot_scoped_persistence_and_inactive_connection(self):
+        await self.voting.source(self.update, self.context)
+        await self.tick(lambda: False)
+        self.request.assert_not_awaited()
+        self.bot.id = 988
+        await self.tick()
+        self.request.assert_not_awaited()
+        self.bot.send_message.assert_not_awaited()
+        self.bot.id = 987
+        await self.tick()
+        self.assertEqual(sum(method == "POST" for method, _, _ in self.calls), 2)
+
+    async def test_malformed_urls_and_no_urls_report_independently(self):
+        self.message.text = "#source https://example.org:bad/ https://example.org/good"
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual([row["state"] for row in self.rows("source_intake")], ["rejected", "accepted"])
+        self.assertEqual(sum(method == "POST" for method, _, _ in self.calls), 1)
+        self.assertEqual(self.bot.send_message.await_count, 2)
+        self.message.message_id = 18
+        self.message.text = "#source بدون رابط"
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(self.rows("source_intake")[-1]["state"], "rejected")
+
+    async def test_backend_failure_one_url_does_not_block_another_and_recovers_restart(self):
+        normal = self.request.side_effect
+
+        async def flaky(method, path, payload=None):
+            if method == "POST" and payload["url"].endswith("one"):
+                # Backend committed before the response was lost.
+                await normal(method, path, payload)
+                raise ConnectionError("private token")
+            return await normal(method, path, payload)
+
+        self.request.side_effect = flaky
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual([row["state"] for row in self.rows("source_intake")], ["pending", "accepted"])
+        self.assertNotIn("private", str(self.bot.send_message.call_args_list))
+        self.request.side_effect = normal
+        self.restart()
+        await self.tick()
+        self.assertEqual(len(self.items), 2)
+        self.assertEqual([row["state"] for row in self.rows("source_intake")], ["accepted", "accepted"])
+        replay = [payload for method, _, payload in self.calls if method == "POST" and payload["url"].endswith("one")]
+        self.assertEqual(replay[0], replay[1])
+
+    async def test_backend_rejection_is_per_url_and_not_retried(self):
+        normal = self.request.side_effect
+
+        async def rejected(method, path, payload=None):
+            if method == "POST" and payload["url"].endswith("one"):
+                raise plugin.BackendRejected(422)
+            return await normal(method, path, payload)
+
+        self.request.side_effect = rejected
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual([row["state"] for row in self.rows("source_intake")], ["rejected", "accepted"])
+        self.restart()
+        self.request.reset_mock()
+        await self.tick()
+        self.assertTrue(all(call.args[0] == "GET" for call in self.request.await_args_list))
+
+    async def test_results_after_restart_are_get_only_and_failed_can_later_publish(self):
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        first, second = self.items.values()
+        first.update(status="failed", error="provider secret")
+        second.update(status="published", story_id=2, publication_url="https://seharadar.com/two/")
+        self.restart()
+        self.calls.clear()
+        await self.tick()
+        self.assertEqual(len(self.calls), 1)  # Shared message status read, independent per-URL results.
+        self.assertEqual(self.calls[0][0], "GET")
+        self.assertIn("https://seharadar.com/two/", self.bot.send_message.call_args.kwargs["text"])
+        self.assertNotIn("provider secret", str(self.bot.send_message.call_args_list))
+        first.update(status="published", story_id=1, publication_url="https://seharadar.com/one/")
+        self.restart()
+        await self.tick()
+        sends = self.bot.send_message.await_count
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, sends)
+        self.assertEqual({row["state"] for row in self.rows("source_intake")}, {"done"})
+        self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
+
+    async def test_message_status_over_100_recovers_oldest_url_without_post_or_duplicate_reply(self):
+        urls = [f"https://example.org/article-{index}" for index in range(101)]
+        self.message.text = "#source " + " ".join(urls)
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(len(self.items), 101)
+        self.assertEqual({row["state"] for row in self.rows("source_intake")}, {"accepted"})
+        normal = self.request.side_effect
+
+        async def status_only(method, path, payload=None):
+            self.assertEqual(method, "GET")
+            result = await normal(method, path, payload)
+            result["items"].sort(key=lambda item: item["id"], reverse=True)
+            self.assertEqual(len(result["items"]), 101)
+            self.assertEqual(result["items"][100]["url"], urls[0])
+            return result
+
+        self.request.side_effect = status_only
+        self.request.reset_mock()
+        self.calls.clear()
+        self.bot.send_message.reset_mock()
+        self.restart()
+        await self.tick()  # The oldest URL is still pending after restart.
+        self.assertEqual(self.rows("source_replies")[0]["phase"], "accepted")
+        self.assertEqual(len(self.rows("source_replies")), 101)
+        self.bot.send_message.assert_not_awaited()
+
+        self.items[(17, urls[0])].update(status="published", story_id=1,
+                                        publication_url="https://seharadar.com/oldest/")
+        self.restart()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.assertIn("https://seharadar.com/oldest/", self.bot.send_message.call_args.kwargs["text"])
+        self.assertEqual(self.bot.send_message.call_args.kwargs["reply_to_message_id"], 17)
+        rows = self.rows("source_intake")
+        self.assertEqual(rows[0]["state"], "done")
+        self.assertEqual(sum(row["state"] == "accepted" for row in rows), 100)
+        self.restart()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()  # Persisted result barrier survives another restart.
+        path = f"/api/telegram/fast-track?bot_id=987&telegram_chat_id={plugin.CHAT_ID}&message_id=17"
+        self.assertEqual(self.calls, [("GET", path, None)] * 3)  # One shared read per tick.
+        self.assertTrue(all(call.args[0] == "GET" for call in self.request.await_args_list))
+
+    async def test_ambiguous_send_and_interrupted_send_never_resend_or_resubmit(self):
+        await self.voting.source(self.update, self.context)
+        self.bot.send_message.side_effect = TimedOut("private")
+        await self.tick()
+        self.assertEqual({row["state"] for row in self.rows("source_replies")}, {"uncertain"})
+        self.bot.send_message.reset_mock(side_effect=True)
+        self.restart()
+        self.calls.clear()
+        await self.tick()
+        self.bot.send_message.assert_not_awaited()
+        self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE source_replies SET state='sending'")
+        self.restart()
+        await self.tick()
+        self.assertEqual({row["state"] for row in self.rows("source_replies")}, {"uncertain"})
+        self.bot.send_message.assert_not_awaited()
+
+    async def test_definite_send_failure_retries_only_reply_after_backoff(self):
+        await self.voting.source(self.update, self.context)
+        self.bot.send_message.side_effect = RetryAfter(timedelta(seconds=60))
+        await self.tick()
+        self.assertEqual({row["state"] for row in self.rows("source_replies")}, {"pending"})
+        self.assertTrue(all(row["retry_at"] > plugin.time.time() + 50 for row in self.rows("source_replies")))
+        self.bot.send_message.reset_mock(side_effect=True)
+        await self.tick()
+        self.bot.send_message.assert_not_awaited()
+        self.restart()
+        self.calls.clear()
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 2)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.calls))
+        for call in self.bot.send_message.await_args_list:
+            self.assertIsNone(call.kwargs["parse_mode"])
+            self.assertEqual(call.kwargs["reply_to_message_id"], 17)
+
+    async def test_cancellation_commits_send_barrier(self):
+        await self.voting.source(self.update, self.context)
+        self.bot.send_message.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.tick()
+        self.assertEqual(self.rows("source_replies")[0]["state"], "sending")
+        self.bot.send_message.reset_mock(side_effect=True)
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.rows("source_replies")[0]["state"], "uncertain")
+        self.assertEqual(self.bot.send_message.await_count, 1)  # Only the other URL's acceptance.
+
+    async def test_disconnect_after_backend_read_prevents_reply(self):
+        active = True
+        normal = self.request.side_effect
+
+        async def disconnected(*args):
+            nonlocal active
+            result = await normal(*args)
+            active = False
+            return result
+
+        await self.voting.source(self.update, self.context)
+        self.request.side_effect = disconnected
+        await self.tick(lambda: active)
+        self.bot.send_message.assert_not_awaited()
+        self.assertEqual(len(self.rows("source_replies")), 1)
+
+    async def test_mismatched_response_cannot_report_success_and_other_urls_continue(self):
+        normal = self.request.side_effect
+
+        async def mismatched(method, path, payload=None):
+            item = await normal(method, path, payload)
+            if method == "POST" and payload["url"].endswith("one"):
+                item["normalized_url"] = "https://evil.invalid/"
+            return item
+
+        self.request.side_effect = mismatched
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual([row["state"] for row in self.rows("source_intake")], ["pending", "accepted"])
+        self.assertNotIn("evil.invalid", str(self.bot.send_message.call_args_list))
+
+
 class AnnouncementLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_supervised_loop_initialization_reconnect_rewire_cancel_and_wrong_profile(self):
         with tempfile.TemporaryDirectory() as home:
@@ -934,7 +1319,8 @@ class AnnouncementLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             with patch.dict(sys.modules, dict(telegram_modules(), hermes_constants=constants)), patch.dict(
                     os.environ, {"EPINEWS_TELEGRAM_FEEDBACK_TOKEN": "synthetic"}, clear=True), patch.object(
-                    plugin.Voting, "announcement_tick", tick), patch.object(plugin.asyncio, "sleep", sleep):
+                    plugin.Voting, "announcement_tick", tick), patch.object(
+                    plugin.Voting, "source_tick", AsyncMock()), patch.object(plugin.asyncio, "sleep", sleep):
                 plugin.register(ctx)
                 factory = ctx.register_platform_handler.call_args.args[1]
                 first = NS(running=False, bot=NS(send_message=AsyncMock()), add_handler=unittest.mock.Mock())

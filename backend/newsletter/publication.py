@@ -340,8 +340,11 @@ def process_publication(story_id=None):
                              revision=item["sent_revision"] if item["mutation_pending"] else item["revision"])
         token = uuid4()
         with db.transaction():
-            row = db.execute("""SELECT p.*,s.job_id FROM newsletter_publications p
+            row = db.execute("""SELECT p.*,s.job_id,j.source_id IS NULL AND EXISTS (
+                    SELECT 1 FROM newsletter_fast_track f WHERE f.job_id=j.id
+                    AND f.policy='telegram-source-v1') AS fast_track FROM newsletter_publications p
                 JOIN newsletter_stories s ON s.id=p.story_id
+                JOIN newsletter_jobs j ON j.id=s.job_id
                 WHERE p.status IN ('pending','failed') AND p.available_at<=now()
                 AND NOT EXISTS (SELECT 1 FROM newsletter_draft_actions a
                     WHERE a.ghost_post_id=p.ghost_id AND a.action='delete')
@@ -356,6 +359,7 @@ def process_publication(story_id=None):
             record_event(db, row["job_id"], "publication_started", attempt=row["attempts"] + 1,
                          revision=row["sent_revision"] if row["mutation_pending"] else row["revision"])
         mutation_attempted = False
+        fast_track = row["fast_track"]
         try:
             with httpx.Client(timeout=30, follow_redirects=False) as client:
                 post = lookup(client, row)
@@ -381,14 +385,17 @@ def process_publication(story_id=None):
                                              revision=row["sent_revision"], detail="ghost_revision_unconfirmed")
                     return True
                 if post:
+                    if fast_track and post.get("status") != "published":
+                        raise GhostError("Fast-track managed identity is not published; inspect Ghost, existing identities are never recreated")
                     finish(db, row, token, post)
                     return True
                 job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
-                require_fresh_source(job["source_published_at"])
-                relevance = relevance_configuration()
-                if relevance is None:
+                if not fast_track:
+                    require_fresh_source(job["source_published_at"])
+                relevance = relevance_configuration() if not fast_track else None
+                if not fast_track and relevance is None:
                     raise ServiceError("Health classifier disabled; delivery held for retry")
-                if (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
+                if not fast_track and (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
                         or job["relevance"] < MIN_HEALTH_CONFIDENCE):
                     skip, score = check_relevance(client, job, relevance)
                     if skip:
@@ -397,7 +404,7 @@ def process_publication(story_id=None):
                         AND EXISTS (SELECT 1 FROM newsletter_publications WHERE story_id=%s AND claim_token=%s
                             AND status='processing' AND lease_until>clock_timestamp())""",
                         (score, RELEVANCE_VERSION, job["id"], row["story_id"], token))
-                if row["ghost_only"] or row["ghost_status"] == "draft":
+                if not fast_track and (row["ghost_only"] or row["ghost_status"] == "draft"):
                     current = db.execute("""SELECT a.*
                         FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
                         LEFT JOIN LATERAL (SELECT *
@@ -448,7 +455,7 @@ def process_publication(story_id=None):
                 if len(story["headline"]) > 255:
                     raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
                 row.update(story)
-                if not prepare_image(db, client, row, token):
+                if not fast_track and not prepare_image(db, client, row, token):
                     return True
                 # Persist exactly which revision is sent before crossing the HTTP boundary.
                 # Lock snapshot then outbox before recording the creation barrier.
@@ -460,11 +467,12 @@ def process_publication(story_id=None):
                                        (row["story_id"],)).fetchone()
                     if len(story["headline"]) > 255:
                         raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
-                    require_fresh_source(story["source_published_at"])
-                    if (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
+                    if not fast_track:
+                        require_fresh_source(story["source_published_at"])
+                    if not fast_track and (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
                             or story["relevance"] is None or story["relevance"] < MIN_HEALTH_CONFIDENCE):
                         raise ServiceError("Health classifier pass unavailable; delivery held for retry")
-                    if row["ghost_only"] or row["ghost_status"] == "draft":
+                    if not fast_track and (row["ghost_only"] or row["ghost_status"] == "draft"):
                         current = assessment.assessment_status(db, row["story_id"], lock=True)
                         if not assessment.enabled() or not current["eligible"]:
                             raise ServiceError("Jev decision changed; delivery held for retry")
@@ -495,7 +503,7 @@ def process_publication(story_id=None):
                     tags.append({"name": topic})
                 payload = {"title": row["headline"], "html": "<!--kg-card-begin: html-->" + content + "<!--kg-card-end: html-->",
                            "status": row["ghost_status"], "visibility": "public", "tags": tags}
-                if row["image_url"]:
+                if not fast_track and row["image_url"]:
                     payload.update(feature_image=row["image_url"],
                                    feature_image_alt=ILLUSTRATION_LABEL + ": " + row["headline"],
                                    feature_image_caption=ILLUSTRATION_LABEL)
@@ -507,19 +515,26 @@ def process_publication(story_id=None):
                 if len(posts) != 1:
                     raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
                 result = validate_post(posts[0], row)
+                if fast_track and result.get("status") != "published":
+                    raise GhostError("Fast-track immediate publication not confirmed (possibly future source date); inspect Ghost, retry only reconciles")
                 if not acknowledged(result, row):
                     raise GhostError("Ghost did not confirm the sent revision; retry reconciles before any further write")
                 finish(db, row, token, result)
         except ServiceError as exc:
             delay = min(3600, 30 * 2 ** min(row["attempts"], 7))
             freshness_held = isinstance(exc, SourceFreshnessError)
+            error = str(exc)
+            if fast_track and row.get("source_published_at") is not None and isinstance(exc, GhostError) and exc.definitive:
+                from newsletter.digest import local_today
+                if row["source_published_at"] > local_today():
+                    error = "Fast-track immediate publication rejected for future source date; " + error
             with db.transaction():
                 failed = db.execute("""UPDATE newsletter_publications SET status=%s,error=%s,
                     mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END,
                     available_at=now()+(%s * interval '1 second'),claim_token=NULL,lease_until=NULL
                     WHERE story_id=%s AND claim_token=%s AND status='processing'
                     AND lease_until>clock_timestamp() RETURNING story_id""",
-                           ("blocked" if freshness_held else "failed", str(exc),
+                           ("blocked" if freshness_held else "failed", error,
                             mutation_attempted and isinstance(exc, GhostError) and exc.definitive,
                             delay, row["story_id"], token)).fetchone()
                 if failed:

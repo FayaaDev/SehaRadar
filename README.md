@@ -15,6 +15,29 @@ EpiNews is an Arabic public-health news and newsletter publication. It discovers
 
 ## Feature testing — smoke only
 
+**Telegram `#source` fast-track — source-only, 2026-10-17:** a current human
+group member can submit a new message/caption such as
+`#source https://example.org/article-one https://example.org/article-two`.
+Each URL independently uses the existing renderer and Arabic brief generator,
+then publishes directly in Ghost without images. Only recorded manual submissions
+bypass automatic discovery, screening, Jev, freshness and draft approval; ordinary
+automatic jobs retain their gates. Edits are ignored and repeated URLs reuse their
+durable job, never recreate deleted posts. Source dates control news ordering and
+weekly eligibility, including historical/future weeks. See [operations and date
+caveats](deployment/OPERATORS.md#telegram-source-fast-track--source-only-2026-10-17)
+and [conditional rollout/rollback](deployment/FAYAALINK.md#telegram-fast-track--rollout-handoff-only-2026-10-17).
+Implementation/smoke acceptance is complete: **456 tests / 3 skipped** in
+73.386 seconds (65 plugin tests), including backend/plugin >100-result regressions;
+real renderer/Ghost, recreation
+persistence and inspected 1440/390px screenshots. Model/Telegram transport was
+synthetic. Offline actual Hermes/PTB validation passed; see the operator evidence
+for the pinned snapshot and native routing/task checks. Live privacy/membership,
+caption reception and provider quality remain untested. Final backend build passed;
+backend/worker are refreshed Created/held on the identical image recorded in the
+operator evidence. All smoke services, including the database, are stopped;
+normal Mac is untouched. Bead closure remains with the coordinator.
+No production rollout is authorized by this checkpoint.
+
 **Vote actions — deployed to production 2026-10-16:** new
 **يستحق / 👍** votes publish the saved managed Ghost draft; **لا يستحق / 👎**
 permanently deletes it. This applies to both Ghost editor/list controls and

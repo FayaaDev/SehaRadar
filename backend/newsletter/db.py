@@ -190,6 +190,30 @@ def initialize():
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS discovered_at timestamptz;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS article_captured_at timestamptz;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_published_at date;
+            ALTER TABLE newsletter_jobs ALTER COLUMN source_id DROP NOT NULL;
+            CREATE TABLE IF NOT EXISTS newsletter_fast_track (
+                id bigserial PRIMARY KEY,
+                bot_id bigint NOT NULL CHECK (bot_id > 0),
+                telegram_user_id bigint NOT NULL CHECK (telegram_user_id > 0),
+                telegram_chat_id bigint NOT NULL CHECK (telegram_chat_id < 0),
+                message_id bigint NOT NULL CHECK (message_id > 0),
+                original_url text NOT NULL,
+                normalized_url text NOT NULL,
+                policy text NOT NULL DEFAULT 'telegram-source-v1' CHECK (policy='telegram-source-v1'),
+                job_id bigint NOT NULL REFERENCES newsletter_jobs(id),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                UNIQUE(bot_id,telegram_chat_id,message_id,normalized_url)
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_fast_track_url
+                ON newsletter_fast_track(telegram_chat_id,normalized_url);
+            CREATE INDEX IF NOT EXISTS newsletter_fast_track_job ON newsletter_fast_track(job_id);
+            CREATE OR REPLACE FUNCTION newsletter_fast_track_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                RAISE EXCEPTION 'Fast-track provenance is append-only';
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_fast_track_frozen ON newsletter_fast_track;
+            CREATE TRIGGER newsletter_fast_track_frozen BEFORE UPDATE OR DELETE ON newsletter_fast_track
+                FOR EACH ROW EXECUTE FUNCTION newsletter_fast_track_frozen();
             ALTER TABLE newsletter_jobs ALTER COLUMN captured_at DROP NOT NULL;
             CREATE UNIQUE INDEX IF NOT EXISTS newsletter_jobs_article
                 ON newsletter_jobs(source_id,article_url) WHERE article_url IS NOT NULL;

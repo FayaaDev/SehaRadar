@@ -14,7 +14,7 @@ import sqlite3
 import time
 import unicodedata
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -27,6 +27,89 @@ UPGRADE_UNAVAILABLE = "العدد الإجمالي والتنقّل غير مت�
 NAV_STALE = "انتهت صلاحية التنقّل أو تغيّرت القائمة. افتح /votes مجدداً."
 NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصويت أو نشر أو حذف. افتح /votes مجدداً."
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
+SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
+SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
+
+
+def source_urls(message):
+    """Telegram entity offsets count UTF-16 code units, not Python characters."""
+    text = getattr(message, "text", None) or getattr(message, "caption", None) or ""
+    if not re.search(SOURCE_PATTERN, re.sub(r"https?://\S+", "", text, flags=re.IGNORECASE)):
+        return None
+    entities = (getattr(message, "entities", None) if getattr(message, "text", None)
+                else getattr(message, "caption_entities", None)) or ()
+    encoded = text.encode("utf-16-le")
+    urls, spans = [], []
+    for entity in entities:
+        if entity.type not in ("url", "text_link"):
+            continue
+        offset, length = entity.offset, entity.length
+        if type(offset) is not int or type(length) is not int or offset < 0 or length <= 0:
+            continue
+        if (offset + length) * 2 > len(encoded):
+            continue
+        try:
+            visible = encoded[offset * 2:(offset + length) * 2].decode("utf-16-le")
+        except UnicodeDecodeError:
+            continue
+        spans.append((offset * 2, (offset + length) * 2))
+        urls.append(entity.url if entity.type == "text_link" else visible)
+    # Fall back for visible URLs absent from Telegram entities; do not parse link labels twice.
+    for match in re.finditer(r"https?://[^\s<>\"']+", text, re.IGNORECASE):
+        start = len(text[:match.start()].encode("utf-16-le"))
+        if not any(left <= start < right for left, right in spans):
+            url = match.group().rstrip(".,;!،؛؟")
+            while url.endswith(")") and url.count(")") > url.count("("):
+                url = url[:-1]
+            urls.append(url)
+    result = {}
+    for url in urls:
+        try:
+            key = source_url(url)
+        except (ValueError, TypeError):
+            key = url
+        if isinstance(key, str):
+            result.setdefault(key, url)
+    return list(result.values())
+
+
+def source_url(value):
+    if not isinstance(value, str) or len(value) > 4096:
+        raise ValueError("Invalid source URL")
+    # Same HTTP(S) boundary as safe_url, with the intake API's 4096-character limit.
+    if any(c.isspace() or unicodedata.category(c).startswith("C") for c in value) or "\\" in value:
+        raise ValueError("Invalid source URL")
+    parsed = urlsplit(value)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None or parsed.port == 0):
+        raise ValueError("Invalid source URL")
+    host = parsed.hostname.lower()
+    host = "[" + host + "]" if ":" in host else host
+    if parsed.port is not None and (parsed.scheme, parsed.port) not in (("http", 80), ("https", 443)):
+        host += ":" + str(parsed.port)
+    return urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", parsed.query, ""))
+
+
+def source_result(item):
+    keys = {"id", "job_id", "story_id", "url", "normalized_url", "status", "error", "publication_url"}
+    if (not isinstance(item, dict) or set(item) != keys or not positive(item["id"])
+            or not positive(item["job_id"]) or (item["story_id"] is not None and not positive(item["story_id"]))
+            or item["status"] not in ("pending", "processing", "failed", "retired", "publishing",
+                                      "uncertain", "blocked", "published")
+            or (item["error"] is not None and not isinstance(item["error"], str))
+            or source_url(item["url"]) != item["normalized_url"]):
+        raise ValueError("Invalid source result")
+    if item["status"] == "published":
+        safe_url(item["publication_url"])
+    elif item["publication_url"] is not None:
+        raise ValueError("Invalid source publication URL")
+    return item
+
+
+class BackendRejected(ValueError):
+    def __init__(self, status):
+        super().__init__("Backend rejected request")
+        self.status = status
 
 
 def positive(value):
@@ -164,8 +247,8 @@ class API:
                 if response.status != 200 or len(raw) > 1048576:
                     raise ValueError("Invalid backend response")
                 return json.loads(raw)
-        except HTTPError:
-            raise ValueError("Backend rejected request") from None
+        except HTTPError as exc:
+            raise BackendRejected(exc.code) from None
         except (URLError, OSError, IncompleteRead):
             raise ConnectionError("Backend transport unavailable") from None
 
@@ -189,7 +272,153 @@ class Voting:
             db.execute("CREATE TABLE IF NOT EXISTS outbound (bot INTEGER NOT NULL, chat INTEGER NOT NULL, "
                        "post TEXT NOT NULL, token TEXT NOT NULL, state TEXT NOT NULL, message INTEGER, "
                        "attached INTEGER NOT NULL DEFAULT 0, acknowledged INTEGER NOT NULL DEFAULT 0, "
-                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,post))")
+                        "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,post))")
+            db.execute("CREATE TABLE IF NOT EXISTS source_messages (bot INTEGER, chat INTEGER, message INTEGER, "
+                       "actor INTEGER NOT NULL, PRIMARY KEY (bot,chat,message))")
+            db.execute("CREATE TABLE IF NOT EXISTS source_intake (bot INTEGER, chat INTEGER, message INTEGER, "
+                       "url TEXT, actor INTEGER NOT NULL, state TEXT NOT NULL, result TEXT, "
+                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url))")
+            db.execute("CREATE TABLE IF NOT EXISTS source_replies (bot INTEGER, chat INTEGER, message INTEGER, "
+                       "url TEXT, phase TEXT, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', "
+                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url,phase))")
+
+    @staticmethod
+    def source_reply(db, row, phase, text):
+        db.execute("INSERT OR IGNORE INTO source_replies (bot,chat,message,url,phase,text) VALUES (?,?,?,?,?,?)",
+                   (row["bot"], row["chat"], row["message"], row["url"], phase, text))
+
+    async def source(self, update, context):
+        # effective_message includes edits: accept only the native new-message field.
+        message = getattr(update, "message", None)
+        if (message is None or getattr(message, "edit_date", None) is not None
+                or not positive(message.message_id) or not positive(context.bot.id)):
+            return
+        urls = source_urls(message)
+        if urls is None or not await self.allowed(update, context):
+            return
+        with sqlite3.connect(self.database) as db:
+            inserted = db.execute("INSERT OR IGNORE INTO source_messages VALUES (?,?,?,?)",
+                                  (context.bot.id, CHAT_ID, message.message_id, update.effective_user.id)).rowcount
+            if not inserted:
+                return
+            for url in urls or [""]:
+                row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": url}
+                try:
+                    source_url(url)
+                    state = "pending"
+                except ValueError:
+                    state = "rejected"
+                    self.source_reply(db, row, "invalid", "رابط غير صالح؛ لم يُقبل للنشر:\n" + clean(url, 500))
+                db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state) VALUES (?,?,?,?,?,?)",
+                           (context.bot.id, CHAT_ID, message.message_id, url, update.effective_user.id, state))
+
+    async def source_tick(self, bot, active):
+        if not active():
+            return
+        with sqlite3.connect(self.database) as db:
+            db.row_factory = sqlite3.Row
+            rows = [dict(row) for row in db.execute("SELECT * FROM source_intake WHERE bot=? AND chat=? "
+                    "AND state IN ('pending','accepted') AND retry_at<=? ORDER BY rowid",
+                    (bot.id, CHAT_ID, time.time()))]
+        statuses = {}
+        for row in rows:
+            if not active():
+                return
+            identity = (bot.id, CHAT_ID, row["message"], row["url"])
+            try:
+                if row["state"] == "pending":
+                    item = source_result(await self.request("POST", "/api/telegram/fast-track", {
+                        "bot_id": bot.id, "telegram_chat_id": CHAT_ID, "message_id": row["message"],
+                        "telegram_user_id": row["actor"], "url": row["url"]}))
+                    if item["normalized_url"] != source_url(row["url"]):
+                        raise ValueError("Mismatched source result")
+                    with sqlite3.connect(self.database) as db:
+                        db.execute("UPDATE source_intake SET state='accepted',result=? "
+                                   "WHERE bot=? AND chat=? AND message=? AND url=?", (json.dumps(item), *identity))
+                        self.source_reply(db, row, "accepted", "تم قبول الرابط للنشر المباشر:\n" + clean(row["url"], 500))
+                    row["state"] = "accepted"
+                else:
+                    if row["message"] not in statuses:
+                        statuses[row["message"]] = await self.request("GET", f"/api/telegram/fast-track?bot_id={bot.id}"
+                            f"&telegram_chat_id={CHAT_ID}&message_id={row['message']}")
+                    result = statuses[row["message"]]
+                    if (not isinstance(result, dict) or set(result) != {"items"}
+                            or not isinstance(result["items"], list)):
+                        raise ValueError("Invalid source status")
+                    previous = json.loads(row["result"])
+                    matches = [entry for entry in result["items"] if isinstance(entry, dict)
+                               and entry.get("id") == previous["id"]]
+                    if len(matches) != 1:
+                        raise ValueError("Missing source status")
+                    item = source_result(matches[0])
+                    if (item["job_id"] != previous["job_id"]
+                            or item["normalized_url"] != source_url(row["url"])):
+                        raise ValueError("Mismatched source status")
+                status = item["status"]
+                with sqlite3.connect(self.database) as db:
+                    if status in ("published", "failed", "retired", "blocked", "uncertain"):
+                        if status == "published":
+                            text = "تم النشر:\n" + clean(row["url"], 500) + "\n\n" + item["publication_url"]
+                        elif status == "uncertain":
+                            text = "نتيجة النشر غير مؤكدة؛ جارٍ التحقق دون إعادة النشر:\n" + clean(row["url"], 500)
+                        else:
+                            text = "تعذّر نشر الرابط" + ("؛ ستُتابع المحاولات تلقائياً" if status == "failed" else "") + ":\n" + clean(row["url"], 500)
+                        self.source_reply(db, row, status, text)
+                    db.execute("UPDATE source_intake SET state=?,result=?,retry_at=? "
+                               "WHERE bot=? AND chat=? AND message=? AND url=?",
+                               ("done" if status in ("published", "retired", "blocked") else "accepted",
+                                json.dumps(item), time.time() + 2, *identity))
+            except Exception as exc:
+                with sqlite3.connect(self.database) as db:
+                    rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 422)
+                    db.execute("UPDATE source_intake SET state=?,retry_at=? "
+                               "WHERE bot=? AND chat=? AND message=? AND url=?",
+                               ("rejected" if rejected else row["state"], time.time() + 30, *identity))
+                    self.source_reply(db, row, "rejected" if rejected else "deferred",
+                                      ("رفضت الخدمة الرابط:\n" if rejected else "تعذّر تأكيد الطلب؛ محفوظ للمتابعة تلقائياً:\n")
+                                      + clean(row["url"], 500))
+                log.warning(SOURCE_WARNING)
+        await self.source_deliver(bot, active)
+
+    async def source_deliver(self, bot, active):
+        from telegram.error import BadRequest, Forbidden, RetryAfter
+
+        with sqlite3.connect(self.database) as db:
+            db.row_factory = sqlite3.Row
+            rows = [dict(row) for row in db.execute("SELECT rowid,* FROM source_replies WHERE bot=? AND chat=? "
+                    "AND state IN ('pending','sending') ORDER BY rowid", (bot.id, CHAT_ID))]
+        for row in rows:
+            if not active():
+                return
+            with sqlite3.connect(self.database) as db:
+                if row["state"] == "sending":
+                    db.execute("UPDATE source_replies SET state='uncertain' WHERE rowid=?", (row["rowid"],))
+                    continue
+                if row["retry_at"] > time.time():
+                    continue
+                claimed = db.execute("UPDATE source_replies SET state='sending' WHERE rowid=? AND state='pending'",
+                                     (row["rowid"],)).rowcount
+            if not claimed:
+                continue
+            try:
+                sent = await bot.send_message(chat_id=CHAT_ID, text=row["text"], parse_mode=None,
+                                              disable_web_page_preview=True, reply_to_message_id=row["message"],
+                                              allow_sending_without_reply=True)
+                if not positive(sent.message_id):
+                    raise ValueError("Invalid Telegram message")
+            except (BadRequest, Forbidden, RetryAfter) as exc:
+                delay = 30
+                if isinstance(exc, RetryAfter):
+                    retry = exc.retry_after
+                    delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
+                state = "pending"
+            except Exception:
+                state, delay = "uncertain", 0
+            else:
+                state, delay = "sent", 0
+            with sqlite3.connect(self.database) as db:
+                db.execute("UPDATE source_replies SET state=?,retry_at=? WHERE rowid=?",
+                           (state, time.time() + delay, row["rowid"]))
 
     def outbound_update(self, bot, post, **values):
         with sqlite3.connect(self.database) as db:
@@ -636,16 +865,24 @@ def register(ctx):
                         await voting.announcement_tick(application.bot, active)
                 except Exception:
                     log.warning(ANNOUNCEMENT_WARNING)
+                try:
+                    if active():
+                        await voting.source_tick(application.bot, active)
+                except Exception:
+                    log.warning(SOURCE_WARNING)
             await asyncio.sleep(2)
 
     def factory(application, adapter):
         nonlocal current, task
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-        from telegram.ext import CallbackQueryHandler, CommandHandler
+        from telegram.ext import CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
         voting = Voting(home, origin, api, InlineKeyboardButton, InlineKeyboardMarkup)
         application.add_handler(CommandHandler("votes", voting.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
+        if ctx.profile_name == "seha-bot":
+            application.add_handler(MessageHandler(filters.UpdateType.MESSAGE & (
+                filters.Regex(SOURCE_PATTERN) | filters.CaptionRegex(SOURCE_PATTERN)), voting.source))
         # Resolve this callable at menu-click time, after native factories are wired.
         # Minimal test doubles may lack bot_data; PTB Application always provides it.
         if hasattr(application, "bot_data"):
