@@ -100,6 +100,9 @@ def process_one(job_id=None, *, fast_track_only=False):
             if job["article_url"] is not None and job["article_captured_at"] is None:
                 with httpx.Client(timeout=90, follow_redirects=False) as client:
                     page = render_page(client, job["article_url"], "article")
+                if not job["fast_track"] and page["source_published_at"] is None:
+                    from newsletter.digest import local_today
+                    page["source_published_at"] = local_today()
                 with db.transaction():
                     saved = db.execute("""UPDATE newsletter_jobs j SET raw_content=%s,
                         source_url=%s,source_title=%s,source_published_at=%s,

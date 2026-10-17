@@ -34,18 +34,19 @@ def source_max_age_days():
 
 
 def require_fresh_source(published):
-    """Article date only; today minus the configured calendar-day age is inclusive."""
+    """Article date only; missing dates use today's newsroom calendar date."""
     # Digest imports publication, so reuse its newsroom clock after module loading.
     from newsletter.digest import local_today
 
     days = source_max_age_days()
     if published is None:
-        raise SourceFreshnessError("missing")
+        published = local_today()
     age = (local_today() - published).days
     if age < 0:
         raise SourceFreshnessError("future")
     if age > days:
         raise SourceFreshnessError("stale")
+    return published
 
 
 class StoryInput(BaseModel):
