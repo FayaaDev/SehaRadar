@@ -146,7 +146,6 @@ body:not(.is-dropdown-loaded) .gh-head-menu .nav > li { opacity: 1; }
 .single-excerpt { font-size: 1.8rem; color: var(--sr-muted); }
 .single-media img { aspect-ratio: 16 / 9; object-fit: cover; }
 .single-media .seharadar-image-fallback { object-fit: contain; }
-.seharadar-author-names { margin-block: 12px; font-size: 1.6rem; }
 .gh-content { font-size: 1.8rem; }
 .gh-content a { color: var(--sr-link); }
 .gh-content a:hover { color: var(--sr-hover); }

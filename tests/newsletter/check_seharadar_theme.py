@@ -213,7 +213,8 @@ for post in fixture_posts[:3]:
     current = admin("posts/" + post["id"] + "/")["posts"][0]
     admin("posts/" + post["id"] + "/", "PUT", {"posts": [{"updated_at": current["updated_at"], "featured": True}]})
 assert "المصدر والسياق" in request("/theme-story-1/")
-assert "محرر الاختبار</a>" in request("/theme-story-1/")
+article = request("/theme-story-1/")
+assert "نشره:" not in article and "محرر الاختبار</a>" not in article
 assert "صفحة تجريبية للتحقق من قالب الصفحات الثابتة." in request("/about/")
 missing = request("/missing-theme-page/", expected=404)
 assert "لم نعثر على هذه الصفحة" in missing

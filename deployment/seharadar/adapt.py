@@ -95,9 +95,6 @@ replace("partials/content.hbs", '''            {{/unless}}
                 {{/unless}}
                 {{/is}}
             {{/if}}''')
-replace("partials/content.hbs", '<h3 class="single-footer-title">نشره:</h3>',
-        '<h3 class="single-footer-title">نشره:</h3>\n                <div class="seharadar-author-names">{{authors}}</div>')
-
 shutil.copyfile(overlay / "seharadar-logo.hbs", theme / "partials/seharadar-logo.hbs")
 shutil.copyfile(overlay / "seharadar.css", theme / "assets/css/seharadar.css")
 shutil.copyfile(overlay / "seharadar.js", theme / "assets/js/seharadar.js")

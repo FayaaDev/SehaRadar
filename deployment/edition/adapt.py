@@ -59,6 +59,24 @@ file.write_text(text)
 replace("partials/loop.hbs", '''            {{#if @site.comments_enabled}}
                 {{comment_count autowrap="div" class="feed-comments"}}
             {{/if}}''', '')
+replace("partials/content.hbs", '''            {{#if @custom.show_author}}
+            <div class="single-footer-top">
+                <h3 class="single-footer-title">Published by:</h3>
+                <div class="author-list">
+                    {{#foreach authors}}
+                        <div class="author-image-placeholder u-placeholder square">
+                            <a href="{{url}}" title="{{name}}">
+                                {{#if profile_image}}
+                                    <img class="author-image u-object-fit" src="{{img_url profile_image size="xs"}}" alt="{{name}}" loading="lazy">
+                                {{else}}
+                                    <span class="u-object-fit">{{> "icons/avatar"}}</span>
+                                {{/if}}
+                            </a>
+                        </div>
+                    {{/foreach}}
+                </div>
+            </div>
+            {{/if}}''', '')
 
 labels = {
     "Search this site": "ابحث في الموقع", "Toggle menu": "القائمة",
@@ -107,6 +125,7 @@ custom["feed_title"]["default"] = "آخر الأخبار"
 custom["featured_title"]["default"] = "أخبار مختارة"
 custom["feed_layout"]["default"] = "Text-only"
 del custom["email_signup_text"]
+del custom["show_author"]
 (theme / "package.json").write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n")
 
 # Build-time regression checks: missing upstream anchors, provenance or member UI fail the image.
