@@ -2,7 +2,8 @@
 
 The model only selects and summarizes supplied stories; every quoted figure must
 appear verbatim in its story. Sections that need verified outside knowledge
-(medical fact, seasonal advice) are left as editor placeholders, never generated.
+(medical fact, seasonal advice, historical events) are left as editor placeholders,
+never generated.
 Ghost receives one draft per week; owned article sections refresh without replacing editorial content.
 
 Epidemiological weeks follow MMWR (US CDC: Sunday-Saturday, the default) or ISO 8601
@@ -396,7 +397,8 @@ def render_digest(stories, digest, issued, week, system="mmwr"):
         parts += ["<h2>تقويم التوعية الصحية</h2>", "<ul>"]
         parts += [f"<li>{e(arabic_date(day))}: {e(name)}</li>" for day, name in days]
         parts.append("</ul>")
-    parts.append("<p><em>هذه النشرة للتوعية العامة ولا تُغني عن استشارة الطبيب أو الجهات الصحية المختصة.</em></p>")
+    parts += ["<h2>في مثل هذا الاسبوع</h2>",
+              f"<p>{e(PLACEHOLDER.format('أضف واقعة وبائية تاريخية حدثت في أحد أيام هذا الأسبوع الوبائي من مصدر رسمي مع رابطه.'))}</p>"]
     title = f"نشرة رادار صحة | الأسبوع الوبائي {number} لعام {year}"
     return title, "".join(parts)
 

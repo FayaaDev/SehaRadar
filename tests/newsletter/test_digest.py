@@ -592,8 +592,9 @@ class DigestTests(unittest.TestCase):
                          [("newsroom-" + str(row_integration(row)), "internal"), ("weekly-newsletter", "public")])
         body = self.remote["html"]
         for heading in ("أبرز أخبار الأسبوع", "رصد الأوبئة", "رقم الأسبوع", "دراسة الأسبوع مبسّطة",
-                        "معلومة طبية", "نصيحة موسمية", "لا تُغني عن استشارة الطبيب"):
+                        "معلومة طبية", "نصيحة موسمية", "في مثل هذا الاسبوع"):
             self.assertIn(heading, body)
+        self.assertNotIn("لا تُغني عن استشارة الطبيب", body)
         self.assertEqual("تقويم التوعية الصحية" in body, bool(digest.awareness_days(self.issued)))
         self.assertIn("&lt;script&gt;", body)
         self.assertNotIn("<script>", body)
