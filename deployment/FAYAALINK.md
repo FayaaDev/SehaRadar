@@ -1,5 +1,46 @@
 # EpiNews on FayaaLink
 
+## Telegram fast-track — deployed 2026-10-17
+
+User authorized pushing and deploying existing merged commit
+`af5d656d5ba2b705c4522281c22db10892dd4e2a`. Canonical production source pulled
+with `git pull --ff-only`; the full build using explicit deployed Compose/env
+files succeeded. Only backend and worker were recreated, on matching image
+`sha256:8027547e0d2bac4c6200965a06e81bc01273baa3b4f76ecba532d77e1549cdcf`.
+The profile-local plugin was updated and `seha-bot` and worker resumed.
+
+Coordinated backup: `/srv/backups/epinews-fast-track-20261017-021105`.
+It contains source/configuration, PostgreSQL, MySQL, Ghost/CD content and held
+bot profile/SQLite state. Ghost and ChangeDetection were stopped/restarted for
+backup, retaining container IDs. All 65 other container markers were preserved;
+unrelated `idirs` retained its PID/start time. Held verification preserved 23
+existing PostgreSQL tables, Ghost editorial identities/content, theme, SQLite
+cards/outbound and runtime environment. New provenance started empty.
+
+Source hashes, nullable source migration, append-only trigger, scoped credential
+isolation, wrong-group rejection and both status GET forms passed. Existing
+discovery interval is **2 hours**, not the historical hourly value; freshness
+7 days, approval, Ghost-only and Jev remain enabled. Backend/worker run with zero
+restarts; all health-checked app services are healthy. Public news/weekly/Ghost/
+health return 200, retired workspace 410, RSS and Content API 404. Worker has no
+Docker healthcheck; running state and startup logs were checked.
+
+Native doctor/profile/tool/factory registration and offline PTB routing/task
+lifecycle checks passed in the deployed recorded Hermes runtime (Python 3.14.7,
+PTB 22.8). Bot is active with zero restarts and successful announcement polls.
+Read-only Telegram checks confirm ordinary-message visibility and bot membership;
+actual human text/caption reception, membership checks for other users and provider
+quality remain untested. No test publication/group message was sent.
+
+During validation, the Hermes CLI wrapper unexpectedly performed pending Python/
+Node dependency preparation, model-catalog refresh, bundled-skills sync and
+configuration checks, then attempted CUA-driver preparation. Subsequent validation
+used direct recorded-runtime Python; no further updates/rollback were attempted.
+The log does not establish exact package/file changes. Native startup checks
+passed and `idirs` stayed unchanged. See `native-validation-final.json`,
+`verification-held.json` and `verification-final.json` in the backup for evidence.
+Local smoke/normal Mac stay stopped. The handoff below is historical.
+
 ## Telegram fast-track — rollout handoff only, 2026-10-17
 
 **Not deployed; no deployment or service restart authorized.** Acceptance and
