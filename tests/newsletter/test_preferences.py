@@ -21,6 +21,7 @@ from newsletter.editorial_memory import memory_context
 from newsletter.feedback import write_feedback
 from newsletter.preferences import preference_context, preference_examples
 from newsletter.services import ServiceError
+from test_assessment_worker import supported
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required")
@@ -50,7 +51,7 @@ class PreferenceTests(unittest.TestCase):
                       "probabilities": {key: float(key == choice) for key in a.PREFERENCE}}
         if reason:
             preference.update(reason=reason, confidence=1.0)
-        a.finish_assessment(db, row, {"fidelity": {"choice": "draftable", "confidence": 0.9},
+        a.finish_assessment(db, row, {**supported(), "fidelity": {"choice": "draftable", "confidence": 0.9},
             "scores": {name: {"score": 3} for name in a.RUBRICS}, "eligible": True,
             "preference": preference})
         return row
@@ -100,7 +101,7 @@ class PreferenceTests(unittest.TestCase):
         stats = self.api.get('/api/preferences/calibration').json()
         self.assertEqual((stats["labelled"], stats["predicted"], stats["false_favour"], stats["agreement"]),
                          (2, 1, 1, 0))
-        self.assertEqual(stats["breakdown"][0]["rubric_version"], "draftability-v1")
+        self.assertEqual(stats["breakdown"][0]["rubric_version"], a.RUBRIC_VERSION)
 
     def test_weekly_first_label_dates_and_neutral_are_not_directional_evidence(self):
         with patch.dict(os.environ, {"EPINEWS_TIMEZONE": "Asia/Riyadh"}), connect() as db:
@@ -156,7 +157,7 @@ class PreferenceTests(unittest.TestCase):
             with connect() as db:
                 pid.append(db.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"])
                 completing.set()
-                return a.finish_assessment(db, claim, {
+                return a.finish_assessment(db, claim, {**supported(),
                     "fidelity": {"choice": "draftable", "confidence": 0.9},
                     "scores": {name: {"score": 3} for name in a.RUBRICS}, "eligible": True,
                     "preference": {"choice": "favour", "confidence": 0.9}})
@@ -268,9 +269,12 @@ class PreferenceTests(unittest.TestCase):
                           "source", "brief", "context", "input_hash", "created_at"):
                 self.assertEqual(replay[field], frozen[field], field)
             self.assertIsNotNone(a.retry_assessment(db, frozen["id"]))
+            self.assertIsNone(a.claim_assessment(db))  # Older automatic retry cannot replace explicit work.
+            self.assertIsNotNone(a.retry_assessment(db, newer["id"]))
             retry = a.claim_assessment(db)
-            self.assertEqual(retry["context"], frozen["context"])
-            self.assertEqual(retry["input_hash"], frozen["input_hash"])
+            self.assertEqual(retry["id"], newer["id"])  # Explicit requests outrank automatic replays.
+            self.assertEqual(retry["context"], newer["context"])
+            self.assertEqual(retry["input_hash"], newer["input_hash"])
             explicit = a.freeze_assessment(db, target["id"], request_id=uuid4())
             self.assertEqual(explicit["context"]["preferences"]["memory"], updated)
             self.assertNotEqual(explicit["input_hash"], frozen["input_hash"])

@@ -21,7 +21,8 @@ Event = Literal[
 ]
 EVENTS = frozenset(Event.__args__)
 EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
-                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable", "source_freshness"))
+                           "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable",
+                           "assessment_inconclusive", "source_freshness"))
 
 
 # Public-health topics seeded once on a fresh database; editors own them afterwards.
@@ -82,14 +83,22 @@ def enqueue_assessment(db, story_id: int, story_revision: int, *, model: str,
     Neither path changes snapshots or creates publication intent. Acquire advisory
     lock 710301 before locking the story in the caller's transaction.
     """
-    state = {"source": source, "brief": brief, "context": context}
-    serialized = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    input_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(710301)")
+        if request_id is not None:
+            existing = db.execute("SELECT * FROM newsletter_assessments WHERE request_id=%s", (request_id,)).fetchone()
+            if existing:
+                if existing["story_id"] != story_id:
+                    raise ValueError("Assessment request identity already used")
+                return existing
+        state = {"source": source, "brief": brief, "context": context}
+        serialized = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        input_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
         story = db.execute("""SELECT s.id FROM newsletter_stories s
             CROSS JOIN newsletter_state n WHERE s.id=%s AND s.revision=%s
             AND s.review_status IN ('pending','approved') AND n.id=1
+            AND NOT EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id
+                AND (p.delivered_at IS NOT NULL OR p.ghost_id IS NOT NULL OR p.published_revision>0 OR p.mutation_pending))
             AND ((s.review_status='pending' AND (%s::uuid IS NOT NULL OR s.created_at >= n.assessment_activated_at))
                 OR EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=s.id
                     AND p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending))
@@ -105,8 +114,7 @@ def enqueue_assessment(db, story_id: int, story_revision: int, *, model: str,
             return inserted
         if request_id is not None:
             row = db.execute("SELECT * FROM newsletter_assessments WHERE request_id=%s", (request_id,)).fetchone()
-            if (row["story_id"], row["story_revision"], row["model"], row["rubric_version"]) != (
-                    story_id, story_revision, model, rubric_version):
+            if row["story_id"] != story_id:
                 raise ValueError("Assessment request identity already used")
             return row
         return db.execute("""SELECT * FROM newsletter_assessments
@@ -293,11 +301,40 @@ def initialize():
                 CHECK (fidelity_verdict IN ('supported','needs_correction','insufficient_evidence','draftable','non_draftable'));
             ALTER TABLE newsletter_assessments DROP CONSTRAINT IF EXISTS newsletter_assessments_check;
             ALTER TABLE newsletter_assessments ADD CONSTRAINT newsletter_assessments_check
-                CHECK (status <> 'complete' OR (fidelity_verdict IS NOT NULL
+                CHECK (status NOT IN ('complete','inconclusive') OR (fidelity_verdict IS NOT NULL
                     AND fidelity_confidence IS NOT NULL
-                    AND (evidence_score IS NOT NULL OR rubric_version='draftability-v1')
-                    AND significance_score IS NOT NULL AND updates_score IS NOT NULL
+                    AND (evidence_score IS NOT NULL OR rubric_version IN ('draftability-v1','public-health-significance-v1'))
+                    AND significance_score IS NOT NULL
+                    AND (updates_score IS NOT NULL OR rubric_version='public-health-significance-v1')
                     AND eligible IS NOT NULL AND result IS NOT NULL AND completed_at IS NOT NULL));
+            ALTER TABLE newsletter_assessments DROP CONSTRAINT IF EXISTS newsletter_assessments_status_check;
+            ALTER TABLE newsletter_assessments ADD CONSTRAINT newsletter_assessments_status_check
+                CHECK (status IN ('pending','processing','failed','complete','inconclusive'));
+            ALTER TABLE newsletter_assessments ADD COLUMN IF NOT EXISTS inconclusive_attempts integer NOT NULL DEFAULT 0
+                CHECK (inconclusive_attempts BETWEEN 0 AND 2);
+            ALTER TABLE newsletter_assessments ADD COLUMN IF NOT EXISTS reason_code text
+                CHECK (reason_code IN ('uncertainty','provider_unavailable','invalid_response',
+                    'saved_input_unavailable','lease_expired'));
+            ALTER TABLE newsletter_assessments DROP CONSTRAINT IF EXISTS newsletter_assessments_inconclusive_check;
+            ALTER TABLE newsletter_assessments ADD CONSTRAINT newsletter_assessments_inconclusive_check
+                CHECK (status <> 'inconclusive' OR (inconclusive_attempts > 0 AND NOT eligible
+                    AND fidelity_confidence < 0.7 AND reason_code='uncertainty'));
+            CREATE TABLE IF NOT EXISTS newsletter_assessment_evaluations (
+                assessment_id bigint NOT NULL REFERENCES newsletter_assessments(id),
+                attempt integer NOT NULL CHECK (attempt > 0),
+                result jsonb NOT NULL CHECK (jsonb_typeof(result)='object'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                outcome text NOT NULL CHECK (outcome IN ('eligible','ineligible','inconclusive')),
+                PRIMARY KEY (assessment_id,attempt)
+            );
+            CREATE OR REPLACE FUNCTION newsletter_assessment_evaluations_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                RAISE EXCEPTION 'Assessment evaluations are append-only';
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_assessment_evaluations_frozen ON newsletter_assessment_evaluations;
+            CREATE TRIGGER newsletter_assessment_evaluations_frozen BEFORE UPDATE OR DELETE
+                ON newsletter_assessment_evaluations FOR EACH ROW
+                EXECUTE FUNCTION newsletter_assessment_evaluations_frozen();
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS relevance_version text;
             CREATE INDEX IF NOT EXISTS newsletter_assessments_ready
                 ON newsletter_assessments(status,available_at);
@@ -481,6 +518,10 @@ def initialize():
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_only boolean NOT NULL DEFAULT false;
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS assessment_tags text[];
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS assessment_hold_id bigint
+                CHECK (assessment_hold_id > 0);
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS assessment_hold_reason text
+                CHECK (assessment_hold_reason IN ('assessment_inconclusive','assessment_rejected','coverage_preference'));
             DO $$ BEGIN
                 ALTER TABLE newsletter_publications ADD CONSTRAINT newsletter_publications_ghost_status
                     CHECK (ghost_status IN ('published', 'draft'));

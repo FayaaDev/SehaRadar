@@ -96,6 +96,7 @@ class AssessmentSchemaTests(unittest.TestCase):
                 VALUES (%s,%s,'ghost-kept','published',3,3,now())""", (story["id"], integration))
             before = db.execute("SELECT * FROM newsletter_publications").fetchone()
             job = db.execute("SELECT * FROM newsletter_jobs").fetchone()
+            db.execute("DROP TABLE newsletter_assessment_evaluations")
             db.execute("DROP TABLE newsletter_assessments")
             db.execute("ALTER TABLE newsletter_stories DROP COLUMN revision")
             db.execute("ALTER TABLE newsletter_state DROP COLUMN assessment_activated_at")
@@ -226,6 +227,74 @@ with connect() as db:
 """], check=True, timeout=30)
         with connect() as db:
             self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone(), saved)
+
+    def test_new_rubric_history_is_append_only_and_survives_repeated_migration(self):
+        from newsletter import assessment as a
+        from test_assessment_adapter import response
+        with patch.dict(os.environ, {"ASSESSMENT_ENABLED": "true", "TYPESAFE_MODEL": a.DEFAULT_MODEL}):
+            with connect() as db:
+                activate_assessments(db)
+                story = self.story(db)
+                row = a.freeze_assessment(db, story["id"])
+                result = a.validate_assessment(response(confidence=0.32), a.DEFAULT_MODEL)
+                a.finish_assessment(db, a.claim_assessment(db), result)
+                saved = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone()
+                history = a.evaluation_history(db, row["id"])
+                self.assertIsNone(saved["evidence_score"])
+                self.assertIsNone(saved["updates_score"])
+                for query in ("UPDATE newsletter_assessment_evaluations SET outcome='eligible'",
+                              "DELETE FROM newsletter_assessment_evaluations"):
+                    with self.assertRaises(psycopg.errors.RaiseException):
+                        db.execute(query)
+            initialize()
+            initialize()
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone(), saved)
+                self.assertEqual(a.evaluation_history(db, row["id"]), history)
+
+    def test_old_draftability_scores_remain_readable_but_cannot_grant_new_pass(self):
+        from newsletter import assessment as a
+        with patch.dict(os.environ, {"ASSESSMENT_ENABLED": "true", "TYPESAFE_MODEL": a.DEFAULT_MODEL}):
+            with connect() as db:
+                activate_assessments(db)
+                story = self.story(db)
+                old = self.enqueue(db, story, rubric_version="draftability-v1",
+                                   context={"preferences": {"semantics_version": a.COVERAGE_VERSION}})
+                with self.assertRaises(psycopg.errors.CheckViolation):
+                    db.execute("""UPDATE newsletter_assessments SET status='complete',fidelity_verdict='draftable',
+                        fidelity_confidence=0.9,significance_score=3,eligible=true,result='{}',completed_at=now()
+                        WHERE id=%s""", (old["id"],))
+                saved = db.execute("""UPDATE newsletter_assessments SET status='complete',fidelity_verdict='draftable',
+                    fidelity_confidence=0.9,significance_score=3,updates_score=2,eligible=true,
+                    result='{"legacy":true}',completed_at=now() WHERE id=%s RETURNING *""", (old["id"],)).fetchone()
+                self.assertEqual(a.assessment_status(db, story["id"])["status"], "stale")
+                self.assertFalse(a.assessment_status(db, story["id"])["eligible"])
+                self.assertIsNone(a.claim_assessment(db))
+                new = a.freeze_assessment(db, story["id"])
+                self.assertNotEqual(new["id"], old["id"])
+                self.assertEqual(a.assessment_status(db, story["id"])["status"], "pending")
+            initialize()
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (old["id"],)).fetchone(), saved)
+
+    def test_history_insert_and_state_transition_roll_back_together(self):
+        from newsletter import assessment as a
+        from test_assessment_adapter import response
+        with patch.dict(os.environ, {"ASSESSMENT_ENABLED": "true", "TYPESAFE_MODEL": a.DEFAULT_MODEL}), connect() as db:
+            activate_assessments(db)
+            story = self.story(db)
+            row = a.freeze_assessment(db, story["id"])
+            claim = a.claim_assessment(db)
+            # A database-side failure after the state UPDATE must undo that UPDATE too.
+            db.execute("""CREATE FUNCTION reject_evaluation() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'Synthetic evaluation insert failure'; END $$;
+                CREATE TRIGGER reject_evaluation BEFORE INSERT ON newsletter_assessment_evaluations
+                FOR EACH ROW EXECUTE FUNCTION reject_evaluation()""")
+            result = a.validate_assessment(response(confidence=0.32), a.DEFAULT_MODEL)
+            with self.assertRaises(psycopg.errors.RaiseException):
+                a.finish_assessment(db, claim, result)
+            self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone(), claim)
+            self.assertEqual(a.evaluation_history(db, row["id"]), [])
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required")

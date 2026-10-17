@@ -229,9 +229,9 @@ class BackendTests(unittest.TestCase):
                                 "counts": {"pending": 0, "processing": 0, "published": 0, "failed": 0, "blocked": 0},
                                 "error": None},
                 "assessment": {"enabled": False, "configured": False, "model": "jev-1.13.0",
-                                "rubric_version": "draftability-v1", "activated_at": None,
-                               "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
-                                          "complete": 0, "unavailable": 0, "outdated": 0}},
+                                "rubric_version": "public-health-significance-v1", "activated_at": None,
+                                "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
+                                           "complete": 0, "inconclusive": 0, "unavailable": 0, "outdated": 0}},
                 "review": {"required": False, "counts": {"pending": 0, "approved": 0, "rejected": 0}},
                 "newsletter": {"weekday": None, "epi_week_system": "mmwr", "timezone": "Asia/Riyadh"},
                 "screening": {"relevance": True, "duplicates": False},
@@ -469,9 +469,11 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(process_one())
         story = self.api.get("/api/stories").json()[0]
         self.assertEqual(set(story), {"id", "job_id", "column_id", "headline", "body", "revision", "assessment", "feedback", "review_status", "reviewed_at", "source_title", "source_url", "created_at", "captured_at", "source_published_at",
-                                    "publication_status", "ghost_post_id", "publication_url", "publication_error", "publication_revision", "published_revision",
+                                    "publication_status", "ghost_post_id", "publication_url", "publication_error", "publication_revision", "published_revision", "assessment_hold_id", "assessment_hold_reason",
                                 "ghost_status", "image_url", "social",
                             "duplicate_score", "duplicate_story_id", "duplicate_headline"})
+        self.assertIsNone(story["assessment_hold_id"])
+        self.assertIsNone(story["assessment_hold_reason"])
         self.assertEqual(datetime.fromisoformat(story["captured_at"]).timestamp(), 1700000000)
         self.assertEqual(story["source_published_at"], local_today().isoformat())
         self.assertNotEqual(story["captured_at"], story["created_at"])

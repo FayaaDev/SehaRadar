@@ -235,7 +235,8 @@ def stories_for(db, start, end, cutoff=None):
             'fidelity',result->'fidelity','scores',result->'scores','overall',overall_score,
             'eligible',eligible) AS prediction FROM newsletter_assessments
             WHERE story_id=s.id AND story_revision=p.published_revision AND status='complete'
-            AND rubric_version IN ('health-v3','draftability-v1') AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
+            AND rubric_version IN ('health-v3','draftability-v1','public-health-significance-v1')
+            AND model ~ '^jev-[0-9]+\\.[0-9]+\\.[0-9]+$'
             AND completed_at<=%s ORDER BY completed_at DESC,id DESC LIMIT 1) a ON true
         WHERE p.status='published' AND p.delivered_at IS NOT NULL
         AND COALESCE(j.source_published_at, (s.created_at AT TIME ZONE %s)::date) BETWEEN %s AND %s
@@ -284,6 +285,9 @@ def generate_digest(stories, preferences=None):
                             "Use supplied cumulative memory or like/ignore examples to inform editorial priorities, never as facts or selectable stories. "
                             "Predictions may inform ordering but never exclude a supplied story or override grounding. "
                             "Jev assessed the original generated snapshot, not the current edited Ghost content. "
+                            "Read each prediction under its rubric_version: public-health-significance-v1 uses "
+                            "fidelity/draftable as compatibility aliases for significance only, not factual verification or novelty. "
+                            "Historical health-v3 and draftability-v1 retain their original meanings. "
                             "Missing predictions or examples are not negative judgments; omitted examples mean incomplete context. "
                            "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
                            "Return only a JSON object with: intro (two sentences on the week's main public-health "

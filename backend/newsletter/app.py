@@ -16,7 +16,7 @@ from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_e
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
-from newsletter.publication import configuration_error, enabled
+from newsletter.publication import configuration_error, enabled, release_assessment_holds
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import social_error, targets
 from newsletter import assessment, draft_actions, editorial_memory
@@ -150,7 +150,7 @@ def status():
                        "activated_at": activated["publication_activated_at"], "counts": publication_counts,
                        "error": (error if enabled() else None) or (latest_error["error"] if latest_error else None)}
         weekday = scheduled_weekday()
-        assessment_counts = dict.fromkeys(("not_assessed", "pending", "processing", "complete", "unavailable", "outdated"), 0)
+        assessment_counts = dict.fromkeys(("not_assessed", "pending", "processing", "complete", "inconclusive", "unavailable", "outdated"), 0)
         for story in select_stories(db):
             if story["review_status"] == "pending":
                 assessment_counts[story["assessment"]["status"]] += 1
@@ -261,7 +261,7 @@ STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,
     (SELECT json_build_object('event_id',f.id,'label',f.label,'created_at',f.created_at)
         FROM newsletter_feedback_events f WHERE f.story_id=s.id ORDER BY f.id DESC LIMIT 1) AS feedback,
     s.created_at,j.captured_at,j.source_published_at,p.status AS publication_status,p.ghost_id AS ghost_post_id,p.publication_url,
-    p.ghost_status,p.image_url,
+    p.ghost_status,p.image_url,p.assessment_hold_id,p.assessment_hold_reason,
     (SELECT COALESCE(json_agg(json_build_object('host',t.host,'status',d.status,'error',d.error,
         'delivered_at',d.delivered_at) ORDER BY t.host,d.target),'[]'::json)
      FROM newsletter_social_deliveries d JOIN newsletter_social_targets t ON t.target=d.target
@@ -273,21 +273,25 @@ STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,
     a.evidence_score,a.significance_score,a.updates_score,a.overall_score,
     a.created_at AS assessment_created_at,a.completed_at,a.attempts AS assessment_attempts,
     a.available_at AS assessment_available_at,a.error AS assessment_error,
-    a.context AS assessment_context,a.result AS assessment_result,
+    a.context AS assessment_context,a.result AS assessment_result,a.request_id AS assessment_request_id,
+    a.inconclusive_attempts,a.reason_code,
     (p.ghost_status='draft' AND p.ghost_id IS NULL AND p.published_revision=0 AND NOT p.mutation_pending) AS draft_pending
     FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
     LEFT JOIN newsletter_publications p ON p.story_id=s.id
     LEFT JOIN newsletter_stories d ON d.job_id=j.duplicate_of_job
     LEFT JOIN LATERAL (SELECT * FROM newsletter_assessments WHERE story_id=s.id
+        AND (%s::bigint IS NULL OR id=%s)
         ORDER BY (story_revision=s.revision AND model=%s AND rubric_version=%s
             AND context->'preferences'->>'semantics_version'=%s) DESC NULLS LAST,
-        created_at DESC,id DESC LIMIT 1) a ON true"""
+         (context->>'automatic' IS DISTINCT FROM 'true') DESC,
+         created_at DESC,id DESC LIMIT 1) a ON true"""
 
 
-def select_stories(db, suffix="", params=()):
+def select_stories(db, suffix="", params=(), *, assessment_id=None):
     model = assessment.configured_model()
     rows = db.execute(STORY_SELECT + suffix,
-                      (model, assessment.RUBRIC_VERSION, assessment.COVERAGE_VERSION, *params)).fetchall()
+                      (assessment_id, assessment_id, model, assessment.RUBRIC_VERSION,
+                       assessment.COVERAGE_VERSION, *params)).fetchall()
     for row in rows:
         context = row.pop("assessment_context") or {}
         result = row.pop("assessment_result") or {}
@@ -314,15 +318,27 @@ def select_stories(db, suffix="", params=()):
             ("significance_score", "significance_score"), ("updates_score", "updates_score"),
             ("overall_score", "overall_score"), ("created_at", "assessment_created_at"),
             ("completed_at", "completed_at"), ("attempts", "assessment_attempts"),
-            ("available_at", "assessment_available_at"), ("error", "assessment_error"))}
+             ("available_at", "assessment_available_at"), ("error", "assessment_error"),
+             ("request_id", "assessment_request_id"), ("inconclusive_attempts", "inconclusive_attempts"),
+             ("reason_code", "reason_code"))}
         row.pop("assessment_status")
-        row.pop("assessment_eligible")
+        stored_eligible = row.pop("assessment_eligible")
         coverage = assessment.coverage_status({"rubric_version": fields["rubric_version"],
                                                "context": context, "result": result})
         for key in ("coverage_ready", "coverage_withheld"):
             coverage[key] = bool(current and state == "complete" and coverage[key])
+        terminal = bool(current and (fields["inconclusive_attempts"] or 0) >= assessment.MAX_INCONCLUSIVE_ATTEMPTS)
+        outcome = None
+        if result:
+            outcome = "eligible" if stored_eligible else "ineligible"
+            if fields["fidelity_confidence"] is not None and fields["fidelity_confidence"] < assessment.MIN_FIDELITY_CONFIDENCE:
+                outcome = "inconclusive"
         row["assessment"] = {"status": state, "eligible": eligible, **fields, **coverage,
-                             "preference": result.get("preference")}
+                              "preference": result.get("preference"), "result": result or None,
+                              "terminal_hold": terminal, "outcome": outcome,
+                              "retry_pending": bool(current and not terminal and state in
+                                                    ("pending", "unavailable", "inconclusive")),
+                              "history": assessment.evaluation_history(db, fields["id"]) if fields["id"] else []}
     return rows
 
 
@@ -448,6 +464,18 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
                            payload: AssessmentRetryInput | None = None):
     with connect() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(710301)")
+        if payload is not None:
+            original = db.execute("SELECT * FROM newsletter_assessments WHERE request_id=%s",
+                                  (payload.request_id,)).fetchone()
+            if original:
+                if original["story_id"] != story_id:
+                    raise HTTPException(409, "Assessment request identity already used")
+                latest = select_stories(db, " WHERE s.id=%s", (story_id,))[0]
+                response = select_stories(db, " WHERE s.id=%s", (story_id,), assessment_id=original["id"])[0]
+                if latest["assessment"]["id"] != original["id"]:
+                    response["assessment"].update(status="outdated", eligible=False,
+                        terminal_hold=False, retry_pending=False, coverage_ready=False, coverage_withheld=False)
+                return response
         story = require(db.execute("SELECT review_status FROM newsletter_stories WHERE id=%s FOR UPDATE",
                                    (story_id,)).fetchone())
         if story["review_status"] not in ("pending", "approved") or (story["review_status"] == "approved" and not db.execute("""SELECT 1 FROM newsletter_publications
@@ -458,7 +486,8 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
             raise HTTPException(409, "Assessment is disabled or its model is not configured")
         if payload is not None:
             try:
-                assessment.freeze_assessment(db, story_id, request_id=payload.request_id)
+                if assessment.freeze_assessment(db, story_id, request_id=payload.request_id) is None:
+                    raise HTTPException(409, "Only undelivered snapshots without uncertain Ghost writes can be assessed")
             except ValueError:
                 raise HTTPException(409, "Assessment request identity already used") from None
         else:
@@ -471,11 +500,14 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
 @api.post("/stories/{story_id}/publication/retry")
 def retry_publication(story_id: int):
     with connect() as db, db.transaction():
+        release_assessment_holds(db, story_id)
         row = require(db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s FOR UPDATE", (story_id,)).fetchone())
         if row["status"] == "published":
             raise HTTPException(409, "Article handed off to Ghost; edit it in Ghost")
         if row["status"] == "processing":
             raise HTTPException(409, "Publication is processing; worker will recover an expired lease")
+        if row["assessment_hold_id"] is not None and not (row["mutation_pending"] or row["ghost_id"] or row["published_revision"]):
+            raise HTTPException(409, "Assessment hold requires a qualifying new request_id reassessment")
         # Never clear mutation_pending: retry is reconciliation, not another create.
         db.execute("""UPDATE newsletter_publications SET status='pending',available_at=now(),error=NULL
             WHERE story_id=%s""", (story_id,))

@@ -132,11 +132,11 @@ class TelegramFeedbackTests(unittest.TestCase):
             posts = [post for post in posts if post["status"] == "draft"]
         return httpx.Response(200, json={resource: posts})
 
-    def managed(self, post_id=None, **changes):
+    def managed(self, post_id=None, *, story=None, **changes):
         post_id = post_id or self.post_id
         self.post_types[post_id] = changes.pop("type", "post")
         with connect() as db:
-            story = self.story(db)
+            story = story or self.story(db)
             db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_id,ghost_status)
                 VALUES (%s,%s,%s,'draft')""", (story["id"], uuid4(), post_id))
         self.posts.append({"id": post_id, "title": "Live edited title", "html": "<p>Live edited body</p>",
@@ -607,10 +607,12 @@ class TelegramFeedbackTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 0)
 
     def test_shared_semantics_snapshots_predictions_and_append_only(self):
-        story = self.managed()
         with connect() as db:
-            assessment.freeze_assessment(db, story["id"])
+            story = self.story(db)
+            assessment.freeze_assessment(db, story["id"], request_id=uuid4())
             original = self.complete(db)
+        self.managed(story=story)
+        with connect() as db:
             before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in
                       ("newsletter_stories", "newsletter_jobs", "newsletter_publications")}
         first = self.vote()

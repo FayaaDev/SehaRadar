@@ -48,14 +48,41 @@ def compact_assessment_tags(current, *, enabled):
     return None
 
 
-def withhold_coverage(db, row, token):
-    """Release unchanged coverage rejections until explicit operator reassessment/retry."""
+def withhold_coverage(db, row, token, assessment_id=None):
+    """Hold the frozen preference decision until a qualifying new assessment."""
     held = db.execute("""UPDATE newsletter_publications SET status='blocked',claim_token=NULL,
-        lease_until=NULL,attempts=attempts-1,error='coverage_withheld: frozen coverage preference rejected initial draft'
+        lease_until=NULL,attempts=attempts-1,error='coverage_withheld: frozen coverage preference rejected initial draft',
+        assessment_hold_id=%s,assessment_hold_reason='coverage_preference'
         WHERE story_id=%s AND claim_token=%s AND status='processing'
-        AND lease_until>clock_timestamp() RETURNING story_id""", (row["story_id"], token)).fetchone()
+        AND lease_until>clock_timestamp() RETURNING story_id""", (assessment_id, row["story_id"], token)).fetchone()
     if held:
         record_event(db, row["job_id"], "publication_blocked", revision=row["revision"])
+
+
+def release_assessment_holds(db, story_id=None):
+    """Only a newer explicit eligible decision can release its assessment-owned hold."""
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        held = db.execute("""SELECT story_id,assessment_hold_id,assessment_hold_reason
+            FROM newsletter_publications WHERE status='blocked' AND assessment_hold_id IS NOT NULL
+            AND assessment_hold_reason IN ('assessment_inconclusive','assessment_rejected','coverage_preference')
+            AND ghost_id IS NULL AND published_revision=0 AND delivered_at IS NULL AND NOT mutation_pending
+            AND (%s::bigint IS NULL OR story_id=%s)""", (story_id, story_id)).fetchall()
+        for row in held:
+            current = assessment.assessment_status(db, row["story_id"], lock=True)
+            if (not assessment.enabled() or not current["eligible"]
+                    or not current["coverage_ready"] or current["coverage_withheld"]
+                    or current["id"] <= row["assessment_hold_id"]):
+                continue
+            explicit = db.execute("""SELECT 1 FROM newsletter_assessments WHERE id=%s
+                AND context->>'automatic' IS DISTINCT FROM 'true'""", (current["id"],)).fetchone()
+            if explicit:
+                db.execute("""UPDATE newsletter_publications SET status='pending',available_at=clock_timestamp(),
+                    error=NULL,assessment_hold_id=NULL,assessment_hold_reason=NULL
+                    WHERE story_id=%s AND status='blocked' AND assessment_hold_id=%s
+                    AND assessment_hold_reason=%s AND ghost_id IS NULL AND published_revision=0
+                    AND delivered_at IS NULL AND NOT mutation_pending""",
+                    (row["story_id"], row["assessment_hold_id"], row["assessment_hold_reason"]))
 
 
 def configuration():
@@ -339,6 +366,7 @@ def process_publication(story_id=None):
                 record_event(db, item["job_id"], "publication_recovered", attempt=item["attempts"],
                              revision=item["sent_revision"] if item["mutation_pending"] else item["revision"])
         token = uuid4()
+        release_assessment_holds(db, story_id)
         with db.transaction():
             row = db.execute("""SELECT p.*,s.job_id,j.source_id IS NULL AND EXISTS (
                     SELECT 1 FROM newsletter_fast_track f WHERE f.job_id=j.id
@@ -411,7 +439,8 @@ def process_publication(story_id=None):
                             FROM newsletter_assessments WHERE story_id=s.id AND story_revision=s.revision
                             AND model=%s AND rubric_version=%s
                             AND context->'preferences'->>'semantics_version'=%s
-                            ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+                             ORDER BY (context->>'automatic' IS DISTINCT FROM 'true') DESC,
+                                 created_at DESC,id DESC LIMIT 1) a ON true
                         WHERE p.story_id=%s""",
                         (assessment.configured_model(), assessment.RUBRIC_VERSION, assessment.COVERAGE_VERSION,
                          row["story_id"])).fetchone()
@@ -421,25 +450,31 @@ def process_publication(story_id=None):
                             rejected = bool(assessment.enabled() and current and current["status"] == "complete"
                                 and current["fidelity_verdict"] == "non_draftable"
                                 and current["fidelity_confidence"] >= assessment.MIN_FIDELITY_CONFIDENCE)
+                            inconclusive = bool(current and (current["inconclusive_attempts"] or 0) >= 2)
+                            reason = ("assessment_inconclusive" if inconclusive else
+                                      "assessment_rejected" if rejected else None)
                             # Release the claim and move behind other due deliveries, without consuming a retry.
                             held = db.execute("""UPDATE newsletter_publications SET status=%s,claim_token=NULL,
                                 lease_until=NULL,attempts=attempts-1,
-                                error=%s,
-                                available_at=clock_timestamp()+interval '30 seconds'
+                                 error=%s,assessment_hold_id=%s,assessment_hold_reason=%s,
+                                 available_at=GREATEST(clock_timestamp()+interval '30 seconds',%s)
                                 WHERE story_id=%s AND claim_token=%s AND status='processing'
                                 AND lease_until>clock_timestamp() RETURNING story_id""",
-                                ("blocked" if rejected else "pending",
-                                 "Jev rejected initial draft: non_draftable" if rejected else
-                                 "Jev draftability gate held: positive current assessment required", row["story_id"], token)).fetchone()
-                            if held and rejected:
+                                 ("blocked" if reason else "pending",
+                                  "assessment_inconclusive: uncertainty budget exhausted; request explicit reassessment" if inconclusive else
+                                  "Jev rejected initial draft: non_draftable" if rejected else
+                                  "Jev significance gate held: positive current assessment required",
+                                  current["id"] if reason else None, reason,
+                                  current["available_at"] if current else None, row["story_id"], token)).fetchone()
+                            if held and reason:
                                 record_event(db, row["job_id"], "publication_blocked", revision=row["revision"],
-                                             detail="jev_non_draftable")
+                                             detail="assessment_inconclusive" if inconclusive else "jev_non_draftable")
                             return True
                         coverage = assessment.coverage_status(current)
                         if not coverage["coverage_ready"]:
                             raise ServiceError("Jev coverage assessment unavailable; delivery held for retry")
                         if coverage["coverage_withheld"]:
-                            withhold_coverage(db, row, token)
+                            withhold_coverage(db, row, token, current["id"])
                             return True
                         assessment_id = current["id"]
                         saved = db.execute("""UPDATE newsletter_publications SET assessment_tags=%s
@@ -479,7 +514,7 @@ def process_publication(story_id=None):
                         if not current["coverage_ready"]:
                             raise ServiceError("Jev coverage assessment changed; delivery held for retry")
                         if current["coverage_withheld"]:
-                            withhold_coverage(db, row, token)
+                            withhold_coverage(db, row, token, current["id"])
                             return True
                         if current["id"] != assessment_id:
                             raise ServiceError("Jev coverage assessment changed; delivery held for retry")

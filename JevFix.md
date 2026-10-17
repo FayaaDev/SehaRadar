@@ -1,13 +1,11 @@
 # Jev assessment fix — implementation plan
 
 Date: 2026-10-17
-Status: proposed implementation; no application or production changes made.
+Status: implemented and accepted in isolated smoke; no production deployment authorized.
 
 This is the requested detailed design supplement to `Planv1.md`, not a replacement
-for the canonical implementation plan or Beads task tracking. Before implementation,
-link this document from `Planv1.md` and claim the relevant Bead. Task creation is
-currently blocked by missing Beads `issue_prefix`; do not initialize or repair the
-shared workspace without approval. This document does not authorize deployment.
+for the canonical implementation plan or Beads task tracking. Implementation is tracked
+by `SehaRadar-42p`. This document does not authorize deployment.
 
 ## 1. Approved scope
 
@@ -29,7 +27,7 @@ No new factual-fidelity or novelty gate may be substituted elsewhere in this cha
 
 ## 2. Confirmed problem
 
-`assessment.process_assessment()` currently raises `AssessmentError` for a valid
+Before this implementation, `assessment.process_assessment()` raised `AssessmentError` for a valid
 answer below the confidence threshold. The generic catch calls `fail_assessment()`,
 which records “TypeSafe assessment unavailable; retry scheduled” and discards the
 valid result. The same frozen inputs can be retried indefinitely.
@@ -38,12 +36,12 @@ Diagnostic replays for stories 729, 730, and 725 succeeded and returned `draftab
 at confidences 0.32, 0.24, and 0.34 respectively. These establish the current
 uncertainty/error-handling problem, not the cause of every historical failure.
 
-Publication currently returns missing or inconclusive decisions to the pending
+The previous publication flow returned missing or inconclusive decisions to the pending
 outbox every 30 seconds, causing repeated claims and events without a new verdict.
 
 ## 3. New significance-only rubric
 
-- Introduce a new immutable rubric identity, proposed `public-health-significance-v1`.
+- Introduce a new immutable rubric identity, `public-health-significance-v1`.
   Never change the meaning of historical `draftability-v1` rows in place.
 - Ask one binary eligibility question: does the saved article describe a meaningful
   public-health consequence for a population, prevention, or health-system capacity?
@@ -150,7 +148,27 @@ and operator output. Low-confidence results remain ineligible at every write bar
    and integration/persistence coverage. Update fixtures without weakening legacy
    regression assertions.
 7. `Planv1.md` and `deployment/OPERATORS.md`: approved contract, outcome meanings,
-   retry/reassessment instructions, migration implications, and actual evidence.
+    retry/reassessment instructions, migration implications, and actual evidence.
+
+### Consumer audit — source changes, acceptance pending
+
+- `digest.stories_for()` now admits `public-health-significance-v1` alongside
+  `health-v3` and `draftability-v1`; predictions retain the stored `rubric_version`,
+  original labels/scores, original-snapshot scope and false current-content validation
+  marker. Its model instructions explicitly distinguish significance-only aliases
+  from historical semantics. Predictions remain advisory and never exclude articles.
+- `feedback.write_feedback()` already selects the current rubric via
+  `assessment.RUBRIC_VERSION`, stores its rubric in prelabel prediction metadata,
+  and reuses the first feedback event's prediction unchanged. No hard-coded rubric
+  list or significance-score assumption needs changing there. Historical feedback,
+  preference semantics, evidence and calibration labels are preserved.
+- Current `assessment.py`/`db.py` implement the new rubric, compatible fidelity
+  aliases, separate uncertainty counter and append-only accepted evaluation history.
+  Safe reasons are `uncertainty`, `provider_unavailable`, `invalid_response`,
+  `saved_input_unavailable` and `lease_expired`; only the first consumes the
+  two-evaluation uncertainty budget. Provider retry backoff is not capped by it.
+- API/reporting integration and full regression/integration acceptance remain with
+  the parent implementation. No test results or production rollout are claimed here.
 
 ## 7. Existing data and rollout boundary
 
@@ -201,3 +219,22 @@ inventory affected pending work, and plan backend/worker image alignment and rol
 Old binaries may not understand the new state/rubric; do not assume image-only
 rollback is safe. Keep writers held until a compatible rollback or coordinated
 restore is established, without deleting assessment evidence or risking duplicate posts.
+
+### Acceptance evidence — 2026-10-17
+
+- Built-image full regression: **472 tests, 3 skipped, 76.959 seconds**, passed.
+  Skips: two retained real-Ghost tests and the container's Docker-CLI-dependent
+  static Compose class. A separate real-Ghost check passed below.
+- `check_jevfix_real.py verify`: synthetic validated Jev responses persisted two
+  exhausted uncertainty holds; repeated publication polling made no mutations.
+  A third hold released only after a new eligible explicit request and created
+  exactly one real Ghost draft. Existing posts were unchanged; delivered snapshots
+  rejected new reassessment while original request replay remained readable.
+- `persistence-save` and `persistence-check` passed across PostgreSQL/backend/held
+  worker recreation: exact history, counters, deadlines, holds, requests, events
+  and Ghost posts survived. Backend build and `git diff --check` passed.
+- Evidence uses fresh `epinews-smoke-jevfix-20261017` volumes and
+  `/home/epinews/jevfix-smoke.json`. Backend/held worker share image
+  `sha256:cc4229d48f1106549ca10e563d3c0343662a0a79dd2cbe7a1c3a6afb9c70496f`.
+  Exact commands are in `deployment/OPERATORS.md`. Jev responses were synthetic;
+  this does not establish live-model quality. No production calls, commit or push.

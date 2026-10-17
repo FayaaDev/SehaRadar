@@ -1,5 +1,21 @@
 # Implementation plan
 
+## Jev significance and bounded uncertainty — SehaRadar-42p
+
+Implement [JevFix.md](JevFix.md): immutable `public-health-significance-v1`
+rubric, persisted validated inconclusive evaluations with one 30-second retry,
+then an assessment-specific delivery hold. Preserve the independent preference
+gate and all other delivery/identity gates. Explicit request-ID reassessment
+creates new work; replay cannot reset its uncertainty budget. Acceptance uses
+isolated smoke only; implementation does not authorize production rollout.
+
+Accepted 2026-10-17: built-image suite **472 tests / 3 skipped** in 76.959s;
+real-Ghost synthetic-Jev uncertainty holds, scoped explicit release to one draft,
+unchanged other posts, and exact persistence after PostgreSQL/backend/held-worker
+recreation passed. Evidence prefix `epinews-smoke-jevfix-20261017`; see
+[operator evidence and commands](deployment/OPERATORS.md#jevfix-smoke-acceptance--2026-10-17).
+Live Jev quality is untested; production remains on its separately deployed rubric.
+
 ## Telegram fast-track — SehaRadar-8z9, source-only checkpoint 2026-10-17
 
 This section records the approved fast-track scope; acceptance and closure status

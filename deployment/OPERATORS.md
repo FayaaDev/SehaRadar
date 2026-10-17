@@ -448,21 +448,122 @@ python3 -m newsletter.operator publication-retry STORY_ID
   Retrying an eligible skipped job rechecks the positive
   health gate; historical override flags cannot bypass it. Active claims reject retry until lease recovery.
 - **Assessment:** inspect the compact saved-snapshot assessment returned by the
-  authenticated story API. Plain retry resumes a failed current assessment with
+  authenticated story API/operator output. Plain retry resumes a failed current assessment with
   frozen inputs. A stable UUID requests a new assessment with newer context;
-  reuse that UUID after a lost response. Assessments never regenerate or enqueue
-  publication. Full frozen evidence/result provenance remains in PostgreSQL;
-  the existing HTTP API exposes the summary, not a full-provenance endpoint.
-- **Draftability:** only current `draftability-v1` / `draftable` at confidence ≥0.7
-  permits a new Ghost draft. Confident `non_draftable` sets publication `blocked`.
-  Disabled, unavailable, stale or inconclusive checks hold/retry without timeout bypass.
-  To reconsider rejection, request a new assessment UUID, then `publication-retry`
-  after a positive decision. This preserves snapshots and never changes Ghost edits.
+  reuse that UUID after a lost response. Request-ID replay returns the original
+  assessment, including its counters/history; it does not reset the request.
+  Assessments never regenerate stories or create publication intent. Inspection
+  includes outcome, safe reason, uncertainty count, retry/terminal-hold state,
+  rubric, latest validated result and accepted evaluation history. Full frozen
+  input provenance remains in PostgreSQL.
+- **Significance (JevFix smoke-accepted source; deployment pending):**
+  only current `public-health-significance-v1` / `draftable` at confidence ≥0.7
+  permits initial draft delivery, subject to the unchanged independent preference,
+  positive-health and freshness gates. This rubric asks about meaningful consequences
+  for population health, prevention or health-system capacity. Routine reporting can
+  qualify; factual fidelity, novelty and substantive newsworthiness are not assessed.
+  The significance score is descriptive, never a numeric eligibility cutoff.
+  `fidelity`, `fidelity_verdict`, `fidelity_confidence` and the choice labels
+  `draftable`/`non_draftable` remain compatibility aliases for significant/not
+  significant **only under this rubric**. Historical `health-v3` and `draftability-v1`
+  keep their original semantics and scores; they cannot grant a current-rubric pass.
+  Confidence measures decision certainty, not quality or the winning probability.
+  Existing feedback preference evidence, semantics and ≥0.7 downrank withholding
+  remain unchanged. Weekly predictions carry their original rubric and remain
+  advisory about the saved snapshot, never validation of edited Ghost content.
 - **Publication:** retry only an existing outbox row. This requests identity/revision
   reconciliation and preserves uncertainty barriers. It cannot force-create.
   Processing rows reject retry; handed-off rows remain Ghost-owned. A blocked
   uncertain write needs Ghost identity/revision inspection. If no confirming post
   exists, retry remains blocked; never clear the barrier or delete the outbox.
+
+#### JevFix uncertainty and recovery contract
+
+Valid answers below 0.7, of either choice, persist as `inconclusive` with
+`reason_code='uncertainty'`, validated probabilities/result and append-only evaluation
+history. The first schedules one retry after 30 seconds; the second holds the request
+with `terminal_hold=true`. Provider failures between evaluations neither consume nor
+reset this uncertainty counter. This is **one uncertainty retry, not a provider retry
+cap**. Failed provider/validation/input work uses existing service backoff; expired
+claims recover without adding an inconclusive evaluation. Only accepted, unexpired
+fenced evaluations enter history.
+
+Safe reasons distinguish `provider_unavailable`, `invalid_response`,
+`saved_input_unavailable` (inspect saved evidence) and `lease_expired` from
+`uncertainty`. Errors expose fixed credential-safe messages, never raw SDK exceptions,
+headers or unvalidated provider bodies. A failed attempt may retain an earlier valid
+result; inspect status, reason and history together.
+
+Pending uncertainty defers the outbox until assessment work is due. Exhausted
+uncertainty blocks with `assessment_inconclusive` and the causing assessment ID;
+a confident negative is a separate `assessment_rejected` hold. Disabled, unavailable
+or stale assessment has no timeout bypass. Plain failed-row retry cannot reset an
+exhausted request. To reconsider, use `assessment-retry STORY_ID --request-id STABLE_UUID`
+with a **new** UUID, then inspect the decision before `publication-retry`. Release is
+limited to that assessment's hold after a newer current eligible decision and the
+unchanged preference gate; unrelated blocks and all initial-delivery checks remain.
+Publication retry alone cannot override the hold. Delivered/deleted identities and
+uncertain Ghost writes reconcile first; snapshots and Ghost edits remain preserved.
+
+#### JevFix rollout, backlog and rollback boundary
+
+Source implementation and isolated-smoke acceptance are complete. The
+deployed `draftability-v1` contract remains in force until a separately authorized
+rollout. No production calls, worker restart, configuration change or queue drain is
+authorized by this documentation or smoke acceptance.
+
+Before rollout, inventory eligible undelivered intent: new-rubric automatic discovery
+can enqueue assessments for this backlog. Preserve old rows/inputs/results and do
+not infer historical uncertainty from generic error text or total attempts. Do not
+backfill publication intent, reassess delivered posts or recreate deleted identities.
+Take a coordinated backup and align backend/worker images. Old binaries may not
+understand `inconclusive`, new constraints or rubric semantics; image-only rollback
+is not assumed safe. Hold writers until compatible rollback or coordinated restore
+is established, retaining assessment evidence and Ghost uncertainty barriers.
+
+#### JevFix smoke acceptance — 2026-10-17
+
+Built-image suite: **472 tests, 3 skipped, 76.959s**, passed. Two retained real-Ghost
+tests and the Docker-CLI-dependent static Compose class skipped inside the backend
+container; dedicated real-Ghost acceptance passed. Safe reasons, provider failures
+between uncertainty evaluations, atomic history rollback, concurrent/stale fencing,
+old-rubric migrations, significance/preference separation, authenticated replay,
+and unchanged fast-track/health/freshness/identity regressions are covered.
+
+`check_jevfix_real.py verify` held two exhausted requests through repeated polling,
+then released a third hold only after new eligible explicit reassessment, creating
+exactly one real Ghost draft and leaving other posts unchanged. The two persistence
+modes passed across PostgreSQL/backend/held-worker recreation with exact saved
+history, counters, deadlines, holds, requests, events and Ghost posts. New requests
+for delivered/uncertain identities are refused, including pending snapshots;
+original request replay remains read-only with the normal inspection shape.
+
+Fresh preserved evidence: `epinews-smoke-jevfix-20261017` volumes and
+`/home/epinews/jevfix-smoke.json`. Backend/held worker use the same built image
+`sha256:cc4229d48f1106549ca10e563d3c0343662a0a79dd2cbe7a1c3a6afb9c70496f`.
+Synthetic Jev answers establish application behavior, not live model quality.
+No production calls, queue drain, commit or push were performed.
+
+Commands executed from the repository root (worker held throughout):
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-jevfix-20261017
+smoke() { docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"; }
+smoke up -d --no-deps --wait database ghost-db
+smoke up -d --no-deps --wait ghost
+# Before the build, run mounts also supplied -v "$PWD/backend/newsletter:/app/newsletter:ro".
+smoke run --rm --no-deps -v "$PWD:/workspace:ro" -v "$PWD/backend/newsletter:/app/newsletter:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter backend python -B -c 'from newsletter.db import initialize; import ghost_smoke; initialize(); ghost_smoke.setup()'
+smoke build backend
+smoke run --rm --no-deps -v "$PWD:/workspace:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter -e SMOKE_VOLUME_PREFIX backend python -B /workspace/tests/newsletter/check_jevfix_real.py verify
+smoke run --rm --no-deps -v "$PWD:/workspace:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter -e SMOKE_VOLUME_PREFIX backend python -B /workspace/tests/newsletter/check_jevfix_real.py persistence-save
+smoke up -d --no-deps --no-build --force-recreate --wait database backend
+smoke up --no-start --no-deps --no-build --force-recreate worker
+smoke run --rm --no-deps -v "$PWD:/workspace:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter -e SMOKE_VOLUME_PREFIX backend python -B /workspace/tests/newsletter/check_jevfix_real.py persistence-check
+smoke run --rm --no-deps -v "$PWD:/workspace:ro" -e PYTHONPATH=/app:/workspace/tests/newsletter backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -B -m unittest discover -s /workspace/tests/newsletter -p "test_*.py" -v'
+smoke stop
+```
+
+These setup/fixture commands require fresh isolated evidence volumes, never production.
 
 `publication_status='published'`, publication count `published`, and a Ghost post
 ID mean **handoff complete**, including draft-origin delivery. They do **not** mean

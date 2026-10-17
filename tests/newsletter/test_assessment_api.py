@@ -11,6 +11,7 @@ import test_assessment_schema as schema_checks
 from newsletter import assessment as a
 from newsletter.app import app
 from newsletter.db import activate_assessments, connect
+from test_assessment_worker import supported
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required")
@@ -46,7 +47,7 @@ class AssessmentApiTests(unittest.TestCase):
     def complete(self, db, scores=(3, 3), *, verdict="draftable", confidence=0.9):
         claim = a.claim_assessment(db)
         self.assertIsNotNone(claim)
-        a.finish_assessment(db, claim, {
+        a.finish_assessment(db, claim, {**supported(),
             "fidelity": {"choice": verdict, "confidence": confidence},
             "scores": {name: {"score": score} for name, score in zip(a.RUBRICS, scores)},
             "eligible": verdict == "draftable" and confidence >= 0.7})
@@ -102,7 +103,7 @@ class AssessmentApiTests(unittest.TestCase):
             db.execute("UPDATE newsletter_stories SET headline='Historical correction',revision=2 WHERE id=%s",
                        (story["id"],))
             a.freeze_assessment(db, story["id"])
-            a.finish_assessment(db, claim, {"fidelity": {"choice": "draftable", "confidence": 0.9},
+            a.finish_assessment(db, claim, {**supported(), "fidelity": {"choice": "draftable", "confidence": 0.9},
                 "scores": {name: {"score": 4} for name in a.RUBRICS}, "eligible": True})
             old = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (row["id"],)).fetchone()
             self.assertFalse(old["eligible"])
@@ -128,7 +129,7 @@ class AssessmentApiTests(unittest.TestCase):
         self.assertEqual(self.listed(story)["assessment"]["status"], "unavailable")
         summary = self.api.get("/api/status").json()["assessment"]
         self.assertEqual(summary["counts"], {"not_assessed": 1, "pending": 0, "processing": 0,
-            "complete": 0, "unavailable": 1, "outdated": 0})
+            "complete": 0, "inconclusive": 0, "unavailable": 1, "outdated": 0})
         self.assertFalse(summary["configured"])
         self.assertNotIn("api-test", str(summary))
         self.assertEqual(self.retry(story).status_code, 200)
@@ -184,7 +185,12 @@ class AssessmentApiTests(unittest.TestCase):
         with connect() as db:
             db.execute("UPDATE newsletter_stories SET body='Historical revision',revision=2 WHERE id=%s",
                        (story["id"],))
-        self.assertEqual(self.retry(story, json=request).status_code, 409)
+            original = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (new_id,)).fetchone()
+        replay = self.retry(story, json=request)
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["assessment"]["id"], new_id)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (new_id,)).fetchone(), original)
         with patch.dict(os.environ, {"TYPESAFE_ENABLED": "false"}):
             self.assertEqual(self.retry(story, json={"request_id": str(uuid4())}).status_code, 409)
         with connect() as db:
@@ -249,6 +255,80 @@ class AssessmentApiTests(unittest.TestCase):
         with connect() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments WHERE story_id=%s",
                                        (historical["id"],)).fetchone()["n"], 1)
+
+    def test_terminal_uncertainty_inspection_and_request_replay_preserve_history(self):
+        from test_assessment_adapter import response
+        with connect() as db:
+            story, automatic = self.queued(db)
+        request = {"request_id": str(uuid4())}
+        created = self.retry(story, json=request)
+        self.assertEqual(created.status_code, 200, created.text)
+        assessment_id = created.json()["assessment"]["id"]
+        self.assertNotEqual(assessment_id, automatic["id"])
+        with connect() as db:
+            for choice in ("draftable", "non_draftable"):
+                claim = a.claim_assessment(db)
+                self.assertEqual(claim["id"], assessment_id)
+                result = a.validate_assessment(response(choice, 0.32), a.DEFAULT_MODEL)
+                a.finish_assessment(db, claim, result)
+                db.execute("UPDATE newsletter_assessments SET available_at=now() WHERE id=%s", (assessment_id,))
+            before = db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (assessment_id,)).fetchone()
+            history = a.evaluation_history(db, assessment_id)
+        self.assertEqual(self.retry(story).status_code, 409)
+        replay = self.retry(story, json=request)
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["assessment"]["id"], assessment_id)
+        self.assertTrue(replay.json()["assessment"]["terminal_hold"])
+        self.assertFalse(replay.json()["assessment"]["retry_pending"])
+        self.assertEqual(replay.json()["assessment"]["outcome"], "inconclusive")
+        state = self.listed(story)["assessment"]
+        self.assertEqual((state["status"], state["reason_code"], state["outcome"]),
+                         ("inconclusive", "uncertainty", "inconclusive"))
+        self.assertEqual(state["inconclusive_attempts"], 2)
+        self.assertTrue(state["terminal_hold"])
+        self.assertFalse(state["retry_pending"])
+        self.assertFalse(state["eligible"])
+        self.assertEqual([h["attempt"] for h in state["history"]], [1, 2])
+        self.assertEqual(state["rubric_version"], a.RUBRIC_VERSION)
+        self.assertEqual(self.api.get("/api/status").json()["assessment"]["counts"]["inconclusive"], 1)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT * FROM newsletter_assessments WHERE id=%s", (assessment_id,)).fetchone(), before)
+            self.assertEqual(a.evaluation_history(db, assessment_id), history)
+            self.assertIsNone(a.claim_assessment(db))
+            db.execute("UPDATE newsletter_assessments SET status='failed',reason_code='provider_unavailable' WHERE id=%s",
+                       (assessment_id,))
+        self.assertEqual(self.retry(story).status_code, 409)
+        newer = self.retry(story, json={"request_id": str(uuid4())})
+        self.assertEqual(newer.status_code, 200, newer.text)
+        self.assertNotEqual(newer.json()["assessment"]["id"], assessment_id)
+        with connect() as db:
+            claim = a.claim_assessment(db)
+            self.assertEqual(claim["id"], newer.json()["assessment"]["id"])
+            self.assertEqual(claim["inconclusive_attempts"], 0)
+            a.finish_assessment(db, claim, supported())
+        self.assertTrue(self.listed(story)["assessment"]["eligible"])
+        replay = self.retry(story, json=request).json()["assessment"]
+        self.assertEqual(replay["id"], assessment_id)
+        self.assertEqual(replay["status"], "outdated")
+        self.assertFalse(replay["eligible"])
+        self.assertFalse(replay["retry_pending"])
+
+    def test_delivered_pending_snapshot_refuses_new_request_but_replays_original(self):
+        with connect() as db:
+            story, original = self.queued(db)
+            a.fail_assessment(db, a.claim_assessment(db))
+            db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status,
+                status,ghost_id,published_revision,delivered_at)
+                VALUES (%s,%s,'draft','published',%s,1,now())""",
+                (story["id"], uuid4(), "a" * 24))
+        new = self.retry(story, json={"request_id": str(uuid4())})
+        self.assertEqual(new.status_code, 409, new.text)
+        self.assertEqual(self.retry(story).status_code, 409)
+        replay = self.retry(story, json={"request_id": str(original["request_id"])})
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["assessment"]["id"], original["id"])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 1)
 
 
 if __name__ == "__main__":
