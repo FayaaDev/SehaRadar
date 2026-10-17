@@ -51,6 +51,7 @@ Thumbs.db
 # Backups
 *.backup
 *.bak
+How-the-assessment-data-links-20261017-230025.html
 # Private Hermes snapshots and any corresponding in-repository extraction.
 /hermes-backup-*.zip
 /hermes-backup-*/
