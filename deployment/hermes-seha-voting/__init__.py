@@ -107,9 +107,10 @@ def source_result(item):
 
 
 class BackendRejected(ValueError):
-    def __init__(self, status):
+    def __init__(self, status, code=None):
         super().__init__("Backend rejected request")
         self.status = status
+        self.code = code
 
 
 def positive(value):
@@ -248,7 +249,7 @@ class API:
                     raise ValueError("Invalid backend response")
                 return json.loads(raw)
         except HTTPError as exc:
-            raise BackendRejected(exc.code) from None
+            raise BackendRejected(exc.code, exc.headers.get("X-EpiNews-Error")) from None
         except (URLError, OSError, IncompleteRead):
             raise ConnectionError("Backend transport unavailable") from None
 
@@ -776,11 +777,16 @@ class Voting:
                 if not positive(result["feedback"]["event_id"]):
                     raise ValueError("Missing current event")
                 action_result(result["action"], row[0])
+            outcome = result if action == "publish" else result["action"]
+            text = action_text(outcome)
+        except BackendRejected as exc:
+            if exc.status != 409 or exc.code != "post_not_draft":
+                await self.tell(message, PUBLISH_FAILURE if action == "publish" else FAILURE)
+                return
+            text = "لم يعد المقال مسودة."
         except Exception:
             await self.tell(message, PUBLISH_FAILURE if action == "publish" else FAILURE)
             return
-        outcome = result if action == "publish" else result["action"]
-        text = action_text(outcome)
         # Rendering failure must never repeat the action or read a now-unavailable draft.
         try:
             await query.edit_message_text(text, reply_markup=None,

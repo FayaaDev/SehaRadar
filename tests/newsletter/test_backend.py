@@ -196,9 +196,9 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(request.headers["Authorization"], "Bearer llm-secret")
         payload = json.loads(request.content)
         self.assertEqual(payload["model"], "fixture-model")
-        self.assertIn("Write the headline and body in clear, natural Modern Standard Arabic", payload["messages"][0]["content"])
-        for rule in ("Arabic public-health news editor", "suspected, probable and confirmed cases",
-                     "Do not add personal medical advice", "best matches the main subject"):
+        self.assertIn("اكتب العنوان والمتن بلغة عربية فصحى واضحة وطبيعية", payload["messages"][0]["content"])
+        for rule in ("محرر أخبار الصحة العامة", "المشتبه بها والمحتملة والمؤكدة",
+                     "لا تضف نصائح طبية شخصية", "يطابق وصفه الموضوع الرئيسي للخبر بأفضل وجه"):
             self.assertIn(rule, payload["messages"][0]["content"])
         self.assertLessEqual(len(json.loads(payload["messages"][1]["content"])["source_content"]), 40000)
         if self.mode == "provider-failure":

@@ -299,6 +299,22 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.message.reply_text.call_args.args[0], plugin.FAILURE)
             self.assertNotIn("secret", self.message.reply_text.call_args.args[0])
 
+    async def test_no_longer_draft_clears_card_only_for_specific_conflict(self):
+        await self.issue()
+        for status, code in ((409, None), (409, "other_conflict"), (503, "post_not_draft"),
+                             (409, "post_not_draft")):
+            self.request.side_effect = plugin.BackendRejected(status, code)
+            self.query.edit_message_text.reset_mock()
+            self.message.reply_text.reset_mock()
+            await self.voting.callback(self.update, self.context)
+            if (status, code) == (409, "post_not_draft"):
+                self.query.edit_message_text.assert_awaited_once_with(
+                    "لم يعد المقال مسودة.", reply_markup=None, parse_mode=None, disable_web_page_preview=True)
+                self.message.reply_text.assert_not_awaited()
+            else:
+                self.query.edit_message_text.assert_not_awaited()
+                self.assertEqual(self.message.reply_text.call_args.args[0], plugin.FAILURE)
+
     async def test_malformed_save_response_is_not_acknowledged_or_retried(self):
         await self.issue()
         self.request.side_effect = None
@@ -622,6 +638,11 @@ class RegistrationTests(unittest.TestCase):
                 with self.assertRaises(expected) as raised:
                     api.request("POST", "/api/telegram/posts/" + POST + "/feedback", {"callback_id": "same"})
                 self.assertNotIn("secret", str(raised.exception))
+            opener.open.side_effect = HTTPError(req.full_url, 409, "private secret",
+                                               {"X-EpiNews-Error": "post_not_draft"}, None)
+            with self.assertRaises(plugin.BackendRejected) as raised:
+                api.request("POST", "/api/telegram/posts/" + POST + "/feedback", {})
+            self.assertEqual((raised.exception.status, raised.exception.code), (409, "post_not_draft"))
 
 
 class AnnouncementTests(unittest.IsolatedAsyncioTestCase):

@@ -1,5 +1,67 @@
 # Implementation plan
 
+## Telegram stale card after native Ghost publication — SehaRadar-gyx
+
+Source-only, 2026-10-17: identify the existing non-draft vote rejection with
+`X-EpiNews-Error: post_not_draft`; Telegram renders «لم يعد المقال مسودة.»
+and removes the keyboard on the next vote. Other conflicts retain their errors.
+Verified **131 tests passed** in isolated smoke containers: 66 Hermes plugin
+tests and 65 Telegram feedback/announcement/coverage tests with real PostgreSQL
+and simulated Ghost/Telegram, including card → native-edit/publication simulation
+→ both vote buttons, unchanged edited content, and no feedback/action/Ghost writes.
+Smoke database returned to stopped; worker stayed stopped. No deployment.
+
+## Arabic-led generation prompt — SehaRadar-9hv
+
+Approved source-only scope: reconstruct news from supplied facts using idiomatic
+Arabic instructions and meaning-preserving examples; retain factual fidelity,
+uncertainty, exact figures, input security, JSON keys/allowed columns, headline
+≤90 characters and body ≤700 (target 450–600), exactly two paragraphs.
+Verify the existing mocked generation/protocol regressions in an isolated smoke
+one-off container with current source mounted read-only and no database startup.
+Keep existing smoke services/worker stopped and retained evidence intact.
+No real provider calls, deployment, commit or push.
+
+Accepted 2026-10-17: `test_publication.GhostProtocolTests` **12 passed, 0 skipped**
+in **0.036s**, including prompt/90–700 boundaries, JSON/column validation,
+one invalid-output retry and request-error behavior. Ran with:
+
+```sh
+SMOKE_VOLUME_PREFIX=epinews-smoke-jevfix-20261017 docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps --pull never -v "$PWD/backend/newsletter:/app/newsletter:ro" -v "$PWD/tests/newsletter:/checks:ro" -v epinews-smoke-jevfix-20261017_editorial_memory:/data/editorial-memory:ro -v epinews-smoke-jevfix-20261017_smoke_state:/home/epinews:ro -e PYTHONDONTWRITEBYTECODE=1 backend sh -c 'unset ASSESSMENT_ENABLED TEST_DATABASE_URL; python -m unittest test_publication.GhostProtocolTests -v'
+```
+
+Existing image `sha256:cc4229d48f1106549ca10e563d3c0343662a0a79dd2cbe7a1c3a6afb9c70496f`
+supplied dependencies; current source was mounted read-only. No image rebuild or
+service restart. Compose warned about historical volume prefixes and left those
+volumes untouched; both attached evidence volumes were read-only. These mocked
+checks verify the prompt/protocol contract, not live Arabic generation quality.
+Database/Ghost end-to-end checks were not rerun at that initial checkpoint.
+
+Review follow-up 2026-10-17: corrected the missed English prompt assertions in
+`test_backend.BackendTests.respond` to their Arabic equivalents. Searched all
+tests for prompt consumers and old wording; remaining English matches concern
+the separate image/editorial-memory/Jev prompts, not `generate_story`. Applied
+the loaded simplify skill review: keep the existing handler/assertion pattern;
+no new helpers or behavioral changes needed.
+
+Started only the existing `epinews-smoke-database-1` container, verified
+`pg_isready -U epinews -d epinews` and healthy status, then ran the full suite
+against disposable PostgreSQL test schemas:
+
+```sh
+SMOKE_VOLUME_PREFIX=epinews-smoke-jevfix-20261017 docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps --pull never -v "$PWD:/repo:ro" -v "$PWD/backend/newsletter:/app/newsletter:ro" -v epinews-smoke-jevfix-20261017_editorial_memory:/data/editorial-memory:ro -v epinews-smoke-jevfix-20261017_smoke_state:/home/epinews:ro -e PYTHONPATH=/app:/repo/tests/newsletter -e PYTHONDONTWRITEBYTECODE=1 backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /repo/tests/newsletter -p "test_*.py" -v'
+```
+
+Result: **472 tests in 72.825s; OK (skipped=3)**, no failures/errors. Includes
+the real backend handler, generation validation/retries, worker integration and
+prompt protocol regressions. Skips: two retained real-Ghost tests and the static
+Compose test class requiring host Docker CLI. Provider/Ghost HTTP was mocked;
+live language quality remains untested. Full output is retained at
+`/Users/fayaamini/.local/share/opencode/tool-output/tool_14a104c81001693k5FhUnf2Lzt`.
+Stopped the database afterward; verified all nine retained smoke containers
+stopped and no normal `epinews` containers running. No settings changes, rebuild,
+recreation, real provider calls or deployment. `git diff --check` passed.
+
 ## Jev significance and bounded uncertainty — SehaRadar-42p
 
 Implement [JevFix.md](JevFix.md): immutable `public-health-significance-v1`

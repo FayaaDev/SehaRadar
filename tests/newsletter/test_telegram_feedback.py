@@ -1,10 +1,13 @@
 """Telegram contract against real PostgreSQL; only Ghost HTTP is simulated."""
 import json
+import asyncio
 import os
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace as NS
 from uuid import uuid4
 
 import httpx
@@ -579,7 +582,9 @@ class TelegramFeedbackTests(unittest.TestCase):
         for changes in ({"status": "published"}, {"status": "scheduled"}):
             self.posts[0] = {**original, **changes}
             self.assertEqual(self.bot.get(self.path).status_code, 409)
-            self.assertEqual(self.bot.post(self.path, json=self.payload()).status_code, 409)
+            response = self.bot.post(self.path, json=self.payload())
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.headers.get("X-EpiNews-Error"), "post_not_draft")
         for changes in ({"html": None}, {"status": None}, {"title": None}):
             self.posts[0] = {**original, **changes}
             self.assertEqual(self.bot.post(self.path, json=self.payload()).status_code, 502)
@@ -605,6 +610,45 @@ class TelegramFeedbackTests(unittest.TestCase):
             self.assertNotIn("private-provider-secret", result.text)
         with connect() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 0)
+
+    def test_card_vote_after_manual_edit_and_publish(self):
+        from test_hermes_voting import plugin, Button, Markup
+
+        self.managed()
+
+        async def request(method, path, payload=None):
+            response = self.bot.request(method, path, **({"json": payload} if payload else {}))
+            if response.status_code != 200:
+                raise plugin.BackendRejected(response.status_code, response.headers.get("X-EpiNews-Error"))
+            return response.json()
+
+        async def exercise(home):
+            voting = plugin.Voting(home, "https://example.test", request, Button, Markup)
+            actor = NS(id=123, is_bot=False)
+            sent = NS(message_id=456, edit_reply_markup=AsyncMock())
+            message = NS(chat=NS(id=self.chat_id), message_id=456, sender_chat=None,
+                         from_user=NS(id=987, is_bot=True), reply_text=AsyncMock(return_value=sent))
+            context = NS(args=[], bot=NS(id=987, get_chat_member=AsyncMock(return_value=NS(status="member"))))
+            update = NS(callback_query=None, effective_message=message, effective_user=actor)
+            await voting.command(update, context)
+            buttons = sent.edit_reply_markup.call_args.kwargs["reply_markup"].inline_keyboard[0]
+            self.posts[0].update(title="Edited in Ghost", html="<p>Editorial edits.</p>", status="published")
+            edited = self.posts[0].copy()
+            for button in buttons:
+                query = NS(data=button.callback_data, id="after-publish", message=message, from_user=actor,
+                           answer=AsyncMock(), edit_message_text=AsyncMock())
+                update.callback_query = query
+                await voting.callback(update, context)
+                query.edit_message_text.assert_awaited_once_with(
+                    "لم يعد المقال مسودة.", reply_markup=None, parse_mode=None, disable_web_page_preview=True)
+            self.assertEqual(self.posts[0], edited)
+
+        with tempfile.TemporaryDirectory() as home:
+            asyncio.run(exercise(home))
+        self.assertTrue(all(call.method == "GET" for call in self.calls))
+        with connect() as db:
+            for table in ("newsletter_feedback_events", "newsletter_draft_actions", "newsletter_telegram_publications"):
+                self.assertEqual(db.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"], 0)
 
     def test_shared_semantics_snapshots_predictions_and_append_only(self):
         with connect() as db:
@@ -910,6 +954,7 @@ class TelegramFeedbackTests(unittest.TestCase):
         for label in ("like", "ignore", "clear"):
             response = self.bot.post(self.path, json=self.payload(label=label, callback_id="vote-new"))
             self.assertEqual(response.status_code, 409, response.text)
+            self.assertNotIn("X-EpiNews-Error", response.headers)
         self.assertEqual(self.publication_rows(), before)
         self.assertEqual(len(self.puts()), 1)
         with connect() as db:

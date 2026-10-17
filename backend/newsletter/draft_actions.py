@@ -56,6 +56,8 @@ def current_draft(ghost_post_id):
     if len(posts) != 1 or posts[0]["id"] != ghost_post_id:
         raise ServiceError("Invalid Ghost draft response")
     post = posts[0]
+    if post["status"] != "draft" and post.get("type", "post") == "post":
+        raise HTTPException(409, "Post is no longer a draft", headers={"X-EpiNews-Error": "post_not_draft"})
     if post["status"] != "draft" or post.get("type", "post") != "post":
         raise HTTPException(409, "Only current managed drafts accept actions")
     if not all(isinstance(post.get(key), str) for key in ("title", "html", "updated_at")) or not post["updated_at"]:
