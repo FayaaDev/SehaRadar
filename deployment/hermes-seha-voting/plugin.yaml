@@ -1,6 +1,6 @@
 name: seha-voting
-version: 1.0.0
-description: Group-member coverage feedback through native Telegram buttons
+version: 1.1.0
+description: Group-member coverage feedback and read-only production stats through native Telegram commands
 provides_tools:
   - seha_coverage_votes
 requires_env:

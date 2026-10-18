@@ -18,6 +18,15 @@ isolated tests. Other group IDs fail closed.
 
 `/votes [1–20]` (default 5) reads current managed Ghost drafts. Native Telegram
 buttons are the only write surface; no write tool or LLM handles clicks.
+
+`/stats` has no arguments and reports the existing six-hour Fayaalink article
+screening and Jev summary. It runs only the reviewed fixed
+`/srv/apps/source/SehaRadar/deployment/sehastats.sh` command through `/bin/sh`;
+that command uses a production PostgreSQL transaction explicitly marked read-only.
+The handler applies the same exact group and live-membership checks as `/votes`,
+does not expose command stderr, and returns a generic failure message if the
+fixed script or its bounded expected output cannot be verified. It cannot write,
+deploy, restart a service, or operate on individual articles.
 Cards expose current shared feedback, current title, sanitized/truncated HTML
 body, source URL and editor link. `/votes` also provides deterministic read
 access. `seha_coverage_votes` provides one read-only reasoning tool, registered

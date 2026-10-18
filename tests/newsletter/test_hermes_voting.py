@@ -599,14 +599,71 @@ class RegistrationTests(unittest.TestCase):
                 factory(app, object())
             handlers = [call.args[0] for call in app.add_handler.call_args_list]
             self.assertEqual(handlers[0].args[0], "votes")
-            self.assertEqual(handlers[1].kwargs, {"pattern": r"^seha_vote:"})
-            self.assertEqual(app.add_handler.call_count, 3)
-            self.assertEqual(handlers[2].args[0].label, ("and", "new-message", ("or",
+            self.assertEqual(handlers[1].args[0], "stats")
+            self.assertEqual(handlers[2].kwargs, {"pattern": r"^seha_vote:"})
+            self.assertEqual(app.add_handler.call_count, 4)
+            self.assertEqual(handlers[3].args[0].label, ("and", "new-message", ("or",
                 ("text", plugin.SOURCE_PATTERN), ("caption", plugin.SOURCE_PATTERN))))
-            self.assertEqual(handlers[2].args[1].__name__, "source")
+            self.assertEqual(handlers[3].args[1].__name__, "source")
             ctx.spawn_task.assert_called_once()
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
+
+    async def test_stats_command_is_member_scoped_plain_and_read_only(self):
+        allowed = AsyncMock(return_value=True)
+        text = ("Seha stats — past 6 hours\n"
+                "These counts come from a read-only query of Fayaalink’s production database.")
+        reader = unittest.mock.Mock(return_value=text)
+        stats = plugin.Stats(allowed, reader)
+        message = NS(reply_text=AsyncMock())
+        update = NS(effective_message=message)
+        context = NS(args=[])
+        await stats.command(update, context)
+        allowed.assert_awaited_once_with(update, context)
+        reader.assert_called_once_with()
+        self.assertEqual(message.reply_text.call_args.args[0], text)
+        self.assertEqual(message.reply_text.call_args.kwargs,
+                         {"parse_mode": None, "disable_web_page_preview": True})
+
+    async def test_stats_command_rejects_arguments_and_hides_failures(self):
+        allowed = AsyncMock(return_value=True)
+        reader = unittest.mock.Mock(side_effect=RuntimeError("private failure"))
+        stats = plugin.Stats(allowed, reader)
+        message = NS(reply_text=AsyncMock())
+        update = NS(effective_message=message)
+        context = NS(args=["extra"])
+        await stats.command(update, context)
+        reader.assert_not_called()
+        self.assertEqual(message.reply_text.call_args.args[0], plugin.STATS_USAGE)
+        context.args = []
+        message.reply_text.reset_mock()
+        await stats.command(update, context)
+        self.assertEqual(message.reply_text.call_args.args[0], plugin.STATS_FAILURE)
+        self.assertNotIn("private", message.reply_text.call_args.args[0])
+        denied = plugin.Stats(AsyncMock(return_value=False), reader)
+        message.reply_text.reset_mock()
+        await denied.command(update, context)
+        message.reply_text.assert_not_awaited()
+
+    def test_production_stats_only_accepts_the_fixed_read_only_summary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "sehastats.sh"
+            script.write_text("#!/bin/sh\n", encoding="utf-8")
+            text = ("Seha stats — past 6 hours\n"
+                    "These counts come from a read-only query of Fayaalink’s production database.\n")
+            calls = []
+
+            def run(*args, **kwargs):
+                calls.append((args, kwargs))
+                return NS(returncode=0, stdout=text)
+
+            self.assertEqual(plugin.production_stats(script, run=run), text.strip())
+            self.assertEqual(calls, [((["/bin/sh", str(script)],),
+                                      {"capture_output": True, "text": True, "timeout": 90, "check": False})])
+            for result in (NS(returncode=1, stdout=text), NS(returncode=0, stdout="untrusted output"),
+                           NS(returncode=0, stdout="Seha stats — past 6 hours\n\x00")):
+                with self.subTest(result=result), self.assertRaises(ValueError):
+                    plugin.production_stats(script, run=lambda *_args, **_kwargs: result)
 
     def test_url_validation(self):
         for url in ("https://user:pass@example.org", "https://example.org?token=x", "https://example.org/#x",

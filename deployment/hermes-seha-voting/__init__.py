@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import subprocess
 import time
 import unicodedata
 from urllib.error import HTTPError, URLError
@@ -29,6 +30,10 @@ NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصوي�
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
 SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
 SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
+STATS_SCRIPT = Path("/srv/apps/source/SehaRadar/deployment/sehastats.sh")
+STATS_USAGE = "Usage: /stats"
+STATS_FAILURE = "Stats are unavailable. No production changes were made."
+MAX_STATS_CHARS = 3500
 
 
 def source_urls(message):
@@ -144,6 +149,41 @@ def safe_url(value, *, base=False):
 def clean(value, limit):
     value = "".join(c if c in "\n\t" or not unicodedata.category(c).startswith("C") else "" for c in value)
     return " ".join(value.split())[:limit]
+
+
+def production_stats(script=STATS_SCRIPT, *, run=subprocess.run):
+    """Run the reviewed read-only production summary through its fixed script."""
+    if not isinstance(script, Path) or not script.is_file():
+        raise ValueError("Missing stats script")
+    result = run(["/bin/sh", str(script)], capture_output=True, text=True, timeout=90, check=False)
+    text = result.stdout.strip()
+    if (result.returncode != 0 or not text or len(text) > MAX_STATS_CHARS
+            or not text.startswith("Seha stats — past 6 hours\n")
+            or "read-only query of Fayaalink’s production database." not in text
+            or any(c not in "\n\t" and unicodedata.category(c).startswith("C") for c in text)):
+        raise ValueError("Invalid stats output")
+    return text
+
+
+class Stats:
+    """A group-member-only, read-only Telegram entrypoint for the fixed summary."""
+    def __init__(self, allowed, reader=production_stats):
+        self.allowed = allowed
+        self.reader = reader
+
+    async def command(self, update, context):
+        message = update.effective_message
+        if not await self.allowed(update, context):
+            return
+        if context.args:
+            await message.reply_text(STATS_USAGE, parse_mode=None, disable_web_page_preview=True)
+            return
+        try:
+            text = await asyncio.to_thread(self.reader)
+        except Exception:
+            await message.reply_text(STATS_FAILURE, parse_mode=None, disable_web_page_preview=True)
+            return
+        await message.reply_text(text, parse_mode=None, disable_web_page_preview=True)
 
 
 class Body(HTMLParser):
@@ -884,7 +924,9 @@ def register(ctx):
         from telegram.ext import CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
         voting = Voting(home, origin, api, InlineKeyboardButton, InlineKeyboardMarkup)
+        stats = Stats(voting.allowed)
         application.add_handler(CommandHandler("votes", voting.command))
+        application.add_handler(CommandHandler("stats", stats.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
         if ctx.profile_name == "seha-bot":
             application.add_handler(MessageHandler(filters.UpdateType.MESSAGE & (
