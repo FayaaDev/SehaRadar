@@ -10,6 +10,7 @@ import httpx
 import psycopg
 from fastapi.testclient import TestClient
 
+from fixture import PNG
 import test_assessment_schema as schema_checks
 from newsletter.app import app
 from newsletter.db import connect, initialize
@@ -59,9 +60,11 @@ class FastTrackTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         return response.json()
 
-    def generate(self, item, published=None, callback=None):
+    def generate(self, item, published=None, callback=None, source_image=None):
         page = {"text": "Saved source evidence " * 30, "url": "https://source.test/final",
                 "title": "Actual source", "source_published_at": published}
+        if source_image:
+            page.update(source_image)
         def model(job, columns):
             with connect() as db:
                 saved = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (job["id"],)).fetchone()
@@ -103,11 +106,12 @@ class FastTrackTests(unittest.TestCase):
         client = httpx.Client
         with patch.dict(os.environ, {"GHOST_PUBLISHING_ENABLED": "true"}), \
                 patch("newsletter.publication.httpx.Client", side_effect=lambda **kw: client(transport=httpx.MockTransport(self.ghost), **kw)), \
-                patch("newsletter.publication.prepare_image", side_effect=AssertionError("manual images")), \
+                patch("newsletter.publication.generate_image") as generate_image, \
                 patch("newsletter.publication.require_fresh_source", side_effect=AssertionError("manual freshness")), \
                 patch("newsletter.publication.relevance_configuration", side_effect=AssertionError("manual classifier")), \
                 patch("newsletter.publication.assessment.configured_model", side_effect=AssertionError("manual Jev")):
             self.assertTrue(process_publication(story_id))
+            generate_image.assert_not_called()
 
     def due(self, story_id):
         with connect() as db:
@@ -159,7 +163,7 @@ class FastTrackTests(unittest.TestCase):
         del params["message_id"]
         self.assertEqual(len(self.api.get(self.path, params=params).json()["items"]), 100)
 
-    def test_old_missing_future_dates_direct_publication_and_no_draft_or_images(self):
+    def test_old_missing_future_dates_direct_publication_without_source_image_or_ai(self):
         for index, published in enumerate((None, date(2019, 1, 2), date(2099, 1, 2))):
             with self.subTest(published=published):
                 self.posts.clear()
@@ -191,6 +195,46 @@ class FastTrackTests(unittest.TestCase):
                 self.due(story["id"])
                 self.publish(story["id"])
                 self.assertEqual(len(self.creates), index + 1)
+
+    def test_captured_source_image_is_uploaded_and_attached_without_ai(self):
+        item = self.submit()
+        story = self.generate(item, source_image={"source_image": PNG, "source_image_mime": "image/png",
+            "source_image_url": "https://source.test/photo.png"})
+        with connect() as db:
+            job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+        self.assertEqual(job["image_policy"], "source-first-v1")
+        self.assertEqual(bytes(job["source_image"]), PNG)
+        self.assertEqual(job["source_image_mime"], "image/png")
+        self.assertEqual(job["source_image_url"], "https://source.test/photo.png")
+        image_url = "https://public.test/content/images/2026/10/source.png"
+        def upload(client, row):
+            self.assertEqual(bytes(row["generated_image"]), PNG)
+            self.assertEqual(row["image_mime"], "image/png")
+            return image_url
+        with patch("newsletter.publication.upload_image", side_effect=upload) as upload_image:
+            self.publish(story["id"])
+            upload_image.assert_called_once()
+        payload = self.creates[-1]
+        self.assertEqual(payload["status"], "published")
+        self.assertEqual(payload["feature_image"], image_url)
+        self.assertEqual(payload["feature_image_alt"], "خبر المصدر")
+        self.assertEqual(payload["feature_image_caption"], "المصدر: Actual source")
+        with connect() as db:
+            publication = db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()
+        self.assertEqual(publication["status"], "published")
+        self.assertEqual(bytes(publication["generated_image"]), PNG)
+        self.assertEqual(publication["image_url"], image_url)
+
+    def test_legacy_null_image_policy_fast_track_publishes_without_images(self):
+        item = self.submit()
+        story = self.generate(item)
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET image_policy=NULL WHERE id=%s", (item["job_id"],))
+        with patch("newsletter.publication.upload_image") as upload_image:
+            self.publish(story["id"])
+            upload_image.assert_not_called()
+        self.assertEqual(self.creates[-1]["status"], "published")
+        self.assertNotIn("feature_image", self.creates[-1])
 
     def test_model_failure_retains_evidence_attempt_budget_and_fencing(self):
         item = self.submit()

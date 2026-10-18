@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from newsletter.db import connect
 from newsletter.preferences import preference_examples
-from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_post
+from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_image_url, validate_post
 from newsletter.services import ServiceError, llm_configured
 
 NEWSLETTER_TAG = {"name": "النشرة الأسبوعية", "slug": "weekly-newsletter"}
@@ -221,11 +221,22 @@ def current_content(post):
     return {"headline": title.strip(), "body": text, "publication_url": value, "ghost_status": "published"}
 
 
+def current_image(post):
+    """Optional current Ghost-local image; invalid images never block the issue."""
+    try:
+        url = validate_image_url(post.get("feature_image"))
+    except ServiceError:
+        return {}
+    return {"feature_image": url,
+            **{key: post[key] if isinstance(post.get(key), str) else ""
+               for key in ("feature_image_alt", "feature_image_caption")}}
+
+
 def stories_for(db, start, end, cutoff=None):
     """Current published managed posts, dated by original source or local generation date."""
     cutoff = cutoff or datetime.now(timezone.utc)
     rows = db.execute("""SELECT s.id,c.name AS topic,j.source_title,j.source_url,
-        j.source_published_at,COALESCE(j.source_published_at,
+        j.image_policy,j.source_published_at,COALESCE(j.source_published_at,
             (s.created_at AT TIME ZONE %s)::date) AS news_date,p.integration_id,p.ghost_id,
         a.prediction
         FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
@@ -250,10 +261,13 @@ def stories_for(db, start, end, cutoff=None):
             if post is None or post.get("status") != "published":
                 continue
             content = current_content(post)
+            if row.get("image_policy") == "source-first-v1":
+                content.update(current_image(post))
             prediction = row["prediction"]
             if prediction is not None:
                 prediction = {**prediction, "scope": "original_snapshot", "validates_current_ghost_content": False}
             stories.append({"id": row["id"], "topic": row["topic"], **content,
+                "image_policy": row.get("image_policy"),
                 "source_title": row["source_title"], "source_url": row["source_url"],
                 "source_published_at": row["source_published_at"].isoformat() if row["source_published_at"] else None,
                 "news_date": row["news_date"].isoformat(), "prediction": prediction})
@@ -348,6 +362,17 @@ def article_section(stories, revision=1):
     parts = [SECTION_BEGIN, f"<!--epinews-revision:{revision}-->", "<h2>جميع أخبار الأسبوع</h2>"]
     for story in stories:
         parts.append(f"<h3>{link(story, html.escape(story['headline']))}</h3>")
+        image = current_image(story) if story.get("image_policy") == "source-first-v1" else {}
+        if image:
+            parser = GhostText()
+            parser.feed(image["feature_image_caption"])
+            parser.close()
+            caption = " ".join("".join(parser.parts).split())
+            parts.append(f'<figure><img src="{html.escape(image["feature_image"], quote=True)}" '
+                         f'alt="{html.escape(image["feature_image_alt"], quote=True)}">')
+            if caption:
+                parts.append(f"<figcaption>{html.escape(caption)}</figcaption>")
+            parts.append("</figure>")
         parts.extend("<p>" + html.escape(p).replace("\n", "<br>") + "</p>"
                      for p in story["body"].split("\n\n"))
     return "".join(parts) + SECTION_END
@@ -505,7 +530,8 @@ def refresh_digest(db, row):
                 stories = stories_for(db, start, start + timedelta(days=6))
                 previous = (row["selection_inputs"] or {}).get("stories", [])
                 # Advisory changes alone do not rewrite an issue.
-                fields = ("id", "headline", "body", "source_url", "news_date")
+                fields = ("id", "headline", "body", "source_url", "news_date",
+                          "feature_image", "feature_image_alt", "feature_image_caption")
                 if ([tuple(s.get(k) for k in fields) for s in stories]
                         == [tuple(s.get(k) for k in fields) for s in previous]):
                     db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_url=%s,

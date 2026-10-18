@@ -1,5 +1,6 @@
 """Authenticated, bounded rendering through EpiNews's kernel-guarded browser."""
 import asyncio
+import base64
 from contextlib import suppress
 from datetime import date, datetime
 import ipaddress
@@ -20,6 +21,8 @@ from changedetectionio.api import auth
 
 
 MAX_DOCUMENT = 2 * 1024 * 1024
+MAX_IMAGE_BYTES = 16 * 1024 * 1024
+IMAGE_TIMEOUT = 8
 RENDER_SLOT = threading.BoundedSemaphore(1)
 INDEX_PARTS = {"category", "categories", "tag", "tags", "author", "authors", "search", "page", "feed"}
 UTILITY_PARTS = {"about", "contact", "login", "signin", "signup", "privacy", "terms", "subscribe"}
@@ -272,8 +275,69 @@ def parse_document(html, url, mode):
         raise ValueError("Article content unavailable")
     if BOILERPLATE.search(text) or len(re.sub(r"\s+", " ", text).strip()) < 200:
         raise ValueError("Article content too short")
+    image_url = None
+    og = soup.select_one('meta[property="og:image"],meta[name="og:image"]')
+    structured_image = structured.get("image")
+    if isinstance(structured_image, list):
+        structured_image = structured_image[0] if structured_image else None
+    if isinstance(structured_image, dict):
+        structured_image = structured_image.get("url") or structured_image.get("contentUrl")
+    body_root = (root.select_one('[itemprop="articleBody"],.article-body,.post-content,.article-content')
+                 or root) if root else None
+    body_image = body_root.find("img", src=True) if body_root else None
+    for candidate in (og.get("content") if og else None, structured_image,
+                      body_image.get("src") if body_image else None):
+        if candidate:
+            try:
+                image_url = clean_link(candidate, url, same_host=False)
+                break
+            except InvalidURL:
+                continue
     return {"url": url, "title": title.strip()[:500], "text": text.strip()[:80000], "links": [],
-            "source_published_at": published}
+            "source_published_at": published, "source_image_url": image_url}
+
+
+def fetch_source_image(url):
+    """Use CD's installed requests connection guard, with no caller credentials."""
+    import requests
+
+    deadline = time.monotonic() + IMAGE_TIMEOUT
+    with requests.Session() as session:
+        session.trust_env = False
+        for redirect in range(4):
+            url = public_url(url)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("Image too slow")
+            session.cookies.clear()
+            with session.get(url, stream=True, allow_redirects=False,
+                             timeout=(min(3, remaining), min(3, remaining)), headers={
+                                 "Accept": "image/png,image/jpeg,image/webp",
+                                 "User-Agent": "EpiNews source image reader"}) as response:
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    if redirect == 3:
+                        raise ValueError("Too many image redirects")
+                    url = clean_link(response.headers.get("Location"), url, same_host=False)
+                    continue
+                if response.status_code != 200:
+                    raise ValueError("Image unavailable")
+                if int(response.headers.get("Content-Length", "0")) > MAX_IMAGE_BYTES:
+                    raise ValueError("Image too large")
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    if len(data) + len(chunk) > MAX_IMAGE_BYTES or time.monotonic() > deadline:
+                        raise ValueError("Image too large or slow")
+                    data.extend(chunk)
+                if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    mime = "image/png"
+                elif data.startswith(b"\xff\xd8\xff"):
+                    mime = "image/jpeg"
+                elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                    mime = "image/webp"
+                else:
+                    raise ValueError("Unsupported image")
+                return {"source_image": base64.b64encode(data).decode("ascii"),
+                        "source_image_mime": mime, "source_image_url": url}
 
 
 def parse_feed(data, url):
@@ -362,6 +426,7 @@ def discover_feed(url):
 async def render(url, mode):
     from playwright.async_api import async_playwright
 
+    image_deadline = time.monotonic() + 45  # Leave time for cleanup inside the endpoint's 50-second limit.
     await asyncio.to_thread(validate_dns, url)
     async with async_playwright() as playwright:
         browser = context = None
@@ -390,7 +455,15 @@ async def render(url, mode):
                 if (new TextEncoder().encode(html).length > 2097152) throw new Error('Document too large');
                 return html;
             }""")
-            return parse_document(html, final_url, mode)
+            result = parse_document(html, final_url, mode)
+            image_url = result.pop("source_image_url", None)
+            image_budget = min(IMAGE_TIMEOUT, image_deadline - time.monotonic())
+            if image_url and image_budget > 0:
+                # Only validated article text can trigger this optional fetch.
+                with suppress(Exception):
+                    result.update(await asyncio.wait_for(
+                        asyncio.to_thread(fetch_source_image, image_url), timeout=image_budget))
+            return result
         finally:
             # Both close attempts run even after cancellation or a failed context close.
             try:

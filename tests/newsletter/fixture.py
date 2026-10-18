@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -20,7 +20,8 @@ class Handler(BaseHTTPRequestHandler):
     image_requests = 0
 
     def reply(self, status, value, content_type="application/json"):
-        body = (json.dumps(value) if content_type == "application/json" else value).encode()
+        body = value if isinstance(value, bytes) else (
+            json.dumps(value) if content_type == "application/json" else value).encode()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -33,6 +34,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self.reply(200, {"status": "ok", "revision": Handler.revision, "fail": Handler.fail,
                              "image_requests": Handler.image_requests})
+        elif path in ("/source-image.png", "/broken-image.png"):
+            if self.headers.get("Authorization") or self.headers.get("Cookie") or self.headers.get("x-api-key"):
+                self.reply(400, {"error": "Source image requests must not carry credentials"})
+                return
+            self.reply(200, PNG if path == "/source-image.png" else b"\x89PNG\r\n\x1a\ncorrupt smoke image", "image/png")
         elif path == "/source":
             self.reply(200, "<!doctype html><html><head><title>Synthetic smoke source</title>"
                        "</head><body><h1>SYNTHETIC SMOKE SOURCE</h1>"
@@ -46,9 +52,13 @@ class Handler(BaseHTTPRequestHandler):
             if revision > Handler.revision:
                 self.reply(404, {"error": "Unknown fixture revision"})
                 return
+            image = parse_qs(urlsplit(self.path).query).get("image", [""])[0]
+            image_meta = (f'<meta property="og:image" content="/{image}-image.png">'
+                          if image in ("source", "broken") else "")
             self.reply(200, "<!doctype html><html><head><title>Synthetic fixture article</title>"
-                       f'<meta property="article:published_time" content="{datetime.now(ZoneInfo("Asia/Riyadh")).date().isoformat()}">'
-                       "</head><body><article>"
+                        f'<meta property="article:published_time" content="{datetime.now(ZoneInfo("Asia/Riyadh")).date().isoformat()}">'
+                       f'{image_meta}'
+                        "</head><body><article>"
                        f"<h1>SYNTHETIC SMOKE SOURCE — Revision {revision}</h1>"
                        f"<p>SYNTHETIC SMOKE SOURCE. Revision {revision}. Run {html.escape(urlsplit(self.path).query)}</p>"
                        "<p>Invented test laboratory reports a synthetic milestone. "

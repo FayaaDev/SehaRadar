@@ -106,14 +106,18 @@ def process_one(job_id=None, *, fast_track_only=False):
                 with db.transaction():
                     saved = db.execute("""UPDATE newsletter_jobs j SET raw_content=%s,
                         source_url=%s,source_title=%s,source_published_at=%s,
+                        source_image=%s,source_image_mime=%s,source_image_url=%s,image_policy='source-first-v1',
                         captured_at=statement_timestamp(),article_captured_at=statement_timestamp()
                         WHERE j.id=%s AND j.claim_token=%s
                         AND j.status='processing' AND j.lease_until>clock_timestamp()
                          AND (%s OR EXISTS (SELECT 1 FROM newsletter_sources s
                              WHERE s.id=j.source_id AND s.enabled AND s.present))
-                        RETURNING j.raw_content,j.source_url,j.source_title,j.source_published_at,j.captured_at,j.article_captured_at""",
+                        RETURNING j.raw_content,j.source_url,j.source_title,j.source_published_at,j.captured_at,j.article_captured_at,
+                            j.source_image,j.source_image_mime,j.source_image_url,j.image_policy""",
                                        (page["text"].replace("\x00", "\ufffd"), page["url"],
-                                         page["title"][:500], page["source_published_at"], job["id"], token,
+                                         page["title"][:500], page["source_published_at"],
+                                         page.get("source_image"), page.get("source_image_mime"),
+                                         page.get("source_image_url"), job["id"], token,
                                          job["fast_track"])).fetchone()
                     if saved is None:
                         return True

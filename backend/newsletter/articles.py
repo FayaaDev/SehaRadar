@@ -1,13 +1,16 @@
 """Rendered discovery and article capture. The CD endpoint owns guarded fetching."""
 
+import base64
+import binascii
 import hashlib
 import os
 from datetime import date, datetime, timezone
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import httpx
 
 from newsletter.services import ServiceError, cd_request
+from newsletter.images import MAX_IMAGE_BYTES, image_type
 
 
 def article_url(value):
@@ -45,6 +48,29 @@ def render_page(client, url, mode):
                 raise ValueError
             published = parsed_date
         page["source_published_at"] = published
+        # Optional image failures never invalidate a usable text capture.
+        image = mime = image_url = None
+        if mode == "article":
+            try:
+                encoded = page.get("source_image")
+                if not isinstance(encoded, str) or len(encoded) > 4 * ((MAX_IMAGE_BYTES + 2) // 3):
+                    raise ValueError
+                data = base64.b64decode(encoded, validate=True)
+                if not data or len(data) > MAX_IMAGE_BYTES:
+                    raise ValueError
+                detected = image_type(data)
+                if page.get("source_image_mime") != detected:
+                    raise ValueError
+                value = page.get("source_image_url")
+                if (not isinstance(value, str) or len(value) > 4096 or "\\" in value
+                        or any(ord(c) <= 32 or 127 <= ord(c) <= 159 for c in unquote(value))
+                        or urlsplit(value).port == 0):
+                    raise ValueError
+                image_url = article_url(value)
+                image, mime = data, detected
+            except (ValueError, TypeError, binascii.Error, ServiceError):
+                image = mime = image_url = None
+        page.update(source_image=image, source_image_mime=mime, source_image_url=image_url)
         return page
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
         raise ServiceError("Rendered page unavailable or invalid; check ChangeDetection and retry") from None

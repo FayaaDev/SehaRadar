@@ -3,6 +3,7 @@
 PYTHONPATH=backend TEST_DATABASE_URL=postgresql://... python -m unittest discover -s tests/newsletter -p test_articles.py -v
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from psycopg import sql
 from newsletter.db import connect, initialize
 from newsletter.app import app
 from newsletter.articles import render_page
+from newsletter.images import MAX_IMAGE_BYTES
 from newsletter.services import ServiceError, sync_sources
 from newsletter.worker import process_one
 
@@ -29,6 +31,34 @@ REAL_CLIENT = httpx.Client
 
 
 class RenderDateTests(unittest.TestCase):
+    def test_optional_image_validation_does_not_discard_text(self):
+        page = {"url": "https://publisher.test/article", "title": "Article", "text": "Body " * 50, "links": []}
+        with REAL_CLIENT(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=page))) as client:
+            for data, mime in ((b"\x89PNG\r\n\x1a\nimage", "image/png"), (b"\xff\xd8\xffimage", "image/jpeg"),
+                               (b"RIFF1234WEBPimage", "image/webp")):
+                page.update(source_image=base64.b64encode(data).decode(), source_image_mime=mime,
+                            source_image_url="https://cdn.publisher.test/photo#fragment")
+                result = render_page(client, page["url"], "article")
+                self.assertEqual((result["source_image"], result["source_image_mime"], result["source_image_url"]),
+                                 (data, mime, "https://cdn.publisher.test/photo"))
+            valid = dict(page)
+            for invalid in ({"source_image": "!!!!"}, {"source_image": ""}, {"source_image": False},
+                            {"source_image": "A" * (4 * ((MAX_IMAGE_BYTES + 2) // 3) + 1)},
+                            {"source_image": base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * (MAX_IMAGE_BYTES - 7)).decode()},
+                            {"source_image": base64.b64encode(b"<svg/>").decode()},
+                            {"source_image_mime": "image/png"}, {"source_image_url": "file:///tmp/a"},
+                            {"source_image_url": "https://user:secret@publisher.test/a"},
+                            {"source_image_url": "https://publisher.test/%0aa"},
+                            {"source_image_url": "https://publisher.test/" + "x" * 4096},
+                            {"source_image_url": None}, {"source_image_url": "https://publisher.test:0/a"}):
+                with self.subTest(invalid=str(invalid)[:120]):
+                    page.clear()
+                    page.update(valid, **invalid)
+                    result = render_page(client, page["url"], "article")
+                    self.assertEqual(result["text"], valid["text"])
+                    self.assertTrue(all(result[key] is None for key in
+                                        ("source_image", "source_image_mime", "source_image_url")))
+
     def test_optional_canonical_calendar_date_boundary(self):
         page = {"url": "https://publisher.test/article", "title": "Article", "text": "Body " * 50, "links": []}
         with REAL_CLIENT(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=page))) as client:
@@ -245,6 +275,7 @@ class ArticleTests(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job["raw_content"], "")
             self.assertIsNone(job["article_captured_at"])
+            self.assertIsNone(job["image_policy"])
             self.assertIsNone(job["captured_at"])
             self.assertIsNotNone(job["discovered_at"])
             self.assertEqual(job["source_title"], "Publisher")
@@ -259,6 +290,8 @@ class ArticleTests(unittest.TestCase):
         self.assertFalse(process_one())
         for job in self.jobs():
             self.assertEqual(job["status"], "complete")
+            self.assertEqual(job["image_policy"], "source-first-v1")
+            self.assertIsNone(job["source_image"])
             self.assertEqual(job["raw_content"], self.body)
             self.assertEqual(job["captured_at"], job["article_captured_at"])
             self.assertGreaterEqual(job["article_captured_at"], job["discovered_at"])
@@ -310,6 +343,9 @@ class ArticleTests(unittest.TestCase):
     def test_model_retry_reuses_committed_capture(self):
         self.links = self.links[:1]
         self.article_metadata = {"source_published_at": "2024-02-29"}
+        image = b"\x89PNG\r\n\x1a\nsource photo"
+        self.article_metadata.update(source_image=base64.b64encode(image).decode(), source_image_mime="image/png",
+                                     source_image_url="https://cdn.publisher.test/photo.png")
         sync_sources()
         self.fail_model = True
 
@@ -318,6 +354,10 @@ class ArticleTests(unittest.TestCase):
             self.assertEqual(job["raw_content"], self.body)
             self.assertEqual(job["source_published_at"], date(2024, 2, 29))
             self.assertIsNotNone(job["article_captured_at"])
+            self.assertEqual(bytes(job["source_image"]), image)
+            self.assertEqual(job["source_image_mime"], "image/png")
+            self.assertEqual(job["source_image_url"], "https://cdn.publisher.test/photo.png")
+            self.assertEqual(job["image_policy"], "source-first-v1")
 
         self.model_hook = assert_saved_before_model
         process_one()
@@ -332,6 +372,8 @@ class ArticleTests(unittest.TestCase):
         self.assertEqual(self.jobs()[0]["article_captured_at"], saved["article_captured_at"])
         self.assertEqual(self.jobs()[0]["status"], "complete")
         self.assertEqual(self.jobs()[0]["source_published_at"], saved["source_published_at"])
+        for key in ("source_image", "source_image_mime", "source_image_url", "image_policy"):
+            self.assertEqual(self.jobs()[0][key], saved[key])
 
     def test_source_date_persisted_returned_and_exposed_without_changing_capture(self):
         self.links = self.links[:1]
@@ -455,6 +497,8 @@ class ArticleTests(unittest.TestCase):
     def test_capture_event_failure_rolls_back_content_and_date(self):
         self.links = self.links[:1]
         self.article_metadata = {"source_published_at": "2024-02-29"}
+        self.article_metadata.update(source_image=base64.b64encode(b"\xff\xd8\xffphoto").decode(),
+                                     source_image_mime="image/jpeg", source_image_url="https://publisher.test/photo")
         sync_sources()
         with connect() as db:
             db.execute("""CREATE FUNCTION reject_capture() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -470,6 +514,8 @@ class ArticleTests(unittest.TestCase):
             self.assertIsNone(job["source_published_at"])
             self.assertIsNone(job["captured_at"])
             self.assertIsNone(job["article_captured_at"])
+            for key in ("source_image", "source_image_mime", "source_image_url", "image_policy"):
+                self.assertIsNone(job[key])
             self.assertEqual(self.model_inputs, [])
         finally:
             with connect() as db:
@@ -497,6 +543,28 @@ class ArticleTests(unittest.TestCase):
         with patch("httpx.Client", REAL_CLIENT), patch.dict(os.environ, {"APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false"}), TestClient(app) as api:
             self.assertEqual(api.get("/api/stories").json(), [])
         self.assertIn("missing article publication date", migrated["error"])
+
+    def test_source_image_schema_upgrade_is_additive_and_preserves_old_captures(self):
+        self.links = self.links[:1]
+        sync_sources()
+        # Existing captures must not be reclassified by migration or a retry.
+        with connect() as db:
+            db.execute("""UPDATE newsletter_jobs SET raw_content=%s,article_captured_at=now(),captured_at=now(),
+                source_published_at='2024-02-29'""", (self.body,))
+        original = self.jobs()[0]
+        columns = ("source_image", "source_image_mime", "source_image_url", "image_policy")
+        with connect() as db:
+            for column in columns:
+                db.execute(sql.SQL("ALTER TABLE newsletter_jobs DROP COLUMN {}").format(sql.Identifier(column)))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: initialize(), range(4)))
+        self.assertEqual(self.jobs()[0], original)
+        process_one()
+        self.assertEqual(self.renders("article"), [])
+        saved = self.jobs()[0]
+        self.assertEqual(saved["article_captured_at"], original["article_captured_at"])
+        for column in columns:
+            self.assertIsNone(saved[column])
 
     def test_rendered_article_attribution_survives_redirect(self):
         self.links = self.links[:1]
@@ -565,6 +633,8 @@ class ArticleTests(unittest.TestCase):
     def test_capture_fencing_expired_or_replaced_claim(self):
         self.links = self.links[:1]
         self.article_metadata = {"source_published_at": "2024-02-29"}
+        self.article_metadata.update(source_image=base64.b64encode(b"\xff\xd8\xffphoto").decode(),
+                                     source_image_mime="image/jpeg", source_image_url="https://publisher.test/photo")
         sync_sources()
         job_id = self.jobs()[0]["id"]
         for replacement in (False, True):
@@ -580,6 +650,8 @@ class ArticleTests(unittest.TestCase):
             self.assertEqual(job["raw_content"], "")
             self.assertIsNone(job["article_captured_at"])
             self.assertIsNone(job["source_published_at"])
+            for key in ("source_image", "source_image_mime", "source_image_url", "image_policy"):
+                self.assertIsNone(job[key])
             self.assertEqual(self.model_inputs, [])
             with connect() as db:
                 db.execute("UPDATE newsletter_jobs SET status='pending',attempts=0,claim_token=NULL,lease_until=NULL WHERE id=%s", (job_id,))

@@ -54,7 +54,9 @@ def bounded_json(client, method, url, *, limit, **kwargs):
     """Count decompressed bytes while streaming, before parsing untrusted JSON."""
     with client.stream(method, url, **kwargs) as response:
         if not response.is_success:
-            raise ServiceError("Image request rejected; check configuration and service availability")
+            error = ServiceError("Image request rejected; check configuration and service availability")
+            error.status_code = response.status_code
+            raise error
         data = bytearray()
         for chunk in response.iter_bytes(chunk_size=65536):
             if len(data) + len(chunk) > limit:

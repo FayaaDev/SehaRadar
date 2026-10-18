@@ -1,5 +1,88 @@
 # SehaRadar operators
 
+## Source-first article images — source-only 2026-10-18
+
+Approved `SehaRadar-zyb` applies only to new captures: save main source image
+bytes at capture with `image_policy='source-first-v1'`, preferring `og:image`,
+then structured image metadata, then the first article image. Already-captured
+jobs with NULL policy retain legacy behavior; do not backfill them.
+
+Source images go onto Ghost drafts with source credit, without an AI label.
+Missing/rejected source permits AI only in the worker after confirmed Ghost
+publication via native publish, like, publish button or immediate fast-track.
+Images may appear shortly after publication; fast-track's historical no-image
+contract below is superseded only for new captures under this policy.
+
+Generation is at most ONE attempt, durably marked `image_attempted` before the
+request. Failure/crash/unknown outcomes cannot rebill. Upload retries reuse saved
+bytes and Ghost upload URL; never resend an uncertain image-only PUT. Preserve
+editor images and do not restore a delivered source image removed by an editor.
+Explicit corrupt-source upload rejection (400/415/422) lets text delivery continue;
+keep captured evidence. Existing title/body/status remain untouched. Weekly issues
+reuse each article's same Ghost URL with safe alt/caption and image-aware revisions;
+there is no separate weekly generation. Preserve PostgreSQL checkpoints and Ghost
+content together; never clear attempt/write barriers to retry a paid request.
+
+### Current verification checkpoint
+
+The fresh real checker passed four captures/drafts through actual browser/CD,
+corrupt rejection on real Ghost upload, real ignore deletion, two fixture-provider
+generations after native publication, unchanged editorial content and weekly URL
+reuse. Backend/CD built; Ghost uses its retained image with current smoke branding.
+**81 focused checks passed.** Final built-image suite: **504 tests in 75.817s;
+3 skipped, 9 pre-existing failure assertions across 7 date-related methods**,
+reproduced on unmodified main. All new image regressions passed; full suite is
+not green. Persistence-save/check passed after PostgreSQL/MySQL/Ghost/backend/UI
+recreation, with exact SQL/Ghost snapshots, image hashes, weekly inputs and no
+additional image generation. Browser DOM checks at 1440/390px passed image decoding
+and no overflow for three articles plus the weekly issue. Tiny synthetic PNGs do
+not verify real-image composition; screenshots timed out. Renderer and guarded-fetch
+checks passed. No deployment, commit or push.
+
+All smoke services are stopped, worker Created/held. Backend/worker share final
+image `sha256:5792db7fe276a7dac2938801f7d58dec7211025044de96db64304c9abac365f7`.
+Normal Mac stack remains stopped. Baseline failures concern separately tracked
+missing-date behavior (`SehaRadar-vy8`); this feature changes no date logic.
+
+### Runnable smoke checks and retained evidence
+
+Run from this worktree root with only the isolated smoke services available and
+worker held. Retain prefix `epinews-smoke-article-images-20261018` and its volumes:
+`_database`, `_changedetection`, `_ghost_mysql`, `_ghost_content`, `_editorial_memory`
+and `_smoke_state`. State at `/home/epinews/article-images-smoke.json` must survive
+recreation, along with the Ghost setup state in that same volume. The checker
+uses real browser/CD/Ghost with synthetic generation/classifier/Jev answers.
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-article-images-20261018
+smoke() { docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"; }
+smoke ps -a
+smoke stop worker
+image_check() { smoke run --rm --no-deps --pull never -e SMOKE_VOLUME_PREFIX -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/backend/newsletter:/app/newsletter:ro" -v "$PWD/tests/newsletter:/checks:ro" -v "${SMOKE_VOLUME_PREFIX}_editorial_memory:/data/editorial-memory" -v "${SMOKE_VOLUME_PREFIX}_smoke_state:/home/epinews" backend python /checks/check_article_images_real.py "$1"; }
+# Fresh state only: already passed on the retained prefix; do not rerun over evidence.
+image_check run
+# Optional isolated fixture publication for public browser/layout checks (already done):
+image_check browser-prepare
+# On the retained completed run, before coordinator-controlled service recreation:
+image_check persistence-save
+# After recreation with the same volumes, branding/source mounts and worker held:
+image_check persistence-check
+```
+
+`run` writes fixtures and refuses existing checker state. Persistence modes compare
+SQL/Ghost/image-byte/weekly snapshots; `persistence-check` also replays scoped work
+and verifies no extra image requests. Keep the fixture/provider service intact
+through this comparison. Preserve Ghost's read-only `deployment/smoke-branding`
+and `docs/brand` mounts from the smoke override; verify volume attachments before
+recreation. Backend/CD are built; do not rebuild retained Ghost for this check.
+
+Full regression command (known baseline date failures described above):
+
+```sh
+smoke run --rm --no-deps --pull never -v "$PWD/backend/newsletter:/app/newsletter:ro" -v "$PWD/tests/newsletter:/checks:ro" -v "${SMOKE_VOLUME_PREFIX}_editorial_memory:/data/editorial-memory" -v "${SMOKE_VOLUME_PREFIX}_smoke_state:/home/epinews" -e PYTHONDONTWRITEBYTECODE=1 backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /checks -p "test_*.py" -v'
+smoke run --rm --no-deps --pull never -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
+```
+
 ## Telegram source fast-track — source-only 2026-10-17
 
 This manual lane is implemented in the shared fast-track worktree, not deployed.

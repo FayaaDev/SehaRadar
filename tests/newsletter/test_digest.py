@@ -183,6 +183,116 @@ class CalendarTests(unittest.TestCase):
                          '<a href="https://who.test/a?x=1&amp;y=2">Title</a>')
 
 
+class ImageReuseTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"GHOST_API_URL": "http://ghost:2368",
+            "GHOST_PUBLIC_URL": "https://news.test", "GHOST_ADMIN_API_KEY": KEY})
+        env.start()
+        self.addCleanup(env.stop)
+        self.row = {"id": 1, "topic": "صحة", "source_title": "WHO", "source_url": "https://who.test/a/",
+            "source_published_at": None, "news_date": date(2026, 10, 4), "prediction": None,
+            "integration_id": uuid4(), "ghost_id": None, "image_policy": "source-first-v1"}
+        self.post = {"status": "published", "title": "خبر", "html": "<p>نص كامل</p>",
+            "url": "https://news.test/edited/", "feature_image": "https://news.test/content/images/source.jpg",
+            "feature_image_alt": 'صورة " onerror="alert(1)<img>',
+            "feature_image_caption": '<a href="javascript:alert(1)">WHO &amp; فريق</a>'
+                '<script>alert(2)</script><img src=x onerror="alert(3)">&lt;credit&gt;'}
+
+    def selected(self, row=None, post=None):
+        db = MagicMock()
+        db.execute.return_value = iter([row or self.row])
+        with patch.object(digest, "lookup", return_value=post or self.post), \
+                patch("newsletter.publication.generate_image", side_effect=AssertionError("Never generate weekly images")), \
+                patch.object(digest.httpx, "Client"):
+            stories = digest.stories_for(db, date(2026, 10, 4), date(2026, 10, 10))
+        self.assertIn("j.image_policy", db.execute.call_args.args[0])
+        return stories
+
+    def test_current_image_is_reused_once_with_escaped_attributes_and_plain_caption(self):
+        stories = self.selected()
+        self.assertEqual(stories[0]["feature_image"], self.post["feature_image"])
+        self.assertEqual(stories[0]["feature_image_caption"], self.post["feature_image_caption"])
+        with patch("newsletter.publication.generate_image", side_effect=AssertionError("Never generate weekly images")):
+            _, markup = digest.render_digest(stories, digest.DigestInput(intro="مقدمة", top_story_ids=[1]),
+                date(2026, 10, 11), digest.reporting_week(date(2026, 10, 11)))
+        self.assertEqual(markup.count("<img "), 1)
+        self.assertIn('</h3><figure><img src="' + self.post["feature_image"] + '"', markup)
+        self.assertIn('alt="' + html.escape(self.post["feature_image_alt"], quote=True) + '"', markup)
+        self.assertIn("<figcaption>WHO &amp; فريق&lt;credit&gt;</figcaption>", markup)
+        for unsafe in ("<script", "<a href=\"javascript:", "<img src=x", "alert(2)", "alert(3)", "AI", "مولدة"):
+            self.assertNotIn(unsafe, markup)
+
+    def test_only_source_first_stories_reuse_images(self):
+        for policy in (None, "", "legacy", "source-first-v2"):
+            with self.subTest(policy=policy):
+                stories = self.selected(row={**self.row, "image_policy": policy})
+                self.assertNotIn("feature_image", stories[0])
+                # Rendering frozen legacy inputs must not opt them in either.
+                stories[0].update({k: self.post[k] for k in ("feature_image", "feature_image_alt", "feature_image_caption")})
+                self.assertNotIn("<figure>", digest.article_section(stories))
+
+    def test_absent_or_invalid_optional_image_keeps_complete_article(self):
+        for value in (None, "", 42, {}, "javascript:alert(1)", "https://external.test/photo.jpg",
+                      "https://news.test/photo.jpg", "https://news.test/content/images/a.jpg?token=secret",
+                      'https://news.test/content/images/x.jpg" onerror="alert(1)',
+                      "https://news.test/content/images/%2e%2e/x.jpg"):
+            with self.subTest(value=value):
+                stories = self.selected(post={**self.post, "feature_image": value})
+                self.assertNotIn("feature_image", stories[0])
+                markup = digest.article_section(stories)
+                self.assertIn("<p>نص كامل</p>", markup)
+                self.assertNotIn("<figure>", markup)
+        stories = self.selected(post={**self.post, "feature_image_alt": None, "feature_image_caption": {}})
+        markup = digest.article_section(stories)
+        self.assertIn('alt=""', markup)
+        self.assertNotIn("<figcaption>", markup)
+
+    def test_editor_image_replacement_is_read_from_current_ghost(self):
+        original = self.selected()[0]
+        replacement = {**self.post, "feature_image": "https://news.test/content/images/editor.jpg",
+            "feature_image_alt": "وصف محرر", "feature_image_caption": "حقوق المصدر"}
+        current = self.selected(post=replacement)[0]
+        self.assertEqual(current["feature_image"], replacement["feature_image"])
+        self.assertIn(replacement["feature_image"], digest.article_section([current]))
+        self.assertNotIn(original["feature_image"], digest.article_section([current]))
+
+    def test_image_only_refresh_freezes_each_field_without_generation(self):
+        original = self.selected()[0]
+        for change in ({}, {"feature_image": "https://news.test/content/images/editor.jpg"},
+                       {"feature_image_alt": "وصف جديد"}, {"feature_image_caption": "حقوق جديدة"},
+                       {"feature_image": None}):
+            with self.subTest(change=change):
+                current = self.selected(post={**self.post, **change})[0]
+                previous_section = digest.article_section([original])
+                section = digest.article_section([current], 2)
+                post = {"id": "a" * 24, "status": "published", "html": previous_section,
+                    "url": "https://news.test/weekly/", "updated_at": "2026-10-08T00:00:00Z",
+                    "lexical": json.dumps({"root": {"children": [{"type": "html", "html": previous_section}]}})}
+                row = {"id": 1, "week_start": date(2026, 10, 4), "pending_update": None,
+                    "mutation_pending": False, "managed_html": previous_section, "revision": 1,
+                    "selection_inputs": {"policy_version": digest.SELECTION_POLICY, "stories": [original]}}
+                db = MagicMock()
+                with patch.object(digest.httpx, "Client"), patch.object(digest, "lookup", return_value=post), \
+                        patch.object(digest, "stories_for", return_value=[current]), \
+                        patch.object(digest, "validate_post", side_effect=lambda value, _: value), \
+                        patch.object(digest, "parsedate_to_datetime", return_value=datetime(2026, 10, 13, tzinfo=timezone.utc)), \
+                        patch.object(digest, "request", side_effect=[[post], [{**post, "html": section}]]) as request, \
+                        patch.object(digest, "generate_digest", side_effect=AssertionError("Never regenerate highlights")), \
+                        patch("newsletter.publication.generate_image", side_effect=AssertionError("Never generate weekly images")):
+                    digest.refresh_digest(db, row)
+                if not change:
+                    request.assert_not_called()
+                    self.assertNotIn("selection_inputs=%s", db.execute.call_args.args[0])
+                    continue
+                self.assertEqual([call.args[1] for call in request.call_args_list], ["GET", "PUT"])
+                frozen = db.execute.call_args_list[0].args[1][0].obj
+                self.assertEqual(frozen["inputs"]["stories"], [current])
+                self.assertEqual(frozen["section"], section)
+                self.assertEqual(frozen["revision"], 2)
+                self.assertIn("selection_inputs=%s", db.execute.call_args.args[0])
+                self.assertEqual(db.execute.call_args.args[1][0].obj["stories"], [current])
+
+
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required for PostgreSQL integration")
 class DigestTests(unittest.TestCase):
     @classmethod
@@ -390,6 +500,43 @@ class DigestTests(unittest.TestCase):
         self.assertNotIn("https://news.test/now-public/", row["html"])
         self.assertEqual(digest.build_digest(self.issued)["revision"], row["revision"])
         self.assertEqual(self.posts(), 1)
+
+    def test_source_first_image_is_frozen_reconciled_and_refreshed_without_generation(self):
+        story_id = self.stories["cholera"]
+        with connect() as db:
+            db.execute("""UPDATE newsletter_jobs SET image_policy='source-first-v1'
+                WHERE id=(SELECT job_id FROM newsletter_stories WHERE id=%s)""", (story_id,))
+        post = next(p for p in self.managed.values() if p["title"].startswith("الكوليرا"))
+        original_url = "https://news.test/content/images/source.jpg"
+        post.update(feature_image=original_url, feature_image_alt="وصف المصدر",
+                    feature_image_caption='<a href="https://who.test/">حقوق المصدر</a>')
+        # A legacy article's current image must not be silently adopted.
+        study = next(p for p in self.managed.values() if p["title"].startswith("دراسة"))
+        study["feature_image"] = "https://news.test/content/images/legacy.jpg"
+        with patch("newsletter.publication.generate_image", side_effect=AssertionError("Never generate weekly images")):
+            self.mode = "timeout-after"
+            failed = digest.build_digest(self.issued)
+            self.assertTrue(failed["mutation_pending"])
+            selected = next(s for s in failed["selection_inputs"]["stories"] if s["id"] == story_id)
+            self.assertEqual(selected["feature_image"], original_url)
+            self.assertEqual(selected["feature_image_caption"], post["feature_image_caption"])
+            replacement = "https://news.test/content/images/editor.jpg"
+            post.update(feature_image=replacement, feature_image_alt="وصف محرر", feature_image_caption="حقوق جديدة")
+            self.mode = "ok"
+            resumed = digest.build_digest(self.issued)
+            self.assertEqual(resumed["selection_inputs"], failed["selection_inputs"])
+            self.assertIn(original_url, resumed["html"])
+            self.assertNotIn(replacement, resumed["html"])
+            updated = digest.build_digest(self.issued)
+            self.assertEqual((updated["revision"], self.posts(), self.puts()), (2, 1, 1))
+            self.assertIn(replacement, updated["managed_html"])
+            self.assertNotIn(original_url, updated["managed_html"])
+            self.assertNotIn(study["feature_image"], updated["managed_html"])
+            frozen = next(s for s in updated["selection_inputs"]["stories"] if s["id"] == story_id)
+            for key in ("feature_image", "feature_image_alt", "feature_image_caption"):
+                self.assertEqual(frozen[key], post[key])
+            digest.build_digest(self.issued)
+            self.assertEqual((self.posts(), self.puts(), len(self.selection_requests)), (1, 1, 1))
 
     def test_ghost_read_errors_fail_without_freezing_or_generating(self):
         self.mode = "ghost-read-failure"

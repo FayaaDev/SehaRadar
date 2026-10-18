@@ -198,6 +198,10 @@ def initialize():
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS discovered_at timestamptz;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS article_captured_at timestamptz;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_published_at date;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_image bytea;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_image_mime text;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_image_url text;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS image_policy text;
             ALTER TABLE newsletter_jobs ALTER COLUMN source_id DROP NOT NULL;
             CREATE TABLE IF NOT EXISTS newsletter_fast_track (
                 id bigserial PRIMARY KEY,
@@ -486,6 +490,10 @@ def initialize():
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS generated_image bytea;
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_mime text;
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_url text;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_attempted boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_mutation_pending boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS image_completed boolean NOT NULL DEFAULT false;
+            ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS source_image_rejected boolean NOT NULL DEFAULT false;
             -- One newsletter draft per epidemiological week (week_start is its first day), created once in Ghost.
             CREATE TABLE IF NOT EXISTS newsletter_digests (
                 id bigserial PRIMARY KEY,

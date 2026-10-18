@@ -1,5 +1,48 @@
 # Implementation plan
 
+## Source-first article images — SehaRadar-zyb
+
+Approved source-only scope, 2026-10-18:
+
+- New captures persist main source image bytes with `image_policy='source-first-v1'`:
+  `og:image` → structured image metadata → first article image. Already-captured
+  jobs with NULL policy retain legacy behavior; no backfill.
+- Source images accompany Ghost drafts with source credit and no AI label.
+  Missing/rejected source permits worker AI only after confirmed Ghost publication
+  via native publish, like, publish button or fast-track (immediate publication).
+  The image may appear shortly after publication.
+- At most ONE generation attempt, durably recorded by `image_attempted`; failure,
+  crash or unknown outcome cannot rebill. Reuse saved bytes and Ghost upload URL
+  for upload retries. An uncertain image-only PUT is never resent. Preserve editor
+  images and do not restore a delivered source image removed by an editor.
+- Explicit corrupt-source upload rejection (400/415/422) lets text delivery
+  continue with captured evidence preserved. Existing title/body/status remain
+  untouched. Weekly issues reuse each article's same Ghost image URL with safe
+  alt/caption; revisions track images, with no separate generation.
+
+Current checkpoint: fresh real-smoke checker passed four captures/drafts through
+actual browser/ChangeDetection, corrupt rejection on real Ghost upload, real
+ignore deletion, two fixture-provider generations after native publication,
+unchanged editorial content and weekly URL reuse. Backend/ChangeDetection built;
+Ghost uses the retained image with current smoke branding. Evidence prefix:
+`epinews-smoke-article-images-20261018`.
+
+Verification: **81 focused checks passed**; final built-image suite ran **504 tests
+in 75.817s**, with **3 skipped and 9 pre-existing failure assertions in 7 date-related
+methods**, reproduced on unmodified main. All new image regressions passed, including
+source-photo removal after lost-response reconciliation. Full suite remains non-green.
+Real checker persistence-save/check passed after PostgreSQL/MySQL/Ghost/backend/UI
+recreation, preserving exact SQL/Ghost snapshots, image hashes and weekly inputs.
+Browser DOM checks passed image decoding and no overflow on three articles plus the
+weekly issue at 1440/390px; tiny synthetic PNGs do not establish real-image composition
+quality. Screenshot capture timed out. Renderer and fetch-boundary checks passed.
+See [runnable checks and retained mounts](deployment/OPERATORS.md#source-first-article-images--source-only-2026-10-18).
+All smoke services stopped; held worker is Created. Backend/worker match final image
+`sha256:5792db7fe276a7dac2938801f7d58dec7211025044de96db64304c9abac365f7`.
+Normal Mac stack remains stopped. Baseline failures concern the separately tracked
+missing-date behavior (`SehaRadar-vy8`); no date logic was changed by this feature.
+No deployment, commit or push.
+
 ## Telegram stale card after native Ghost publication — SehaRadar-gyx
 
 Source-only, 2026-10-17: identify the existing non-draft vote rejection with

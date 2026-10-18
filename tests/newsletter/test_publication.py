@@ -25,8 +25,8 @@ from newsletter.app import app
 from newsletter import assessment
 from newsletter.db import connect, initialize
 from newsletter.digest import local_today
-from newsletter.images import generate_image
-from newsletter.publication import compact_assessment_tags, configuration_error, ghost_only, identity_tag, jwt, prepare_image, process_publication, revision_tag, request as ghost_request
+from newsletter.images import ILLUSTRATION_LABEL, generate_image
+from newsletter.publication import compact_assessment_tags, configuration_error, ghost_only, identity_tag, jwt, prepare_image, process_publication, process_published_image, revision_tag, request as ghost_request
 from newsletter.services import ServiceError, StoryInput, generate_story
 from newsletter.worker import process_one
 from test_assessment_worker import supported
@@ -288,6 +288,7 @@ class PublicationTests(unittest.TestCase):
         self.upload_calls = []
         self.upload_mode = "ok"
         self.on_upload = None
+        self.allow_image_put = False
         self.image_patch = patch("newsletter.publication.generate_image", return_value=(PNG, "image/png"))
         self.image_generator = self.image_patch.start()
         self.addCleanup(self.image_patch.stop)
@@ -321,6 +322,9 @@ class PublicationTests(unittest.TestCase):
                 raise httpx.ReadTimeout(KEY)
             if self.upload_mode == "rejected":
                 return httpx.Response(401, text=KEY)
+            if self.upload_mode in ("invalid-image", 415, 422):
+                return httpx.Response(400 if self.upload_mode == "invalid-image" else self.upload_mode,
+                                      json={"errors": [{"message": "Invalid image"}]})
             url = IMAGE_URL if self.upload_mode == "ok" else self.upload_mode
             return httpx.Response(201, json={"images": [{"url": url}]})
         self.calls.append(request)
@@ -333,7 +337,25 @@ class PublicationTests(unittest.TestCase):
             slug = request.url.params["filter"].removeprefix("tag:")
             matching = self.remote and any(t["slug"] == slug for t in self.remote["tags"])
             posts = [self.remote] if matching else []
-            return httpx.Response(200, json={"posts": posts * (2 if self.mode == "duplicate" else 1)})
+            return httpx.Response(200, headers={"Date": "Sun, 18 Oct 2026 12:00:00 GMT"},
+                                  json={"posts": posts * (2 if self.mode == "duplicate" else 1)})
+        if request.method == "PUT" and self.allow_image_put:
+            self.assertEqual(request.url.path, f"/ghost/api/admin/posts/{self.remote['id']}/")
+            data = json.loads(request.content)["posts"][0]
+            self.assertEqual(set(data), {"updated_at", "feature_image", "feature_image_alt", "feature_image_caption"})
+            if self.on_mutation:
+                self.on_mutation()
+            if self.remote is None:
+                return httpx.Response(404, json={"errors": []})
+            if data["updated_at"] != self.remote["updated_at"]:
+                return httpx.Response(409, json={"errors": []})
+            if self.mode == "timeout-before":
+                raise httpx.ReadTimeout(KEY)
+            self.remote.update(data)
+            self.remote["updated_at"] = "2026-10-18T11:00:00.000Z"
+            if self.mode == "timeout-after":
+                raise httpx.ReadTimeout(KEY)
+            return httpx.Response(200, json={"posts": [self.remote]})
         self.assertEqual(request.method, "POST", "EpiNews must never update a Ghost post")
         if self.on_mutation:
             self.on_mutation()
@@ -1068,6 +1090,361 @@ class PublicationTests(unittest.TestCase):
         initialize()
         self.assertEqual(self.row(story)["generated_image"], PNG)
         self.assertEqual(self.row(story)["image_url"], IMAGE_URL)
+
+    def source_first_draft(self, *, source_image=None, headline=None):
+        self.allow_image_put = True
+        self.activate()
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
+                                     "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
+            story = self.assessed_draft()
+            with connect() as db:
+                if headline is not None:
+                    db.execute("UPDATE newsletter_stories SET headline=%s WHERE id=%s", (headline, story["id"]))
+                    story["headline"] = headline
+                db.execute("""UPDATE newsletter_jobs SET image_policy='source-first-v1',
+                    source_image=%s,source_image_mime=%s,source_image_url=%s WHERE id=%s""",
+                    (source_image, "image/png" if source_image else None,
+                     "https://source.test/main.png" if source_image else None, story["job_id"]))
+            self.assertTrue(process_publication(story_id=story["id"]))
+        self.assertEqual(self.remote["status"], "draft")
+        self.assertEqual(self.row(story)["status"], "published")
+        self.image_generator.assert_not_called()
+        return story
+
+    def publish_source_first(self):
+        story = self.source_first_draft()
+        self.remote.update(status="published", title="عنوان المحرر الحالي",
+                           html="<p>النص المحرر <strong>الحالي</strong>.</p>",
+                           updated_at="2026-10-17T10:00:00.000Z")
+        return story
+
+    def test_source_first_source_bytes_deliver_draft_without_ai_label_or_generation(self):
+        story = self.source_first_draft(source_image=PNG)
+        self.assertEqual(self.remote["feature_image"], IMAGE_URL)
+        self.assertEqual(self.remote["feature_image_alt"], story["headline"])
+        self.assertIn("&lt;Source&gt;", self.remote["feature_image_caption"])
+        self.assertNotIn(ILLUSTRATION_LABEL, json.dumps(self.remote, ensure_ascii=False))
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertEqual(self.row(story)["generated_image"], PNG)
+        self.assertFalse(self.row(story)["image_attempted"])
+        self.remote["status"] = "published"
+        process_published_image(story["id"])
+        self.image_generator.assert_not_called()
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertFalse(any(r.method == "PUT" for r in self.calls))
+
+    def test_source_first_missing_source_delivers_draft_without_ai(self):
+        story = self.source_first_draft()
+        for field in ("feature_image", "feature_image_alt", "feature_image_caption"):
+            self.assertNotIn(field, self.remote)
+        for _ in range(2):
+            process_published_image(story["id"])
+        self.image_generator.assert_not_called()
+        self.assertEqual(self.upload_calls, [])
+        row = self.row(story)
+        self.assertFalse(row["image_attempted"])
+        self.assertFalse(row["image_completed"])
+        self.assertFalse(row["image_mutation_pending"])
+
+    def test_source_first_reconciled_source_image_removal_is_terminal(self):
+        with patch.dict(os.environ, {"EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
+                                     "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
+            story = self.assessed_draft()
+            with connect() as db:
+                db.execute("""UPDATE newsletter_jobs SET image_policy='source-first-v1',
+                    source_image=%s,source_image_mime='image/png',source_image_url='https://source.test/main.png'
+                    WHERE id=%s""", (PNG, story["job_id"]))
+            self.mode = "timeout-after"
+            process_publication(story["id"])
+            self.assertTrue(self.row(story)["mutation_pending"])
+            self.assertFalse(self.row(story)["image_completed"])
+            self.mode = "ok"
+            self.due(story)
+            process_publication(story["id"])
+        self.assertTrue(self.row(story)["image_completed"])
+        self.remote.update(status="published", feature_image=None)
+        with patch.dict(os.environ, {"GHOST_PUBLISHING_ENABLED": "true"}):
+            self.assertFalse(process_published_image(story["id"]))
+        self.image_generator.assert_not_called()
+        self.assertIsNone(self.remote["feature_image"])
+        self.assertEqual(len(self.upload_calls), 1)
+
+    def test_source_first_rejected_source_image_defers_ai_until_publication(self):
+        for rejection in ("invalid-image", 415, 422):
+            with self.subTest(rejection=rejection):
+                self.upload_mode = rejection
+                story = self.source_first_draft(source_image=PNG)
+                row = self.row(story)
+                self.assertTrue(row["source_image_rejected"])
+                for field in ("generated_image", "image_mime", "image_url"):
+                    self.assertIsNone(row[field])
+                self.assertFalse(row["image_completed"])
+                self.assertFalse(row["image_attempted"])
+                self.assertNotIn("feature_image", self.remote)
+                with connect() as db:
+                    capture = db.execute("""SELECT source_image,source_image_mime,source_image_url
+                        FROM newsletter_jobs WHERE id=%s""", (story["job_id"],)).fetchone()
+                self.assertEqual(capture, {"source_image": PNG, "source_image_mime": "image/png",
+                                           "source_image_url": "https://source.test/main.png"})
+                self.upload_mode = "ok"
+                process_published_image(story["id"])
+                self.image_generator.assert_not_called()
+                self.assertEqual(len(self.upload_calls), 1)
+                self.remote.update(status="published", title="Edited after rejected source image",
+                                   html="<p>Edited publication text</p>", updated_at="2026-10-17T10:00:00.000Z")
+                self.assertTrue(process_published_image(story["id"]))
+                self.image_generator.assert_called_once()
+                self.assertEqual(self.image_generator.call_args.args[1]["headline"], self.remote["title"])
+                self.assertEqual(self.remote["feature_image"], IMAGE_URL)
+                self.assertEqual(self.remote["feature_image_caption"], ILLUSTRATION_LABEL)
+                self.assertEqual(len(self.upload_calls), 2)
+                self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+                self.assertTrue(self.row(story)["source_image_rejected"])
+                self.assertTrue(self.row(story)["image_completed"])
+                self.assertFalse(process_published_image(story["id"]))
+                self.image_generator.assert_called_once()
+                self.remote = None
+                self.calls.clear()
+                self.upload_calls.clear()
+                self.image_generator.reset_mock()
+
+    def test_source_first_delivered_source_image_editor_removal_is_terminal(self):
+        story = self.source_first_draft(source_image=PNG)
+        self.assertTrue(self.row(story)["image_completed"])
+        self.assertFalse(self.row(story)["source_image_rejected"])
+        self.remote.update(status="published", feature_image=None, feature_image_alt=None,
+                           feature_image_caption=None, updated_at="2026-10-17T10:00:00.000Z")
+        before = json.loads(json.dumps(self.remote))
+        initialize()
+        for _ in range(3):
+            self.assertFalse(process_published_image(story["id"]))
+        self.assertEqual(self.remote, before)
+        self.image_generator.assert_not_called()
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertFalse(any(r.method == "PUT" for r in self.calls))
+        self.assertTrue(self.row(story)["image_completed"])
+
+    def test_source_first_source_image_alt_caps_long_title_without_ai_label(self):
+        headline = "ع" * 255
+        self.source_first_draft(source_image=PNG, headline=headline)
+        self.assertEqual(self.remote["title"], headline)
+        self.assertEqual(self.remote["feature_image_alt"], headline[:191])
+        self.assertEqual(len(self.remote["feature_image_alt"]), 191)
+        self.assertNotIn(ILLUSTRATION_LABEL, self.remote["feature_image_alt"])
+
+    def test_source_first_published_ai_alt_caps_long_edited_ghost_title(self):
+        story = self.publish_source_first()
+        headline = "ع" * 255
+        self.remote["title"] = headline
+        self.assertTrue(process_published_image(story["id"]))
+        self.assertEqual(self.image_generator.call_args.args[1]["headline"], headline)
+        self.assertEqual(self.remote["title"], headline)
+        self.assertEqual(self.remote["feature_image_alt"], (ILLUSTRATION_LABEL + ": " + headline)[:191])
+        self.assertEqual(len(self.remote["feature_image_alt"]), 191)
+        self.image_generator.assert_called_once()
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+
+    def test_source_first_native_publication_uses_edited_text_and_image_only_put(self):
+        story = self.publish_source_first()
+        before = json.loads(json.dumps(self.remote))
+        def checkpoint(*args):
+            self.assertTrue(self.row(story)["image_attempted"])
+            return PNG, "image/png"
+        self.image_generator.side_effect = checkpoint
+        self.assertTrue(process_published_image(story["id"]))
+        generated_from = self.image_generator.call_args.args[1]
+        self.assertEqual(generated_from["headline"], before["title"])
+        self.assertEqual(generated_from["body"].strip(), "النص المحرر الحالي.")
+        self.assertEqual(len(self.upload_calls), 1)
+        self.assertEqual(self.remote["feature_image"], IMAGE_URL)
+        self.assertEqual(self.remote["feature_image_caption"], ILLUSTRATION_LABEL)
+        self.assertEqual(self.remote["feature_image_alt"], ILLUSTRATION_LABEL + ": " + before["title"])
+        for key in ("id", "title", "html", "status", "tags", "published_at"):
+            self.assertEqual(self.remote[key], before[key])
+        row = self.row(story)
+        self.assertTrue(row["image_completed"])
+        self.assertTrue(row["image_mutation_pending"])
+        for _ in range(2):
+            self.assertFalse(process_published_image(story["id"]))
+        self.image_generator.assert_called_once()
+        self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+
+    def test_published_image_excludes_legacy_captures(self):
+        self.activate()
+        story = self.generate()
+        self.image_generator.side_effect = ServiceError("Optional legacy image unavailable")
+        process_publication(story_id=story["id"])
+        self.image_generator.reset_mock(side_effect=True)
+        before = json.loads(json.dumps(self.remote))
+        self.assertFalse(process_published_image(story["id"]))
+        self.image_generator.assert_not_called()
+        self.assertEqual(self.remote, before)
+        self.assertEqual(self.upload_calls, [])
+        self.assertFalse(self.row(story)["image_attempted"])
+
+    def test_source_first_editor_feature_image_avoids_generation(self):
+        story = self.publish_source_first()
+        self.remote.update(feature_image="https://news.test/editor.png",
+                           feature_image_alt="Editor alt", feature_image_caption="Editor caption")
+        before = json.loads(json.dumps(self.remote))
+        for _ in range(2):
+            process_published_image(story["id"])
+        self.assertEqual(self.remote, before)
+        self.image_generator.assert_not_called()
+        self.assertEqual(self.upload_calls, [])
+        self.assertTrue(self.row(story)["image_completed"])
+
+    def test_source_first_ignored_or_deleted_post_never_generates(self):
+        from newsletter.draft_actions import persist_intent
+        from newsletter.feedback import write_feedback
+        for state in ("ignored", "deleted"):
+            with self.subTest(state=state):
+                story = self.publish_source_first()
+                if state == "ignored":
+                    with connect() as db:
+                        event = write_feedback(db, story["id"], "ignore", ghost_staff_id="a" * 24)
+                        persist_intent(db, self.remote["id"], event["event_id"], "delete")
+                else:
+                    self.remote = None
+                before = json.loads(json.dumps(self.remote))
+                for _ in range(2):
+                    process_published_image(story["id"])
+                self.assertEqual(self.remote, before)
+                self.image_generator.assert_not_called()
+                self.assertEqual(self.upload_calls, [])
+                self.assertFalse(self.row(story)["image_attempted"])
+                self.remote = None
+
+    def test_source_first_published_provider_failure_never_retries(self):
+        story = self.publish_source_first()
+        self.image_generator.side_effect = ServiceError("Provider outcome unavailable")
+        process_published_image(story["id"])
+        self.image_generator.side_effect = None
+        for _ in range(3):
+            process_published_image(story["id"])
+        self.image_generator.assert_called_once()
+        self.assertEqual(self.upload_calls, [])
+        self.assertTrue(self.row(story)["image_attempted"])
+        self.assertTrue(self.row(story)["image_completed"])
+        self.assertFalse(self.row(story)["image_mutation_pending"])
+        self.assertNotIn("feature_image", self.remote)
+
+    def test_source_first_published_upload_retry_reuses_saved_bytes(self):
+        story = self.publish_source_first()
+        self.upload_mode = "timeout"
+        process_published_image(story["id"])
+        row = self.row(story)
+        self.assertEqual(row["generated_image"], PNG)
+        self.assertIsNone(row["image_url"])
+        self.assertTrue(row["image_attempted"])
+        self.assertFalse(row["image_completed"])
+        self.assertFalse(row["image_mutation_pending"])
+        self.upload_mode = "ok"
+        process_published_image(story["id"])
+        self.image_generator.assert_called_once()
+        self.assertEqual(len(self.upload_calls), 2)
+        self.assertTrue(all(PNG in request.content for request in self.upload_calls))
+        self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+        self.assertTrue(self.row(story)["image_completed"])
+
+    def test_source_first_lost_image_put_retains_barrier_without_resend(self):
+        for mode in ("timeout-before", "timeout-after"):
+            with self.subTest(mode=mode):
+                self.mode = "ok"
+                self.on_mutation = None
+                story = self.publish_source_first()
+                self.calls.clear()
+                self.upload_calls.clear()
+                self.mode = mode
+                def checkpoint():
+                    self.assertTrue(self.row(story)["image_mutation_pending"])
+                self.on_mutation = checkpoint
+                process_published_image(story["id"])
+                self.assertTrue(self.row(story)["image_mutation_pending"])
+                self.assertFalse(self.row(story)["image_completed"])
+                self.assertEqual(self.remote.get("feature_image"), IMAGE_URL if mode == "timeout-after" else None)
+                self.mode = "ok"
+                self.on_mutation = None
+                for _ in range(3):
+                    process_published_image(story["id"])
+                self.image_generator.assert_called_once()
+                self.assertEqual(len(self.upload_calls), 1)
+                self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+                self.assertTrue(self.row(story)["image_mutation_pending"])
+                self.assertTrue(self.row(story)["image_completed"])
+                self.remote = None
+                self.image_generator.reset_mock()
+
+    def test_source_first_changes_during_generation_preserve_editor_state(self):
+        for change in ("edit", "image", "unpublish", "delete"):
+            with self.subTest(change=change):
+                story = self.publish_source_first()
+                self.calls.clear()
+                self.upload_calls.clear()
+                def intervene(*args):
+                    if change == "delete":
+                        self.remote = None
+                    else:
+                        self.remote["updated_at"] = "2026-10-18T10:00:00.000Z"
+                        if change == "edit":
+                            self.remote.update(title="Intervening title", html="<p>Intervening body</p>")
+                        elif change == "image":
+                            self.remote["feature_image"] = "https://news.test/editor.png"
+                        else:
+                            self.remote["status"] = "draft"
+                    return PNG, "image/png"
+                self.image_generator.side_effect = intervene
+                process_published_image(story["id"])
+                self.assertFalse(any(r.method == "PUT" for r in self.calls))
+                self.assertFalse(self.row(story)["image_mutation_pending"])
+                before = json.loads(json.dumps(self.remote))
+                process_published_image(story["id"])
+                if change == "edit":
+                    for key in ("title", "html", "tags", "status"):
+                        self.assertEqual(self.remote[key], before[key])
+                else:
+                    self.assertEqual(self.remote, before)
+                    self.assertFalse(any(r.method == "PUT" for r in self.calls))
+                self.image_generator.assert_called_once()
+                self.assertEqual(len(self.upload_calls), 1)
+                self.remote = None
+                self.image_generator.reset_mock(side_effect=True)
+
+    def test_source_first_image_put_conflict_preserves_concurrent_editor_changes(self):
+        for change in ("edit", "image", "unpublish", "delete"):
+            with self.subTest(change=change):
+                story = self.publish_source_first()
+                self.calls.clear()
+                self.upload_calls.clear()
+                changed = []
+                def intervene():
+                    if change == "delete":
+                        self.remote = None
+                    else:
+                        self.remote["updated_at"] = "2026-10-18T10:00:00.000Z"
+                        if change == "edit":
+                            self.remote.update(title="Concurrent title", html="<p>Concurrent body</p>")
+                        elif change == "image":
+                            self.remote.update(feature_image="https://news.test/editor.png",
+                                               feature_image_alt="Editor alt", feature_image_caption="Editor caption")
+                        else:
+                            self.remote["status"] = "draft"
+                    changed.append(json.loads(json.dumps(self.remote)))
+                self.on_mutation = intervene
+                process_published_image(story["id"])
+                self.assertEqual(len(changed), 1)
+                self.assertEqual(self.remote, changed[0])
+                self.assertTrue(self.row(story)["image_mutation_pending"])
+                self.on_mutation = None
+                for _ in range(2):
+                    process_published_image(story["id"])
+                self.assertEqual(self.remote, changed[0])
+                self.image_generator.assert_called_once()
+                self.assertEqual(sum(r.method == "PUT" for r in self.calls), 1)
+                self.assertEqual(len(self.upload_calls), 1)
+                self.remote = None
+                self.image_generator.reset_mock()
 
     def test_image_failure_delivers_without_touching_text_job(self):
         self.activate()

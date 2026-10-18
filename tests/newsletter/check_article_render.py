@@ -1,10 +1,11 @@
 """Standalone CD checks; run with /app/epinews_render.py or deployment on PYTHONPATH."""
 import asyncio
+import base64
 import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from flask import Flask
 from flask_restful import Api
@@ -196,6 +197,80 @@ def check_urls():
         renderer.validate_dns("https://source.example/news")
 
 
+def check_source_images():
+    article = f'<article><h1>Release</h1><div itemprop="articleBody"><p>{TEXT}</p><img src="/body.jpg"></div></article>'
+    structured = '<script type="application/ld+json">' + json.dumps({
+        "@type": "NewsArticle", "image": [{"@type": "ImageObject", "contentUrl": "/structured.webp"}]}) + '</script>'
+    og = '<meta property="og:image" content="https://cdn.example/og.png">'
+    for html, expected in ((og + structured + article, "https://cdn.example/og.png"),
+                           (structured + article, "https://source.example/structured.webp"),
+                           (article, "https://source.example/body.jpg"),
+                           (og.replace("https://cdn.example/og.png", "http://127.0.0.1/a") + structured + article,
+                            "https://source.example/structured.webp"),
+                           (article.replace('src="/body.jpg"', 'src="data:image/png;base64,eA=="'), None)):
+        assert renderer.parse_document(html, "https://source.example/news/story", "article")["source_image_url"] == expected
+
+    import requests
+    for data, mime in ((b"\x89PNG\r\n\x1a\nphoto", "image/png"), (b"\xff\xd8\xffphoto", "image/jpeg"),
+                       (b"RIFF1234WEBPphoto", "image/webp")):
+        response = MagicMock(status_code=200, headers={"Content-Type": "text/plain"})
+        response.__enter__.return_value = response
+        response.iter_content.return_value = iter([data])
+        with patch.object(requests, "Session") as factory:
+            session = factory.return_value.__enter__.return_value
+            session.get.return_value = response
+            result = renderer.fetch_source_image("https://cdn.example/photo")
+            assert base64.b64decode(result["source_image"]) == data
+            assert result["source_image_mime"] == mime
+            assert result["source_image_url"] == "https://cdn.example/photo"
+            assert session.trust_env is False
+            kwargs = session.get.call_args.kwargs
+            assert kwargs["allow_redirects"] is False and kwargs["stream"] is True
+            assert set(kwargs["headers"]) == {"Accept", "User-Agent"}
+
+    def response(status=200, headers=None, chunks=()):
+        value = MagicMock(status_code=status, headers=headers or {})
+        value.__enter__.return_value = value
+        value.iter_content.return_value = iter(chunks)
+        return value
+
+    for replies in (
+            [response(chunks=[b"<svg/>"])], [response(status=404)],
+            [response(headers={"Content-Length": str(renderer.MAX_IMAGE_BYTES + 1)})],
+            [response(chunks=[b"\x89PNG\r\n\x1a\n", b"x" * renderer.MAX_IMAGE_BYTES])],
+            [response(status=302, headers={"Location": "http://127.0.0.1/secret"})],
+            [response(status=302, headers={"Location": "https://user:secret@cdn.example/a"})],
+            [response(status=302, headers={"Location": "/loop"}) for _ in range(4)]):
+        with patch.object(requests, "Session") as factory:
+            session = factory.return_value.__enter__.return_value
+            session.get.side_effect = replies
+            rejects(renderer.fetch_source_image, "https://cdn.example/photo")
+            assert session.get.call_count <= 4
+    with patch.object(requests, "Session") as factory:
+        session = factory.return_value.__enter__.return_value
+        session.get.side_effect = [response(status=302, headers={"Location": "https://images.example/final"}),
+                                   response(chunks=[b"\xff\xd8\xffphoto"])]
+        assert renderer.fetch_source_image("https://cdn.example/photo")["source_image_url"] == "https://images.example/final"
+        assert session.cookies.clear.call_count == 2
+    with patch.object(renderer.time, "monotonic", side_effect=[0, 0, 9]), \
+            patch.object(requests, "Session") as factory:
+        factory.return_value.__enter__.return_value.get.return_value = response(chunks=[b"\xff\xd8\xffphoto"])
+        rejects(renderer.fetch_source_image, "https://cdn.example/photo")
+    # A syntactically public hostname resolving privately must fail at the actual
+    # requests connection boundary, including DNS changes after extraction.
+    from urllib3.util import connection
+    import fetch_guard
+    with patch.object(connection, "create_connection", connection.create_connection):
+        fetch_guard.install()
+        with patch.object(renderer.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("10.0.0.2", 80))]):
+            try:
+                renderer.fetch_source_image("http://cdn.example/photo")
+            except requests.exceptions.RequestException:
+                pass
+            else:
+                raise AssertionError("Private DNS image destination accepted")
+
+
 RSS = b"""<?xml version="1.0" encoding="UTF-8"?>
 <?xml-stylesheet type="text/xsl" href="/feed.xsl"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Outbreak news</title>
@@ -358,6 +433,24 @@ async def check_cleanup():
             patch.dict(renderer.os.environ, {"PLAYWRIGHT_DRIVER_URL": "ws://browser:3000"}):
         result = await renderer.render(page.url, "article")
         assert result["url"] == page.url
+        original_html = page.evaluate.return_value
+        page.evaluate.return_value = '<meta property="og:image" content="https://cdn.example/photo">' + original_html
+        with patch.object(renderer, "fetch_source_image", return_value={"source_image": "cGhvdG8=",
+                "source_image_mime": "image/png", "source_image_url": "https://cdn.example/photo"}) as fetch:
+            assert (await renderer.render(page.url, "article"))["source_image"] == "cGhvdG8="
+            fetch.assert_called_once_with("https://cdn.example/photo")
+            fetch.side_effect = TimeoutError("optional image timeout")
+            assert (await renderer.render(page.url, "article"))["text"] == TEXT.strip()
+            page.evaluate.return_value = page.evaluate.return_value.replace(TEXT, "Short")
+            fetch.reset_mock()
+            try:
+                await renderer.render(page.url, "article")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Short text accepted")
+            fetch.assert_not_called()
+        page.evaluate.return_value = original_html
         page.goto.assert_awaited_with(page.url, wait_until="domcontentloaded", timeout=30000)
         playwright.chromium.connect_over_cdp.assert_awaited_with("ws://browser:3000", timeout=10000)
         for error in (RuntimeError("navigation failed"), asyncio.CancelledError()):
@@ -416,8 +509,9 @@ async def check_cleanup():
 if __name__ == "__main__":
     check_parser()
     check_urls()
+    check_source_images()
     check_feeds()
     check_feed_fetch()
     check_endpoint()
     asyncio.run(check_cleanup())
-    print("Article renderer parser, RSS/Atom feeds, URL/DNS guards, authentication, busy/error responses and cleanup passed")
+    print("Article renderer parser, source image priority/fetch bounds/connection guard, RSS/Atom feeds, authentication and cleanup passed")
