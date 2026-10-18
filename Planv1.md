@@ -41,7 +41,15 @@ All smoke services stopped; held worker is Created. Backend/worker match final i
 `sha256:5792db7fe276a7dac2938801f7d58dec7211025044de96db64304c9abac365f7`.
 Normal Mac stack remains stopped. Baseline failures concern the separately tracked
 missing-date behavior (`SehaRadar-vy8`); no date logic was changed by this feature.
-No deployment, commit or push.
+
+Deployed to Fayaalink on 2026-10-18 after explicit authorization: pushed
+`83d8c9b` and `8c6babe`, rebuilt backend/worker and ChangeDetection, and resumed
+the worker after held verification. Coordinated backup:
+`/srv/backups/epinews-article-images-20261018-200052`. Runtime hashes/schema,
+non-empty private image-provider settings and canonical health/news/weekly/Ghost
+200 checks passed; affected services have zero restarts. Production source
+synchronization retains a generic retry condition with seven source-level errors;
+no test publication or image generation occurred. See `deployment/FAYAALINK.md`.
 
 ## Telegram stale card after native Ghost publication — SehaRadar-gyx
 

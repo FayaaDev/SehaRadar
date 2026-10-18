@@ -1,5 +1,34 @@
 # EpiNews on FayaaLink
 
+## Source-first article images — deployed 2026-10-18
+
+User authorized push and production rollout of `83d8c9b` plus the environment
+example documentation commit `8c6babe`. Production source fast-forwarded from
+`fcf4509` to `8c6babe`; its private `.env` already had non-empty `IMAGE_MODEL`,
+`IMAGE_BASE_URL` and `IMAGE_API_KEY` values. No secret was copied or displayed.
+
+- Coordinated backup: `/srv/backups/epinews-article-images-20261018-200052`.
+  It contains PostgreSQL and Ghost MySQL dumps, Ghost content and
+  ChangeDetection archives, canonical source/configuration/private environment
+  copies and pre-rollout container inspection. Writers were held for the backup.
+- Rebuilt/recreated only backend, worker and ChangeDetection; Ghost was stopped
+  only for the coherent backup and restored unchanged. UI, databases, browser,
+  bot and unrelated applications were not recreated. Backend and worker run
+  `sha256:14b89e48327fa5beb77c333cc7cbf9779002856347bda19c253e9bb0622ad280`;
+  ChangeDetection runs
+  `sha256:c29dfc649e75735aba6ec4e1f9b883fbc3a60a0e8b47d5eb9a17645e1cb47c35`.
+- Runtime hashes match all changed backend modules and `epinews_render.py`.
+  The four additive `newsletter_jobs` image columns exist. Image provider values
+  are non-empty in the backend without printing them. Public `/health`, `/news/`,
+  `/weekly-newsletter/` and `/ghost/` returned 200 from the canonical origin.
+  Worker was recreated held, then resumed; backend, worker, ChangeDetection and
+  Ghost each remained running with zero restarts after observation.
+- The worker logged its existing credential-safe `Synchronization failed; will
+  retry` condition. Current database state has 20 sources, seven source-level
+  errors and a generic persisted ChangeDetection synchronization error. No
+  specific cause was emitted and no source/job/article was modified to diagnose
+  it. This rollout did not execute a test publication or image generation.
+
 ## Telegram `/stats` — deployed 2026-10-18
 
 User authorized the rebase, push and production rollout of the group-member-only
