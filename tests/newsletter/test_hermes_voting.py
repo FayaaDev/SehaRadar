@@ -609,6 +609,31 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
 
+    def test_register_reads_telegram_settings_from_the_profile_secret_scope(self):
+        with tempfile.TemporaryDirectory() as home:
+            constants = ModuleType("hermes_constants")
+            constants.get_hermes_home = lambda: Path(home)
+            scope = ModuleType("agent.secret_scope")
+            values = {
+                "EPINEWS_TELEGRAM_FEEDBACK_TOKEN": "dedicated-test-token",
+                "EPINEWS_TELEGRAM_FEEDBACK_URL": "https://seharadar.com",
+                "EPINEWS_TELEGRAM_CHAT_ID": str(plugin.CHAT_ID),
+            }
+            scope.get_secret = unittest.mock.Mock(side_effect=lambda key, default=None: values.get(key, default))
+            agent = ModuleType("agent")
+            agent.__path__ = []
+            ctx = NS(profile_name="seha-bot", register_platform_handler=unittest.mock.Mock(),
+                     register_tool=unittest.mock.Mock())
+            with patch.dict(os.environ, {}, clear=True), patch.dict(
+                    sys.modules, {"agent": agent, "agent.secret_scope": scope, "hermes_constants": constants}):
+                plugin.register(ctx)
+            self.assertEqual(scope.get_secret.call_args_list, [
+                unittest.mock.call("EPINEWS_TELEGRAM_FEEDBACK_URL", "https://seharadar.com"),
+                unittest.mock.call("EPINEWS_TELEGRAM_CHAT_ID", str(plugin.CHAT_ID)),
+                unittest.mock.call("EPINEWS_TELEGRAM_FEEDBACK_TOKEN", ""),
+            ])
+            ctx.register_platform_handler.assert_called_once()
+
     def test_stats_command_is_member_scoped_plain_and_read_only(self):
         asyncio.run(self._test_stats_command_is_member_scoped_plain_and_read_only())
 

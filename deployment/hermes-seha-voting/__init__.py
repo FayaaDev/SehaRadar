@@ -36,6 +36,15 @@ STATS_FAILURE = "Stats are unavailable. No production changes were made."
 MAX_STATS_CHARS = 3500
 
 
+def profile_setting(name, default):
+    """Read profile-scoped settings when Hermes multiplexes its profiles."""
+    try:
+        from agent.secret_scope import get_secret
+    except ImportError:
+        return os.environ.get(name, default)
+    return get_secret(name, default)
+
+
 def source_urls(message):
     """Telegram entity offsets count UTF-16 code units, not Python characters."""
     text = getattr(message, "text", None) or getattr(message, "caption", None) or ""
@@ -840,10 +849,10 @@ def register(ctx):
     from hermes_constants import get_hermes_home
 
     home = get_hermes_home()
-    origin = os.environ.get("EPINEWS_TELEGRAM_FEEDBACK_URL", "https://seharadar.com")
-    if os.environ.get("EPINEWS_TELEGRAM_CHAT_ID", str(CHAT_ID)) != str(CHAT_ID):
+    origin = profile_setting("EPINEWS_TELEGRAM_FEEDBACK_URL", "https://seharadar.com")
+    if profile_setting("EPINEWS_TELEGRAM_CHAT_ID", str(CHAT_ID)) != str(CHAT_ID):
         raise ValueError("Unexpected Telegram feedback group")
-    api = API(origin, os.environ.get("EPINEWS_TELEGRAM_FEEDBACK_TOKEN", ""))
+    api = API(origin, profile_setting("EPINEWS_TELEGRAM_FEEDBACK_TOKEN", ""))
 
     def coverage_votes(args: dict, **kwargs) -> str:
         try:
