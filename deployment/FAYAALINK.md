@@ -1,5 +1,25 @@
 # EpiNews on FayaaLink
 
+## Telegram `/stats` — deployed 2026-10-18
+
+User authorized the rebase, push and production rollout of the group-member-only
+read-only Telegram `/stats` command. Production source is `8ccb6cd`; the
+profile-local `seha-voting` plugin matches the reviewed source and Hermes gateway
+was restarted. The command runs the fixed `sehastats.sh` summary locally on
+FayaaLink, using a PostgreSQL transaction explicitly marked read-only.
+
+- Backup: `/srv/backups/epinews-telegram-stats-20261018-130425`, containing the
+  prior canonical source and full plugin/SQLite state.
+- Initial gateway reload exposed an existing multiplexed-profile credential issue:
+  the plugin read `os.environ` rather than the seha-bot profile's scoped secrets.
+  `8ccb6cd` resolves all three Telegram settings through Hermes' profile-secret
+  scope, with an isolated fallback for the dependency-free adapter tests. The
+  70-test plugin suite passed after the fix; source and installed plugin hashes
+  match and the gateway is active with no subsequent plugin credential error.
+- Direct read-only output validation passed (394 characters); public health,
+  news and weekly routes succeeded. Backend and worker remain running with zero
+  restarts. No Telegram command/message or publication was sent as verification.
+
 ## Ghost unused theme setting — deployed 2026-10-18
 
 User authorized the production fix for Ghost's
