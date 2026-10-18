@@ -1,5 +1,25 @@
 # Implementation plan
 
+## Guardian publication-day timezone — SehaRadar-ls1
+
+Source-only fix: the reported urgent-care article displays 18 October 2026
+00.00 BST, but Guardian JSON-LD and Open Graph metadata contain
+`2026-10-17T23:00:43.000Z`. The renderer previously truncated that UTC date.
+Guardian timezone-aware publication timestamps now use `Europe/London` before
+extracting the date; date-only/naive values and other publishers retain their
+existing behavior. This preserves the publisher's day across UK DST changes.
+
+Verification: reproduced the failure before the fix; the complete
+`check_article_render.py` passed in a disposable, network-isolated
+`epinews-smoke-changedetection:local` container with current renderer/tests
+mounted read-only. Regressions cover JSON-LD/Open Graph, summer/winter and DST
+transition dates, offset/naive/date-only values and another publisher. Parsing
+the actual source HTML with the fixed renderer returned `2026-10-18`.
+No production changes. Existing captured dates and published Ghost content
+require a separately authorized correction; the Saturday/Sunday difference can
+also affect weekly issue inclusion. Existing smoke services and held worker
+were not changed.
+
 ## Source-first article images — SehaRadar-zyb
 
 Approved source-only scope, 2026-10-18:

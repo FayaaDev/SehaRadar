@@ -77,6 +77,26 @@ def check_parser():
         result = renderer.parse_document(metadata + f'<article><h1>Release</h1><p>{TEXT}</p></article>',
                                          "https://source.example/news/model", "article")
         assert result["source_published_at"] == "2026-08-24", result
+    # Guardian stores UTC metadata but publishes its dateline in UK local time.
+    for timestamp, expected in (
+        ('2026-10-17T23:00:43.000Z', '2026-10-18'),
+        ('2026-12-17T23:00:43.000Z', '2026-12-17'),
+        ('2026-03-29T23:30:00Z', '2026-03-30'),
+        ('2026-10-25T23:30:00Z', '2026-10-25'),
+        ('2026-10-18T00:00:43+01:00', '2026-10-18'),
+        ('2026-10-18T00:00:43', '2026-10-18'),
+        ('2026-10-18', '2026-10-18'),
+    ):
+        for metadata in (
+            '<script type="application/ld+json">' + json.dumps({
+                '@type': 'NewsArticle', 'datePublished': timestamp}) + '</script>',
+            f'<meta property="article:published_time" content="{timestamp}">',
+        ):
+            article = metadata + f'<article><h1>Urgent care</h1><p>{TEXT}</p></article>'
+            result = renderer.parse_document(article, 'https://www.theguardian.com/society/story', 'article')
+            assert result['source_published_at'] == expected, result
+            result = renderer.parse_document(article, 'https://source.example/news/story', 'article')
+            assert result['source_published_at'] == timestamp[:10], result
     for metadata in ('', '<meta property="article:modified_time" content="2026-10-04">',
                      '<meta property="article:published_time" content="2026-02-30">',
                      '<time datetime="2026-10-04">Updated</time>'):

@@ -11,6 +11,7 @@ import socket
 import threading
 import time
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from zoneinfo import ZoneInfo
 
 from xml.etree import ElementTree
 
@@ -192,7 +193,10 @@ def publication_date(soup, structured, host):
             continue
         try:
             if len(value) > 10:
-                datetime.fromisoformat(value.replace("Z", "+00:00"))
+                published = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                # Guardian's UTC metadata can precede its UK publication day.
+                if host == "www.theguardian.com" and published.tzinfo is not None:
+                    return published.astimezone(ZoneInfo("Europe/London")).date().isoformat()
             return date.fromisoformat(value[:10]).isoformat()
         except ValueError:
             continue
