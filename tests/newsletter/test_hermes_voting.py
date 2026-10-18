@@ -609,7 +609,10 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
 
-    async def test_stats_command_is_member_scoped_plain_and_read_only(self):
+    def test_stats_command_is_member_scoped_plain_and_read_only(self):
+        asyncio.run(self._test_stats_command_is_member_scoped_plain_and_read_only())
+
+    async def _test_stats_command_is_member_scoped_plain_and_read_only(self):
         allowed = AsyncMock(return_value=True)
         text = ("Seha stats — past 6 hours\n"
                 "These counts come from a read-only query of Fayaalink’s production database.")
@@ -625,7 +628,10 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(message.reply_text.call_args.kwargs,
                          {"parse_mode": None, "disable_web_page_preview": True})
 
-    async def test_stats_command_rejects_arguments_and_hides_failures(self):
+    def test_stats_command_rejects_arguments_and_hides_failures(self):
+        asyncio.run(self._test_stats_command_rejects_arguments_and_hides_failures())
+
+    async def _test_stats_command_rejects_arguments_and_hides_failures(self):
         allowed = AsyncMock(return_value=True)
         reader = unittest.mock.Mock(side_effect=RuntimeError("private failure"))
         stats = plugin.Stats(allowed, reader)
