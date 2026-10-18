@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 
-ssh fayaalink 'docker exec -i epinews-backend-1 python -' <<'PY'
+if [ "$(hostname -s | tr '[:upper:]' '[:lower:]')" = "fayaalink" ]; then
+    docker exec -i epinews-backend-1 python -
+else
+    ssh fayaalink 'docker exec -i epinews-backend-1 python -'
+fi <<'PY'
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import json
