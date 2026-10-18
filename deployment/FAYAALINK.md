@@ -1,5 +1,28 @@
 # EpiNews on FayaaLink
 
+## Ghost unused theme setting — deployed 2026-10-18
+
+User authorized the production fix for Ghost's
+`GS100-NO-UNUSED-CUSTOM-THEME-SETTING` error on `show_author`. The persisted
+exported `edition-epinews-ea97608` artifact still declared that setting after
+the adapted template had removed its only reference. Removed only
+`config.custom.show_author` from the exported theme manifest, then recreated
+Ghost with the explicit production Compose files. Startup installed the corrected
+artifact; its runtime manifest checksum matches the exported artifact and neither
+the manifest nor templates contain `show_author`.
+
+- Backup: `/srv/backups/epinews-theme-show-author-20261018-020849`, containing
+  the prior exported theme, startup/configuration files and Ghost/worker
+  container inspection.
+- Held only the worker during the Ghost recreation, then resumed it after
+  verification. Ghost is healthy; `/health`, `/news/`, and
+  `/weekly-newsletter/` each returned `200` with a browser User-Agent. No image
+  build, database migration, content update or publication was performed.
+
+Rollback: hold the worker, restore the backed-up `production-theme` directory,
+recreate only Ghost with the explicit production Compose/private environment
+files, verify public pages, then resume the worker.
+
 ## Telegram fast-track — deployed 2026-10-17
 
 User authorized pushing and deploying existing merged commit
