@@ -199,7 +199,8 @@ class ScreeningTests(unittest.TestCase):
         self.assertNotIn("embed.test", self.calls)  # No embedding is bought for a skipped article.
         api = TestClient(app)
         self.assertEqual(api.get("/api/status").json()["counts"]["skipped"], 1)
-        self.assertEqual(api.get("/api/status").json()["screening"], {"relevance": True, "duplicates": True})
+        self.assertEqual(api.get("/api/status").json()["screening"],
+                         {"relevance": True, "legacy_classifier_active": True, "duplicates": True})
         self.assertEqual(api.get("/api/jobs").json()[0]["status"], "skipped")
         self.assertEqual(api.post(f"/api/jobs/{job['id']}/retry").status_code, 200)
         row = self.row(job)

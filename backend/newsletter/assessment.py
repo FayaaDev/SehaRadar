@@ -115,6 +115,12 @@ def freeze_assessment(db, story_id, *, model=None, request_id=None):
         if story is None or story["review_status"] not in ("pending", "approved"):
             return None
         automatic = request_id is None
+        if automatic and db.execute("""SELECT 1 FROM newsletter_state WHERE id=1
+                AND source_assessment_activated_at IS NOT NULL""").fetchone():
+            return None
+        if automatic and db.execute("""SELECT 1 FROM newsletter_jobs j JOIN newsletter_stories s ON s.job_id=j.id
+                WHERE s.id=%s AND j.assessment_policy='source-editorial-v1'""", (story_id,)).fetchone():
+            return None
         if automatic:
             # Independent coverage identity avoids colliding with old automatic advisory rows.
             request_id = uuid5(NAMESPACE_URL,
@@ -179,6 +185,9 @@ def enqueue_new_assessments(db, *, limit=10):
     model = configured_model()
     if not enabled() or model is None:
         return 0
+    if db.execute("""SELECT 1 FROM newsletter_state WHERE id=1
+            AND source_assessment_activated_at IS NOT NULL""").fetchone():
+        return 0
     activate_assessments(db)
     stories = db.execute("""SELECT s.id FROM newsletter_stories s CROSS JOIN newsletter_state n
         WHERE n.id=1 AND s.review_status IN ('pending','approved')
@@ -208,12 +217,17 @@ def claim_assessment(db):
     if not enabled() or model is None:
         return None
     with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
         row = db.execute("""SELECT a.* FROM newsletter_assessments a
             JOIN newsletter_stories s ON s.id=a.story_id AND s.revision=a.story_revision
             WHERE s.review_status IN ('pending','approved') AND a.model=%s AND a.rubric_version=%s
             AND a.context->'preferences'->>'semantics_version'=%s
             AND a.status IN ('pending','failed','inconclusive') AND a.inconclusive_attempts<2
             AND a.available_at<=clock_timestamp()
+            AND (a.context->>'automatic' IS DISTINCT FROM 'true' OR NOT EXISTS (
+                SELECT 1 FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL))
+            AND (a.context->>'automatic' IS DISTINCT FROM 'true' OR NOT EXISTS (
+                SELECT 1 FROM newsletter_jobs j WHERE j.id=s.job_id AND j.assessment_policy='source-editorial-v1'))
             AND NOT EXISTS (SELECT 1 FROM newsletter_publications p WHERE p.story_id=a.story_id
                 AND (p.delivered_at IS NOT NULL OR p.ghost_id IS NOT NULL OR p.published_revision>0 OR p.mutation_pending))
             AND NOT EXISTS (SELECT 1 FROM newsletter_assessments newer

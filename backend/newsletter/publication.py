@@ -24,7 +24,7 @@ import httpx
 import psycopg
 
 from newsletter.db import connect, record_event
-from newsletter import assessment
+from newsletter import assessment, source_assessment
 from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
 from newsletter.services import ServiceError, SourceFreshnessError, require_fresh_source
 from newsletter.screening import check_relevance, relevance_configuration, RELEVANCE_VERSION, MIN_HEALTH_CONFIDENCE
@@ -61,10 +61,38 @@ def withhold_coverage(db, row, token, assessment_id=None):
         record_event(db, row["job_id"], "publication_blocked", revision=row["revision"])
 
 
+def require_source_assessment(db, row, *, lock=False):
+    current = source_assessment.status(db, row["job_id"], lock=lock)
+    if (not source_assessment.enabled() or current["job_policy"] != source_assessment.POLICY
+            or current["status"] != "complete" or not current["eligible"]
+            or current["id"] is None or row["source_assessment_id"] != current["id"]):
+        raise ServiceError("Source assessment held: exact qualifying generation assessment required")
+    health = current["result"]["health"]
+    return ["jev-original-source-" + source_assessment.POLICY,
+            "jev-original-source-health-" + health["choice"].replace("_", "-"),
+            f"jev-original-source-confidence-{health['confidence']:.2f}".replace(".", "-")]
+
+
+def hold_legacy_delivery(db, row, token):
+    if not db.execute("""SELECT 1 FROM newsletter_state WHERE id=1
+            AND source_assessment_activated_at IS NOT NULL""").fetchone():
+        return False
+    held = db.execute("""UPDATE newsletter_publications SET status='blocked',claim_token=NULL,
+        lease_until=NULL,attempts=attempts-1,error='Legacy initial delivery held: source policy transition not authorized'
+        WHERE story_id=%s AND claim_token=%s AND status='processing'
+        AND lease_until>clock_timestamp() RETURNING story_id""", (row["story_id"], token)).fetchone()
+    if held:
+        record_event(db, row["job_id"], "publication_blocked", revision=row["revision"])
+    return True
+
+
 def release_assessment_holds(db, story_id=None):
     """Only a newer explicit eligible decision can release its assessment-owned hold."""
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(710301)")
+        if db.execute("""SELECT 1 FROM newsletter_state WHERE id=1
+                AND source_assessment_activated_at IS NOT NULL""").fetchone():
+            return
         held = db.execute("""SELECT story_id,assessment_hold_id,assessment_hold_reason
             FROM newsletter_publications WHERE status='blocked' AND assessment_hold_id IS NOT NULL
             AND assessment_hold_reason IN ('assessment_inconclusive','assessment_rejected','coverage_preference')
@@ -392,7 +420,7 @@ def process_publication(story_id=None):
         token = uuid4()
         release_assessment_holds(db, story_id)
         with db.transaction():
-            row = db.execute("""SELECT p.*,s.job_id,j.image_policy,j.source_image IS NOT NULL AS has_source_image,
+            row = db.execute("""SELECT p.*,s.job_id,s.source_assessment_id,j.image_policy,j.source_image IS NOT NULL AS has_source_image,
                 j.source_id IS NULL AND EXISTS (
                     SELECT 1 FROM newsletter_fast_track f WHERE f.job_id=j.id
                     AND f.policy='telegram-source-v1') AS fast_track FROM newsletter_publications p
@@ -443,16 +471,19 @@ def process_publication(story_id=None):
                     finish(db, row, token, post)
                     return True
                 job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
+                source_policy = job["assessment_policy"] == source_assessment.POLICY
+                if not fast_track and not source_policy and hold_legacy_delivery(db, row, token):
+                    return True
                 if not fast_track:
                     published = require_fresh_source(job["source_published_at"])
                     if job["source_published_at"] is None:
                         db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s AND source_published_at IS NULL",
                                    (published, job["id"]))
                         job["source_published_at"] = published
-                relevance = relevance_configuration() if not fast_track else None
-                if not fast_track and relevance is None:
+                relevance = relevance_configuration() if not fast_track and not source_policy else None
+                if not fast_track and not source_policy and relevance is None:
                     raise ServiceError("Health classifier disabled; delivery held for retry")
-                if not fast_track and (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
+                if not fast_track and not source_policy and (job["relevance_version"] != RELEVANCE_VERSION or job["relevance"] is None
                         or job["relevance"] < MIN_HEALTH_CONFIDENCE):
                     skip, score = check_relevance(client, job, relevance)
                     if skip:
@@ -461,7 +492,16 @@ def process_publication(story_id=None):
                         AND EXISTS (SELECT 1 FROM newsletter_publications WHERE story_id=%s AND claim_token=%s
                             AND status='processing' AND lease_until>clock_timestamp())""",
                         (score, RELEVANCE_VERSION, job["id"], row["story_id"], token))
-                if not fast_track and (row["ghost_only"] or row["ghost_status"] == "draft"):
+                if not fast_track and source_policy:
+                    tags = require_source_assessment(db, row)
+                    saved = db.execute("""UPDATE newsletter_publications SET assessment_tags=%s
+                        WHERE story_id=%s AND claim_token=%s AND status='processing'
+                        AND lease_until>clock_timestamp() RETURNING assessment_tags""",
+                        (tags, row["story_id"], token)).fetchone()
+                    if not saved:
+                        return True
+                    row.update(saved)
+                elif not fast_track and (row["ghost_only"] or row["ghost_status"] == "draft"):
                     current = db.execute("""SELECT a.*
                         FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
                         LEFT JOIN LATERAL (SELECT *
@@ -527,7 +567,7 @@ def process_publication(story_id=None):
                 # Lock snapshot then outbox before recording the creation barrier.
                 with db.transaction():
                     db.execute("SELECT pg_advisory_xact_lock(710301)")
-                    story = db.execute("""SELECT s.headline,s.body,j.source_title,j.source_url,j.captured_at,j.source_published_at,
+                    story = db.execute("""SELECT s.headline,s.body,s.source_assessment_id,j.source_title,j.source_url,j.captured_at,j.source_published_at,
                         j.relevance,j.relevance_version,c.name AS topic FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
                         JOIN newsletter_columns c ON c.id=s.column_id WHERE s.id=%s FOR UPDATE OF s""",
                                        (row["story_id"],)).fetchone()
@@ -535,10 +575,14 @@ def process_publication(story_id=None):
                         raise GhostError("Generation snapshot headline exceeds Ghost's 255-character limit; operator repair required")
                     if not fast_track:
                         require_fresh_source(story["source_published_at"])
-                    if not fast_track and (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
+                    if not fast_track and source_policy:
+                        require_source_assessment(db, {**row, **story}, lock=True)
+                    elif not fast_track and hold_legacy_delivery(db, row, token):
+                        return True
+                    if not fast_track and not source_policy and (relevance_configuration() is None or story["relevance_version"] != RELEVANCE_VERSION
                             or story["relevance"] is None or story["relevance"] < MIN_HEALTH_CONFIDENCE):
                         raise ServiceError("Health classifier pass unavailable; delivery held for retry")
-                    if not fast_track and (row["ghost_only"] or row["ghost_status"] == "draft"):
+                    if not fast_track and not source_policy and (row["ghost_only"] or row["ghost_status"] == "draft"):
                         current = assessment.assessment_status(db, row["story_id"], lock=True)
                         if not assessment.enabled() or not current["eligible"]:
                             raise ServiceError("Jev decision changed; delivery held for retry")

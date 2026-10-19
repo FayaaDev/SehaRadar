@@ -96,8 +96,9 @@ class EditorialMemoryOperatorTests(unittest.TestCase):
         for error in (None, ValueError("private-provider-key")):
             with self.subTest(error=type(error).__name__), ExitStack() as stack:
                 for name in ("discovery_interval_hours", "scheduled_weekday", "epi_system", "newsroom_timezone",
-                             "source_max_age_days", "validate_screening", "output_format", "initialize", "Thread"):
+                             "source_max_age_days", "output_format", "initialize", "Thread", "connect"):
                     stack.enter_context(patch.object(worker, name))
+                activated = stack.enter_context(patch.object(worker.source_assessment, "activate"))
                 stack.enter_context(patch.object(worker, "sync_sources", side_effect=psycopg.OperationalError()))
                 stack.enter_context(patch.object(worker, "process_one", return_value=False))
                 process = stack.enter_context(patch.object(worker, "process_editorial_memory", side_effect=error))
@@ -107,6 +108,7 @@ class EditorialMemoryOperatorTests(unittest.TestCase):
                 with self.assertRaises(InterruptedError):
                     worker.main()
                 process.assert_called_once_with()
+                activated.assert_called_once_with(worker.connect.return_value.__enter__.return_value)
                 digest.assert_called_once_with()
                 self.assertNotIn("private-provider-key", str(warning.call_args_list))
 

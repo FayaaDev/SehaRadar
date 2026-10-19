@@ -228,14 +228,22 @@ class BackendTests(unittest.TestCase):
                 "publication": {"enabled": False, "configured": False, "activated_at": None,
                                 "counts": {"pending": 0, "processing": 0, "published": 0, "failed": 0, "blocked": 0},
                                 "error": None},
-                "assessment": {"enabled": False, "configured": False, "model": "jev-1.13.0",
+                "assessment": {"enabled": False, "historical": True, "automatic_active": True,
+                                "configured": False, "model": "jev-1.13.0",
                                 "rubric_version": "public-health-significance-v1", "activated_at": None,
                                 "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
                                            "complete": 0, "inconclusive": 0, "unavailable": 0, "outdated": 0}},
                 "review": {"required": False, "counts": {"pending": 0, "approved": 0, "rejected": 0}},
                 "newsletter": {"weekday": None, "epi_week_system": "mmwr", "timezone": "Asia/Riyadh"},
-                "screening": {"relevance": True, "duplicates": False},
+                "source_assessment": {"policy": "source-editorial-v1", "activated_at": None,
+                                      "enabled": False, "configured": False, "model": "jev-1.13.0",
+                                      "counts": {"not_assessed": 0, "pending": 0, "processing": 0,
+                                                 "failed": 0, "inconclusive": 0, "complete": 0},
+                                      "legacy_automatic_held": False},
+                "screening": {"relevance": True, "legacy_classifier_active": True, "duplicates": False},
         "social": {"configured": False, "error": None, "targets": []}})
+            with connect() as db:
+                self.assertIsNone(db.execute("SELECT source_assessment_activated_at FROM newsletter_state").fetchone()["source_assessment_activated_at"])
             with patch.dict(os.environ, {"APP_TOKEN": "test-token"}):
                 self.assertEqual(api.get("/health").status_code, 200)
                 for path in ("status", "columns", "sources", "stories", "jobs"):
@@ -460,7 +468,15 @@ class BackendTests(unittest.TestCase):
         self.mode = "provider-failure"
         self.assertTrue(process_one())
         job = self.api.get("/api/jobs").json()[0]
-        self.assertEqual(set(job), {"id", "source_title", "source_url", "status", "attempts", "error", "created_at", "relevance"})
+        self.assertEqual(set(job), {"id", "source_title", "source_url", "status", "attempts", "error", "created_at", "relevance",
+                                   "assessment_policy", "source_assessment_id", "source_assessment_status",
+                                   "source_assessment_reason", "source_assessment_outcome", "legacy_held"})
+        self.assertIsNone(job["assessment_policy"])
+        self.assertIsNone(job["source_assessment_id"])
+        self.assertIsNone(job["source_assessment_status"])
+        self.assertIsNone(job["source_assessment_reason"])
+        self.assertIsNone(job["source_assessment_outcome"])
+        self.assertFalse(job["legacy_held"])
         self.assertEqual((job["status"], job["attempts"]), ("failed", 1))
         self.assertNotIn("llm-secret", job["error"])
         self.assertFalse(process_one())  # Backoff is persisted, not an in-memory sleep.
@@ -470,9 +486,11 @@ class BackendTests(unittest.TestCase):
         story = self.api.get("/api/stories").json()[0]
         self.assertEqual(set(story), {"id", "job_id", "column_id", "headline", "body", "revision", "assessment", "feedback", "review_status", "reviewed_at", "source_title", "source_url", "created_at", "captured_at", "source_published_at",
                                     "publication_status", "ghost_post_id", "publication_url", "publication_error", "publication_revision", "published_revision", "assessment_hold_id", "assessment_hold_reason",
-                                "ghost_status", "image_url", "social",
+                                "ghost_status", "image_url", "social", "assessment_policy", "source_assessment_id",
                             "duplicate_score", "duplicate_story_id", "duplicate_headline"})
         self.assertIsNone(story["assessment_hold_id"])
+        self.assertIsNone(story["assessment_policy"])
+        self.assertIsNone(story["source_assessment_id"])
         self.assertIsNone(story["assessment_hold_reason"])
         self.assertEqual(datetime.fromisoformat(story["captured_at"]).timestamp(), 1700000000)
         self.assertEqual(story["source_published_at"], local_today().isoformat())
@@ -752,6 +770,7 @@ class BackendTests(unittest.TestCase):
         fixture_url = f"http://127.0.0.1:{fixture.server_port}"
         env = {**os.environ, "CHANGEDETECTION_URL": fixture_url,
                "LLM_BASE_URL": fixture_url + "/v1", "POLL_INTERVAL_SECONDS": "0.05",
+               "ASSESSMENT_ENABLED": "true", "TYPESAFE_MODEL": "jev-1.13.0", "TYPESAFE_API_KEY": "synthetic-source-key",
                "APP_TOKEN": "process-test"}
         processes = []
 
@@ -773,7 +792,8 @@ class BackendTests(unittest.TestCase):
         backend_command = ["-m", "uvicorn", "newsletter.app:app", "--host", "0.0.0.0", "--port", str(port)]
 
         def wait_for(client, path, predicate):
-            deadline = time.monotonic() + 15
+            # Source decisions run independently; deferred jobs become ready after 30 seconds.
+            deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
                 try:
                     response = client.get(path)
@@ -785,9 +805,13 @@ class BackendTests(unittest.TestCase):
             self.fail(f"Timed out waiting for {path}; process exits: {[p.poll() for p in processes]}")
 
         backend = start(backend_command)
-        worker_command = ["-c", "from unittest.mock import patch; import runpy; "
-                          "p=patch('newsletter.screening.check_relevance', return_value=(False, 0.95)); "
-                          "p.start(); runpy.run_module('newsletter.worker', run_name='__main__')"]
+        worker_command = ["-c", "from unittest.mock import patch; import httpx2, runpy; "
+                          "from newsletter import source_assessment as a; from test_source_assessment import payload; "
+                          "transport=httpx2.MockTransport(lambda request: httpx2.Response(200,json=payload())); "
+                          "assess=a.assess; p=patch.object(a,'assess',side_effect=lambda row: assess(row,transport=transport)); "
+                          "p.start(); classifier=patch('newsletter.screening.check_relevance', "
+                          "side_effect=AssertionError('automatic classifier called')); classifier.start(); "
+                          "runpy.run_module('newsletter.worker', run_name='__main__')"]
         worker = start(worker_command)
         with REAL_CLIENT(base_url=f"http://127.0.0.1:{port}", timeout=1,
                          headers={"Authorization": "Bearer process-test"}) as client:
@@ -795,6 +819,15 @@ class BackendTests(unittest.TestCase):
             stories = wait_for(client, "/api/stories", lambda result: len(result) == 3)
             self.assertEqual({story["source_url"] for story in stories},
                              {f"https://example.com/news/article-{i}" for i in range(3)})
+            self.assertTrue(all(story["assessment_policy"] == "source-editorial-v1" and
+                                story["source_assessment_id"] is not None for story in stories))
+            state = client.get("/api/status").json()
+            self.assertIsNotNone(state["source_assessment"]["activated_at"])
+            self.assertFalse(state["screening"]["legacy_classifier_active"])
+            self.assertFalse(state["assessment"]["automatic_active"])
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 0)
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_source_assessments WHERE eligible").fetchone()["n"], 3)
             story = stories[0]
             edit = {"headline": "Persisted editor headline", "body": "Persisted body", "column_id": 2}
             self.assertEqual(client.patch(f"/api/stories/{story['id']}", json=edit).status_code, 410)

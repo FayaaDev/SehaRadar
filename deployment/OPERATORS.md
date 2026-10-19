@@ -1,5 +1,99 @@
 # SehaRadar operators
 
+## SoloeJev source policy — source-only 2026-10-19
+
+This section supersedes the historical classifier/post-generation significance
+instructions below for `source-editorial-v1`. Deployment requires separate approval.
+The worker's first startup persists `newsletter_state.source_assessment_activated_at`;
+API startup only installs the additive schema. Only subsequent automatic job inserts
+receive the immutable policy. Existing jobs/drafts stay legacy-held after cutover;
+neither retry domain migrates them or authorizes replay. Telegram `telegram-source-v1`
+keeps its recorded bypass. No automatic history enrollment or retired-job reopening.
+
+Saved source → freshness → one direct Jev request with two independent questions
+(public health and editorial preference) → generation only if eligible → exact-bound
+assessment required for initial Ghost delivery. Public-health confidence ≥0.70 passes;
+non-health ≥0.85 excludes, preference downrank ≥0.70 withholds. Routine surveillance
+can qualify; there is no significance/novelty gate. Missing preference evidence is
+neutral. Uncertainty retries once after 30 seconds, then holds; technical failures
+use separate capped backoff and never spend generation attempts. Classifier.dev
+settings are retired on this lane; optional embedding configuration is retained.
+
+```sh
+python -m newsletter.operator source-assessment JOB_ID
+python -m newsletter.operator source-assessment-retry JOB_ID
+python -m newsletter.operator source-assessment-retry JOB_ID --request-id STABLE_UUID
+```
+
+These map to authenticated `GET /api/jobs/{id}/assessment` and
+`POST /api/jobs/{id}/assessment/retry`. No POST body expedites only a failed current
+assessment, retaining frozen inputs and uncertainty counters. A body
+`{"request_id":"UUID"}` requests fresh evidence, including for excluded/withheld or
+uncertainty-held jobs, only while captured, non-retired and **without any generated
+story**. Once generated, its exact assessment identity is fixed: a new assessment
+could strand the bound draft and is refused (409), even before Ghost delivery.
+Original UUID replay only inspects: `requested_assessment_id`/`requested_request_id`
+identify the original request; top-level status always describes the latest identity.
+A UUID belonging to another job conflicts. Replaying never reactivates an old row.
+
+Inspection returns current status/result/reason, eligibility, retry/terminal-hold
+state and append-only attempt history across identities (reason, timestamps, result,
+HTTP/model/request-ID/duration/byte-count/truncation metadata). Response bodies and
+frozen source/preference inputs are private database evidence, not API/CLI output.
+Unknown diagnostic fields are not exported. `/api/jobs` includes policy, latest saved
+assessment status/reason/outcome and legacy-held indication; `/api/status` includes
+source counts/boundary and marks the legacy classifier inactive after cutover.
+`stories?order=recommended` uses source eligibility/preference for source-policy
+stories, with legacy score fields retained as null and no significance gate.
+
+Historical `assessment`/`assessment-retry` still address **story IDs**, not job IDs;
+the historical retry endpoint rejects source-policy stories. Historical evidence
+cannot authorize source-policy delivery or release legacy initial deliveries after
+cutover. Like → publish, ignore → delete, existing delivery reconciliation, deleted
+identities, editorial edits and weekly inclusion remain unchanged.
+Source-policy votes freeze the preference prediction from their exact bound
+assessment, including its policy, input hash and version provenance, in
+`prelabel_prediction`; `prelabel_assessment_id` remains NULL rather than confusing
+job-owned and legacy story-owned IDs. Later votes retain that first prediction.
+
+For read-only cutover inventory and writers-held migration/rollback, see
+[the SoloeJev runbook](FAYAALINK.md#soloejev--rollout-handoff-only-2026-10-19).
+
+Verification (2026-10-19): built-image suite **572 tests in 131.930 seconds,
+3 skipped, 9 previously recorded date-related failure assertions across 7 methods**;
+all new source, worker, delivery and operator regressions passed. The subsequently
+added activation-versus-insert concurrency test passed with all **28 source tests**.
+Full suite is not green. With the retained smoke database available and worker held:
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-source-editorial-20261019-r3
+smoke() { docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml "$@"; }
+smoke run --rm --no-deps -v "$PWD/tests/newsletter:/workspace/tests/newsletter:ro" -v "$PWD/deployment:/workspace/deployment:ro" -v "$PWD/docker-compose.yml:/workspace/docker-compose.yml:ro" -v "$PWD/Dockerfile:/workspace/Dockerfile:ro" backend sh -c 'unset ASSESSMENT_ENABLED; PYTHONPATH=/app:/workspace/tests/newsletter TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /workspace/tests/newsletter -p "test_*.py"'
+```
+
+Real acceptance: `tests/newsletter/check_source_editorial_real.py` passed ten source
+cases and six worker-delivered Ghost drafts followed by staff, Telegram-route and
+native-bridge publish/delete actions, first-action/replay, uncertain-Page and deleted
+identity checks. Pre-vote predictions use exact source assessment provenance.
+Null confidence retained its HTTP 200 response; uncertainty retried after 30 seconds
+and held. Health/public news/weekly/Ghost roots and inspection/privacy checks passed.
+Capture/generation HTTP and installed-SDK Jev transport were synthetic; Ghost HTTP
+was real. No Telegram network or real-model accuracy claim.
+
+Recreation of PostgreSQL, MySQL, Ghost, backend, UI and held worker preserved exact
+SQL/Ghost snapshots, failure/hold/vote evidence and bindings. Both backend and worker
+one-offs verified fingerprint
+`7bc64d8f98303f51c605120f16fc57b8501d8ba7c3dd5b9b3c449e6e41165eb7`.
+Evidence is in `epinews-smoke-source-editorial-20261019-r3_smoke_state` under
+`/home/epinews/source-editorial-real/` (checkpoint, actions, results, privacy and
+synthetic request records). Earlier fixture volumes are retained. The explicit
+runtime override is `/var/folders/2q/1rqmfh096px8z_t_bpn660dr0000gn/T/opencode/source-editorial-smoke-r3.compose.yml`;
+the checker's docstring documents the sequence. Backend and held worker use image
+`sha256:aa8feaca78bf85d0697c65c891947df4df56f7196f42dd7ffb7c9683fecb2604`
+without application source mounts. All smoke services are stopped; worker remains
+Created. Normal stack and production were untouched. Representative live-Jev
+comparison with human-labelled saved sources remains a pre-rollout requirement.
+
 ## Source-first article images — source-only 2026-10-18
 
 Approved `SehaRadar-zyb` applies only to new captures: save main source image

@@ -1,5 +1,76 @@
 # EpiNews on FayaaLink
 
+## SoloeJev — rollout handoff only 2026-10-19
+
+Source-only; no production changes are authorized or recorded here. See
+[operator contract](OPERATORS.md#soloejev-source-policy--source-only-2026-10-19)
+and `SoloeJev.md`. Older classifier/significance rollout records below are historical.
+
+Before seeking rollout approval, inventory actual deployed module hashes/image IDs,
+private configuration presence (never values), worker/bot state and queue policies.
+Do not infer deployed Jev versions from this checkout. On a pre-migration database,
+first inspect column presence; run policy queries only if those columns exist:
+
+```sql
+BEGIN READ ONLY;
+SELECT table_name,column_name FROM information_schema.columns
+ WHERE table_schema=current_schema() AND column_name IN
+ ('assessment_policy','source_assessment_activated_at','source_assessment_id');
+SELECT status,count(*) FROM newsletter_jobs GROUP BY status;
+SELECT j.id,j.status,j.attempts,p.story_id,p.status AS delivery_status,p.ghost_id,
+       p.delivered_at,p.published_revision,p.mutation_pending
+ FROM newsletter_jobs j LEFT JOIN newsletter_stories s ON s.job_id=j.id
+ LEFT JOIN newsletter_publications p ON p.story_id=s.id
+ WHERE j.source_id IS NOT NULL AND
+       (p.story_id IS NULL OR (p.delivered_at IS NULL AND p.published_revision=0))
+ ORDER BY j.id;
+COMMIT;
+```
+
+After additive schema installation, read-only policy inventory:
+
+```sql
+BEGIN READ ONLY;
+SELECT source_assessment_activated_at FROM newsletter_state WHERE id=1;
+SELECT assessment_policy,status,count(*) FROM newsletter_jobs GROUP BY 1,2;
+SELECT a.policy,a.status,a.reason_code,count(*) FROM newsletter_source_assessments a
+ WHERE a.id=(SELECT max(id) FROM newsletter_source_assessments WHERE job_id=a.job_id)
+ GROUP BY 1,2,3;
+COMMIT;
+```
+
+With explicit deployment approval:
+
+1. Hold **all EpiNews writers**, including worker, backend mutation traffic, native
+   bot and Ghost editorial writes; finish or inventory in-flight claims/uncertain
+   writes. Take coordinated PostgreSQL/MySQL/Ghost-content/ChangeDetection and private
+   runtime/plugin/SQLite backups. Preserve unrelated applications and data.
+2. Use source `/srv/apps/source/SehaRadar`, build directory `/srv/docker/epinews`,
+   and explicit `--env-file /srv/docker/epinews/.env`,
+   `-f /srv/docker/epinews/docker-compose.yml`,
+   `-f /srv/docker/epinews/fayaalink.compose.yml`, project `epinews`. Verify contexts,
+   build aligned backend/worker images and install additive schema with worker held.
+   API initialization does not activate cutover. Keep secrets private; direct Jev
+   requires `ASSESSMENT_ENABLED=true`, pinned `TYPESAFE_MODEL` and `TYPESAFE_API_KEY`.
+3. Review explicit pre-cutover undelivered IDs and approve their disposition separately.
+   This implementation provides **no migration/replay permission**: do not change
+   immutable policies, replay captures, reset attempts or clear delivery barriers.
+   Starting the new worker persists the prospective boundary once. Only later
+   automatic inserts enroll; legacy ungenerated jobs and initial deliveries stay held.
+   No classifier failure history is automatically reopened. Existing delivered or
+   uncertain identities reconcile first, and recorded fast-track remains exempt.
+4. After the separately approved resume, verify persisted boundary, source counts,
+   inactive legacy classifier, image/module alignment, service health, auth/privacy,
+   and public pages. Preserve deleted Ghost identities and existing human actions.
+   Controlled smoke transport does not establish real Jev accuracy; representative
+   saved-source, read-only human comparison remains a rollout acceptance requirement.
+
+**Rollback:** hold writers and preserve new source evidence and identities. Never
+start an old worker against new-policy jobs: it does not understand the boundary
+and may claim them under legacy rules. A matching code/configuration rollback needs
+a separately approved writers-held queue-policy handoff; restoring an old image
+alone or deleting evidence/clearing the boundary is not a rollback procedure.
+
 ## Source-first article images — deployed 2026-10-18
 
 User authorized push and production rollout of `83d8c9b` plus the environment

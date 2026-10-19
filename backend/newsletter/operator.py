@@ -72,11 +72,12 @@ def parser():
     for name in ("status", "sources", "topics", "stories", "jobs", "calibration", "digests", "sync", "digest-prepare",
                  "editorial-memory", "editorial-memory-rebuild"):
         commands.add_parser(name)
-    for name in ("story", "assessment", "events", "generation-retry", "publication-retry", "topic-delete"):
+    for name in ("story", "assessment", "source-assessment", "events", "generation-retry", "publication-retry", "topic-delete"):
         commands.add_parser(name).add_argument("id", type=positive_id)
-    assessment = commands.add_parser("assessment-retry")
-    assessment.add_argument("id", type=positive_id)
-    assessment.add_argument("--request-id", type=UUID, help="Stable UUID for an explicit new assessment; reuse on retry")
+    for name in ("assessment-retry", "source-assessment-retry"):
+        assessment = commands.add_parser(name)
+        assessment.add_argument("id", type=positive_id)
+        assessment.add_argument("--request-id", type=UUID, help="Stable UUID for an explicit new assessment; reuse on retry")
     feedback = commands.add_parser("feedback")
     feedback.add_argument("id", type=positive_id)
     feedback.add_argument("label", choices=("like", "ignore", "clear"))
@@ -111,7 +112,13 @@ def execute(args):
         row["handoff_complete"] = row.get("publication_status") == "published"
         row["current_ghost_public_status"] = "unknown; inspect Ghost"
         return row
-    if name == "events":
+    if name == "source-assessment":
+        path = f"jobs/{args.id}/assessment"
+    elif name == "source-assessment-retry":
+        method, path = "POST", f"jobs/{args.id}/assessment/retry"
+        if args.request_id:
+            payload = {"request_id": str(args.request_id)}
+    elif name == "events":
         path = f"jobs/{args.id}/events"
     elif name == "editorial-memory-rebuild":
         method, path = "POST", "preferences/editorial-memory/rebuild"

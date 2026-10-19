@@ -54,7 +54,7 @@ class TargetTests(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(patch.dict(os.environ, {"SOCIAL_WEBHOOK_URLS": "http://invalid", "POLL_INTERVAL_SECONDS": "30"}))
             for name in ("discovery_interval_hours", "scheduled_weekday", "epi_system", "newsroom_timezone",
-                         "validate_screening", "output_format"):
+                         "output_format"):
                 stack.enter_context(patch.object(worker, name))
             initialized = stack.enter_context(patch.object(worker, "initialize", side_effect=RuntimeError("startup reached database")))
             with self.assertRaisesRegex(RuntimeError, "startup reached database"):

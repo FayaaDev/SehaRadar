@@ -16,8 +16,9 @@ from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, s
 from newsletter.editorial_memory import process_editorial_memory
 from newsletter.images import output_format
 from newsletter.screening import (check_relevance, closest, embed, embedding_configuration, pack,
-                                  relevance_configuration, RELEVANCE_VERSION, validate as validate_screening)
+                                  relevance_configuration, RELEVANCE_VERSION)
 from newsletter.publication import ghost_only, publication_loop
+from newsletter import source_assessment
 
 
 def recover_claims(db):
@@ -27,7 +28,9 @@ def recover_claims(db):
             claim_token=NULL,lease_until=NULL,available_at=now(),
             error=CASE WHEN status='processing' THEN 'Worker lease expired' ELSE error END
             WHERE (status='processing' AND lease_until < clock_timestamp())
-                OR (status IN ('pending','failed') AND attempts >= %s)
+                OR (status IN ('pending','failed') AND attempts >= %s
+                    AND (assessment_policy='source-editorial-v1' OR NOT EXISTS (
+                        SELECT 1 FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL)))
             RETURNING id,attempts,status""", (MAX_GENERATION_ATTEMPTS, MAX_GENERATION_ATTEMPTS)).fetchall()
         for job in recovered:
             record_event(db, job["id"], "generation_retired" if job["status"] == "retired" else "generation_recovered",
@@ -75,10 +78,10 @@ def screen(db, job, token):
 def process_one(job_id=None, *, fast_track_only=False):
     with connect() as db:
         recover_claims(db)
-        if not llm_configured():
-            return False
+        model_ready = llm_configured()
         token = uuid4()
         with db.transaction():
+            db.execute("SELECT pg_advisory_xact_lock(710301)")
             job = db.execute("""SELECT j.*,j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
                     WHERE f.job_id=j.id AND f.policy='telegram-source-v1') AS fast_track
                 FROM newsletter_jobs j LEFT JOIN newsletter_sources s ON s.id=j.source_id
@@ -87,20 +90,29 @@ def process_one(job_id=None, *, fast_track_only=False):
                     WHERE f.job_id=j.id AND f.policy='telegram-source-v1'))
                     OR (NOT %s AND s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
                 AND j.attempts < %s AND (%s::bigint IS NULL OR j.id=%s)
+                AND (%s OR j.assessment_policy=%s OR NOT EXISTS (SELECT 1 FROM newsletter_state
+                    WHERE id=1 AND source_assessment_activated_at IS NOT NULL))
                 ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""",
-                             (fast_track_only, fast_track_only, MAX_GENERATION_ATTEMPTS, job_id, job_id)).fetchone()
+                             (fast_track_only, fast_track_only, MAX_GENERATION_ATTEMPTS, job_id, job_id,
+                              fast_track_only, source_assessment.POLICY)).fetchone()
             if job is None:
                 return False
-            db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+1,
+            source_policy = job["assessment_policy"] == source_assessment.POLICY
+            if not model_ready and not source_policy:
+                return False
+            generation_started = not source_policy
+            assessment_id = None
+            db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+%s,
                 claim_token=%s, lease_until=now()+interval '5 minutes', error=NULL WHERE id=%s""",
-                       (token, job["id"]))
+                       (int(generation_started), token, job["id"]))
             # Processing starts at claim; article capture may still precede the model.
-            record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
+            if generation_started:
+                record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
         try:
             if job["article_url"] is not None and job["article_captured_at"] is None:
                 with httpx.Client(timeout=90, follow_redirects=False) as client:
                     page = render_page(client, job["article_url"], "article")
-                if not job["fast_track"] and page["source_published_at"] is None:
+                if not job["fast_track"] and not source_policy and page["source_published_at"] is None:
                     from newsletter.digest import local_today
                     page["source_published_at"] = local_today()
                 with db.transaction():
@@ -126,17 +138,51 @@ def process_one(job_id=None, *, fast_track_only=False):
                         WHERE id=%s""", (saved["article_captured_at"], job["source_id"]))
                 job.update(saved)
             if not job["fast_track"]:
+                if source_policy and job["source_published_at"] is None:
+                    raise SourceFreshnessError("missing")
                 require_fresh_source(job["source_published_at"])
-                if screen(db, job, token):
+                if source_policy:
+                    # Freeze only the durable capture, while still owning the capture claim.
+                    with db.transaction():
+                        db.execute("SELECT pg_advisory_xact_lock(710301)")
+                        owned = db.execute("""SELECT id FROM newsletter_jobs WHERE id=%s AND claim_token=%s
+                            AND status='processing' AND lease_until>clock_timestamp() FOR UPDATE""",
+                            (job["id"], token)).fetchone()
+                        if not owned:
+                            return True
+                        source_assessment.ensure_assessment(db, job)
+                        decision = source_assessment.status(db, job["id"], lock=True)
+                        if not source_assessment.enabled() or not decision["eligible"] or not model_ready:
+                            defer_source_job(db, job, token)
+                            return True
+                        assessment_id = decision["id"]
+                elif screen(db, job, token):
                     return True
             columns = db.execute("SELECT id,name,description FROM newsletter_columns ORDER BY id").fetchall()
             with db.transaction():
-                owned = db.execute("""SELECT id FROM newsletter_jobs
-                    WHERE id=%s AND claim_token=%s AND status='processing'
-                    AND lease_until>clock_timestamp() FOR UPDATE""", (job["id"], token)).fetchone()
+                owned = db.execute("""SELECT j.id FROM newsletter_jobs j
+                    LEFT JOIN newsletter_sources s ON s.id=j.source_id
+                    WHERE j.id=%s AND j.claim_token=%s AND j.status='processing'
+                    AND j.lease_until>clock_timestamp()
+                    AND (%s OR %s OR (s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
+                    FOR UPDATE OF j""", (job["id"], token, job["fast_track"], source_policy)).fetchone()
                 if not owned:
                     return True
+                if source_policy:
+                    source = db.execute("SELECT * FROM newsletter_sources WHERE id=%s FOR SHARE",
+                                        (job["source_id"],)).fetchone()
+                    if not source["enabled"] or not source["present"] or (source["article_mode"] and job["article_url"] is None):
+                        defer_source_job(db, job, token)
+                        return True
+                    decision = source_assessment.status(db, job["id"], lock=True)
+                    if not source_assessment.enabled() or not decision["eligible"] or decision["id"] != assessment_id:
+                        defer_source_job(db, job, token)
+                        return True
+                    require_fresh_source(job["source_published_at"])
+                    db.execute("UPDATE newsletter_jobs SET attempts=attempts+1 WHERE id=%s", (job["id"],))
+                    record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
                 record_event(db, job["id"], "llm_started", attempt=job["attempts"] + 1)
+            generation_started = True
             story = generate_story(job, columns)
             if job["fast_track"] and (len(story.headline) > 90 or len(story.body) > 700
                     or len(story.body.split("\n\n")) != 2
@@ -147,17 +193,31 @@ def process_one(job_id=None, *, fast_track_only=False):
                 db.execute("SELECT pg_advisory_xact_lock(710301)")
                 owned = db.execute("""SELECT j.id FROM newsletter_jobs j LEFT JOIN newsletter_sources s ON s.id=j.source_id
                     WHERE j.id=%s AND j.claim_token=%s AND j.status='processing' AND j.lease_until>clock_timestamp()
-                     AND ((j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
+                     AND (%s OR (j.source_id IS NULL AND EXISTS (SELECT 1 FROM newsletter_fast_track f
                          WHERE f.job_id=j.id AND f.policy='telegram-source-v1'))
                          OR (s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
-                      FOR UPDATE OF j""", (job["id"], token)).fetchone()
+                      FOR UPDATE OF j""", (job["id"], token, source_policy)).fetchone()
                 if owned:
+                    if source_policy:
+                        source = db.execute("SELECT * FROM newsletter_sources WHERE id=%s FOR SHARE",
+                                            (job["source_id"],)).fetchone()
+                        if not source["enabled"] or not source["present"] or (source["article_mode"] and job["article_url"] is None):
+                            defer_source_job(db, job, token)
+                            return True
+                        decision = source_assessment.status(db, job["id"], lock=True)
+                        if not source_assessment.enabled() or not decision["eligible"] or decision["id"] != assessment_id:
+                            defer_source_job(db, job, token)
+                            return True
+                        require_fresh_source(job["source_published_at"])
                     # Existing stories may be edited: retries never overwrite them.
                     draft_handoff = ghost_only() and not job["fast_track"]
                     review = "pending" if not job["fast_track"] and (draft_handoff or approval_required()) else "approved"
-                    inserted = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body,review_status,created_at)
-                        VALUES (%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(job_id) DO NOTHING RETURNING id,created_at""",
-                               (job["id"], story.column_id, story.headline, story.body, review)).fetchone()
+                    inserted = db.execute("""INSERT INTO newsletter_stories
+                        (job_id,column_id,headline,body,review_status,source_assessment_id,created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp())
+                        ON CONFLICT(job_id) DO NOTHING RETURNING id,created_at""",
+                               (job["id"], story.column_id, story.headline, story.body, review,
+                                assessment_id if source_policy else None)).fetchone()
                     queued = None
                     if inserted and (draft_handoff or review == "approved"):
                         queued = db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status,ghost_only)
@@ -171,9 +231,10 @@ def process_one(job_id=None, *, fast_track_only=False):
                                  detail=None if inserted else "story_retained")
                     if inserted and queued:
                         record_event(db, job["id"], "publication_queued", revision=queued["revision"])
-        except (ServiceError, psycopg.Error) as exc:
-            error = str(exc) if isinstance(exc, ServiceError) else "Could not save story; column may have changed"
-            retired = job["attempts"] + 1 >= MAX_GENERATION_ATTEMPTS
+        except (ServiceError, psycopg.Error, source_assessment.SourceAssessmentError) as exc:
+            error = str(exc) if isinstance(exc, (ServiceError, source_assessment.SourceAssessmentError)) else "Could not save story; column may have changed"
+            attempt = job["attempts"] + int(generation_started)
+            retired = attempt >= MAX_GENERATION_ATTEMPTS
             stale = isinstance(exc, SourceFreshnessError) and exc.reason == "stale"
             status, event = ("retired", "generation_retired") if retired else ("failed", "generation_failed")
             detail = "generation_error" if isinstance(exc, ServiceError) else "story_save_error"
@@ -182,14 +243,41 @@ def process_one(job_id=None, *, fast_track_only=False):
                 if stale:
                     status, event = "skipped", "generation_skipped"
             with db.transaction():
+                delay = 0 if stale or retired else 30
+                if source_policy and not generation_started and not stale:
+                    # Capture/configuration failures retry independently, capped at one hour.
+                    failures = db.execute("""SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s
+                        AND event='generation_failed' AND attempt=%s""", (job["id"], attempt)).fetchone()["n"]
+                    delay = min(3600, 30 * 2 ** min(failures, 7))
                 failed = db.execute("""UPDATE newsletter_jobs SET status=%s, error=%s,
                     available_at=now()+(%s * interval '1 second'), claim_token=NULL, lease_until=NULL
                     WHERE id=%s AND claim_token=%s AND status='processing'
                     AND lease_until>clock_timestamp() RETURNING id""",
-                                    (status, error, 0 if stale or retired else 30, job["id"], token)).fetchone()
+                                    (status, error, delay, job["id"], token)).fetchone()
                 if failed:
-                    record_event(db, job["id"], event, attempt=job["attempts"] + 1, detail=detail)
+                    record_event(db, job["id"], event, attempt=attempt, detail=detail)
         return True
+
+
+def defer_source_job(db, job, token):
+    """Keep assessments independent; a held decision must not spin the generation queue."""
+    saved = db.execute("""UPDATE newsletter_jobs SET status=CASE WHEN attempts>=%s THEN 'retired' ELSE 'pending' END,
+        claim_token=NULL,lease_until=NULL,available_at=clock_timestamp()+interval '30 seconds'
+        WHERE id=%s AND claim_token=%s AND status='processing' AND lease_until>clock_timestamp()
+        RETURNING status,attempts""", (MAX_GENERATION_ATTEMPTS, job["id"], token)).fetchone()
+    if saved and saved["status"] == "retired":
+        record_event(db, job["id"], "generation_retired", attempt=saved["attempts"])
+
+
+def source_assessment_loop(interval):
+    while True:
+        try:
+            for _ in range(10):
+                if not source_assessment.process_assessment():
+                    break
+        except Exception:
+            logging.warning("Source assessment processing unavailable; will retry")
+        time.sleep(interval)
 
 
 def fast_track_loop(interval):
@@ -214,11 +302,13 @@ def main():
     epi_system()
     newsroom_timezone()
     source_max_age_days()
-    validate_screening()
     output_format()
     initialize()
+    with connect() as db:
+        source_assessment.activate(db)
     Thread(target=publication_loop, args=(interval,), daemon=True).start()
     Thread(target=assessment_loop, args=(interval,), daemon=True).start()
+    Thread(target=source_assessment_loop, args=(interval,), daemon=True).start()
     Thread(target=fast_track_loop, args=(min(interval, 2),), daemon=True).start()
     while True:
         try:

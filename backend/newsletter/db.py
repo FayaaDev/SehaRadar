@@ -261,6 +261,96 @@ def initialize():
             END $$;
             ALTER TABLE newsletter_state ADD COLUMN IF NOT EXISTS publication_activated_at timestamptz;
             ALTER TABLE newsletter_state ADD COLUMN IF NOT EXISTS assessment_activated_at timestamptz;
+            ALTER TABLE newsletter_state ADD COLUMN IF NOT EXISTS source_assessment_activated_at timestamptz;
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS assessment_policy text
+                CHECK (assessment_policy IS NULL OR assessment_policy='source-editorial-v1');
+            CREATE OR REPLACE FUNCTION newsletter_job_assessment_policy() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF TG_OP='UPDATE' THEN
+                    IF NEW.assessment_policy IS DISTINCT FROM OLD.assessment_policy THEN
+                        RAISE EXCEPTION 'Job assessment policy is immutable';
+                    END IF;
+                ELSE
+                    NEW.assessment_policy := NULL;
+                    -- A shared state-row lock serializes INSERT with cutover without
+                    -- making concurrent initialization DDL wait on an advisory lock.
+                    PERFORM id FROM newsletter_state WHERE id=1 FOR SHARE;
+                    IF NEW.source_id IS NOT NULL AND EXISTS (SELECT 1 FROM newsletter_state
+                            WHERE id=1 AND source_assessment_activated_at IS NOT NULL) THEN
+                        NEW.assessment_policy := 'source-editorial-v1';
+                    END IF;
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_job_assessment_policy ON newsletter_jobs;
+            CREATE TRIGGER newsletter_job_assessment_policy BEFORE INSERT OR UPDATE OF assessment_policy
+                ON newsletter_jobs FOR EACH ROW EXECUTE FUNCTION newsletter_job_assessment_policy();
+            CREATE TABLE IF NOT EXISTS newsletter_source_assessments (
+                id bigserial PRIMARY KEY,
+                job_id bigint NOT NULL REFERENCES newsletter_jobs(id),
+                request_id uuid NOT NULL UNIQUE,
+                automatic boolean NOT NULL,
+                policy text NOT NULL CHECK (policy='source-editorial-v1'),
+                model text NOT NULL CHECK (model ~ '^jev-[0-9]+[.][0-9]+[.][0-9]+$'),
+                source jsonb NOT NULL CHECK (jsonb_typeof(source)='object'),
+                preferences jsonb NOT NULL CHECK (jsonb_typeof(preferences)='object'),
+                preference_version text NOT NULL,
+                preference_input_version text NOT NULL,
+                capture_hash text NOT NULL CHECK (capture_hash ~ '^[0-9a-f]{64}$'),
+                input_hash text NOT NULL CHECK (input_hash ~ '^[0-9a-f]{64}$'),
+                status text NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','processing','failed','inconclusive','complete')),
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts>=0),
+                provider_failures integer NOT NULL DEFAULT 0 CHECK (provider_failures>=0),
+                inconclusive_attempts integer NOT NULL DEFAULT 0 CHECK (inconclusive_attempts BETWEEN 0 AND 2),
+                available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                claim_token uuid,
+                claimed_at timestamptz,
+                lease_until timestamptz,
+                reason_code text,
+                eligible boolean NOT NULL DEFAULT false,
+                result jsonb CHECK (jsonb_typeof(result)='object'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                completed_at timestamptz,
+                CHECK (NOT eligible OR (status='complete' AND result IS NOT NULL)),
+                CHECK (status NOT IN ('complete','inconclusive') OR (result IS NOT NULL AND completed_at IS NOT NULL))
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_source_assessments_ready
+                ON newsletter_source_assessments(status,available_at);
+            CREATE INDEX IF NOT EXISTS newsletter_source_assessments_job
+                ON newsletter_source_assessments(job_id,id DESC);
+            CREATE TABLE IF NOT EXISTS newsletter_source_assessment_attempts (
+                assessment_id bigint NOT NULL REFERENCES newsletter_source_assessments(id),
+                attempt integer NOT NULL CHECK (attempt>0),
+                claimed_at timestamptz NOT NULL,
+                completed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                outcome text NOT NULL CHECK (outcome IN ('eligible','excluded','withheld','inconclusive','failed')),
+                reason_code text,
+                result jsonb,
+                diagnostics jsonb NOT NULL CHECK (jsonb_typeof(diagnostics)='object'),
+                PRIMARY KEY (assessment_id,attempt)
+            );
+            ALTER TABLE newsletter_stories ADD COLUMN IF NOT EXISTS source_assessment_id bigint
+                REFERENCES newsletter_source_assessments(id);
+            CREATE OR REPLACE FUNCTION newsletter_source_assessment_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF TG_OP='DELETE' OR TG_TABLE_NAME='newsletter_source_assessment_attempts' THEN
+                    RAISE EXCEPTION 'Source assessment evidence is immutable';
+                END IF;
+                IF ROW(NEW.job_id,NEW.request_id,NEW.automatic,NEW.policy,NEW.model,NEW.source,
+                       NEW.preferences,NEW.preference_version,NEW.preference_input_version,NEW.capture_hash,NEW.input_hash)
+                    IS DISTINCT FROM ROW(OLD.job_id,OLD.request_id,OLD.automatic,OLD.policy,OLD.model,OLD.source,
+                       OLD.preferences,OLD.preference_version,OLD.preference_input_version,OLD.capture_hash,OLD.input_hash) THEN
+                    RAISE EXCEPTION 'Source assessment inputs are frozen';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_source_assessment_frozen ON newsletter_source_assessments;
+            CREATE TRIGGER newsletter_source_assessment_frozen BEFORE UPDATE OR DELETE
+                ON newsletter_source_assessments FOR EACH ROW EXECUTE FUNCTION newsletter_source_assessment_frozen();
+            DROP TRIGGER IF EXISTS newsletter_source_assessment_frozen ON newsletter_source_assessment_attempts;
+            CREATE TRIGGER newsletter_source_assessment_frozen BEFORE UPDATE OR DELETE
+                ON newsletter_source_assessment_attempts FOR EACH ROW EXECUTE FUNCTION newsletter_source_assessment_frozen();
             -- Frozen assessment inputs and results are independent of generation and Ghost.
             CREATE TABLE IF NOT EXISTS newsletter_assessments (
                 id bigserial PRIMARY KEY,

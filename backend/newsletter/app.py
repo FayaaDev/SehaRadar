@@ -19,7 +19,7 @@ from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timez
 from newsletter.publication import configuration_error, enabled, release_assessment_holds
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import social_error, targets
-from newsletter import assessment, draft_actions, editorial_memory
+from newsletter import assessment, draft_actions, editorial_memory, source_assessment
 from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, feedback_state, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
@@ -135,7 +135,14 @@ def status():
         counts = dict.fromkeys(("pending", "processing", "failed", "complete", "skipped", "retired"), 0)
         for row in db.execute("SELECT status,count(*) AS count FROM newsletter_jobs GROUP BY status"):
             counts[row["status"]] = row["count"]
-        state = db.execute("SELECT last_sync,sync_error FROM newsletter_state WHERE id=1").fetchone()
+        state = db.execute("SELECT last_sync,sync_error,source_assessment_activated_at FROM newsletter_state WHERE id=1").fetchone()
+        boundary = state.pop("source_assessment_activated_at")
+        source_counts = dict.fromkeys(("not_assessed", "pending", "processing", "failed", "inconclusive", "complete"), 0)
+        for row in db.execute("""SELECT COALESCE(a.status,'not_assessed') AS status,count(*) AS count
+                FROM newsletter_jobs j LEFT JOIN LATERAL (SELECT status FROM newsletter_source_assessments
+                    WHERE job_id=j.id ORDER BY id DESC LIMIT 1) a ON true
+                WHERE j.assessment_policy=%s GROUP BY a.status""", (source_assessment.POLICY,)):
+            source_counts[row["status"]] = row["count"]
         publication_counts = dict.fromkeys(("pending", "processing", "published", "failed", "blocked"), 0)
         for row in db.execute("SELECT status,count(*) AS count FROM newsletter_publications GROUP BY status"):
             publication_counts[row["status"]] = row["count"]
@@ -152,18 +159,25 @@ def status():
         weekday = scheduled_weekday()
         assessment_counts = dict.fromkeys(("not_assessed", "pending", "processing", "complete", "inconclusive", "unavailable", "outdated"), 0)
         for story in select_stories(db):
-            if story["review_status"] == "pending":
+            if story["review_status"] == "pending" and story["assessment_policy"] != source_assessment.POLICY:
                 assessment_counts[story["assessment"]["status"]] += 1
         assessment_activated = db.execute("SELECT assessment_activated_at FROM newsletter_state WHERE id=1").fetchone()
         return {"llm_configured": llm_configured(), "counts": counts, **state, "publication": publication,
                 "assessment": {"enabled": assessment.enabled(),
+                               "historical": True, "automatic_active": boundary is None,
                                "configured": assessment.configured_model() is not None and bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
                                "model": assessment.configured_model(), "rubric_version": assessment.RUBRIC_VERSION,
                                "activated_at": assessment_activated["assessment_activated_at"], "counts": assessment_counts},
+                "source_assessment": {"policy": source_assessment.POLICY, "activated_at": boundary,
+                                      "enabled": source_assessment.enabled(),
+                                      "configured": assessment.configured_model() is not None and bool(os.getenv("TYPESAFE_API_KEY", "").strip()),
+                                      "model": assessment.configured_model(), "counts": source_counts,
+                                      "legacy_automatic_held": boundary is not None},
                 "review": {"required": approval_required(), "counts": review_counts},
                 "newsletter": {"weekday": WEEKDAYS[weekday] if weekday is not None else None,
                                "epi_week_system": epi_system(), "timezone": newsroom_timezone().key},
-                "screening": {"relevance": relevance_configuration() is not None,
+                "screening": {"relevance": boundary is None and relevance_configuration() is not None,
+                              "legacy_classifier_active": boundary is None,
                               "duplicates": embedding_configuration() is not None},
                 "social": {"configured": False, "error": social_error(),
                            "targets": [] if social_error() else sorted({host for _, host in targets().values()})}}
@@ -257,7 +271,7 @@ def stories(order: Literal["newest", "recommended"] = "newest"):
         return rows
 
 
-STORY_SELECT = """SELECT s.id,s.job_id,s.column_id,s.headline,s.body,s.revision,s.review_status,s.reviewed_at,j.source_title,j.source_url,
+STORY_SELECT = """SELECT s.id,s.job_id,s.source_assessment_id,j.assessment_policy,s.column_id,s.headline,s.body,s.revision,s.review_status,s.reviewed_at,j.source_title,j.source_url,
     (SELECT json_build_object('event_id',f.id,'label',f.label,'created_at',f.created_at)
         FROM newsletter_feedback_events f WHERE f.story_id=s.id ORDER BY f.id DESC LIMIT 1) AS feedback,
     s.created_at,j.captured_at,j.source_published_at,p.status AS publication_status,p.ghost_id AS ghost_post_id,p.publication_url,
@@ -338,7 +352,17 @@ def select_stories(db, suffix="", params=(), *, assessment_id=None):
                               "terminal_hold": terminal, "outcome": outcome,
                               "retry_pending": bool(current and not terminal and state in
                                                     ("pending", "unavailable", "inconclusive")),
-                              "history": assessment.evaluation_history(db, fields["id"]) if fields["id"] else []}
+                               "history": assessment.evaluation_history(db, fields["id"]) if fields["id"] else []}
+        if row["assessment_policy"] == source_assessment.POLICY:
+            source = source_assessment_view(db, row["job_id"])
+            result = source.get("result") or {}
+            # Retain legacy keys for consumers/sorting, without implying a significance gate.
+            row["assessment"] = {**dict.fromkeys(fields), **source,
+                "eligible": bool(source["eligible"] and source["id"] == row["source_assessment_id"]),
+                "preference": result.get("preference"), "outcome": result.get("outcome"),
+                "coverage_ready": source["status"] == "complete",
+                "coverage_withheld": result.get("outcome") == "withheld",
+                "significance_gate": False}
     return rows
 
 
@@ -464,6 +488,10 @@ def retry_story_assessment(story_id: Annotated[int, Path(gt=0, le=92233720368547
                            payload: AssessmentRetryInput | None = None):
     with connect() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(710301)")
+        job = require(db.execute("""SELECT j.assessment_policy FROM newsletter_stories s
+            JOIN newsletter_jobs j ON j.id=s.job_id WHERE s.id=%s""", (story_id,)).fetchone())
+        if job["assessment_policy"] == source_assessment.POLICY:
+            raise HTTPException(409, "Source-policy stories cannot use historical story reassessment; generated assessment identity is fixed")
         if payload is not None:
             original = db.execute("SELECT * FROM newsletter_assessments WHERE request_id=%s",
                                   (payload.request_id,)).fetchone()
@@ -542,19 +570,86 @@ def prepare_digest():
 @api.get("/jobs")
 def jobs():
     with connect() as db:
-        return db.execute("""SELECT id,source_title,source_url,status,attempts,error,created_at,relevance
-            FROM newsletter_jobs ORDER BY id DESC""").fetchall()
+        return db.execute("""SELECT j.id,j.source_title,j.source_url,j.status,j.attempts,j.error,j.created_at,j.relevance,
+            j.assessment_policy,a.id AS source_assessment_id,a.status AS source_assessment_status,
+            a.reason_code AS source_assessment_reason,a.result->>'outcome' AS source_assessment_outcome,
+            (j.source_id IS NOT NULL AND j.assessment_policy IS NULL AND EXISTS (SELECT 1
+                FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL)) AS legacy_held
+            FROM newsletter_jobs j LEFT JOIN LATERAL (SELECT id,status,reason_code,result
+                FROM newsletter_source_assessments WHERE job_id=j.id ORDER BY id DESC LIMIT 1) a ON true
+            ORDER BY j.id DESC""").fetchall()
+
+
+def source_assessment_view(db, job_id):
+    current = source_assessment.status(db, job_id)
+    history = db.execute("""SELECT a.id AS assessment_id,a.request_id,a.policy,a.model,a.automatic,
+        h.attempt,h.claimed_at,h.completed_at,h.outcome,h.reason_code,h.result,
+        h.diagnostics FROM newsletter_source_assessments a JOIN newsletter_source_assessment_attempts h
+            ON h.assessment_id=a.id WHERE a.job_id=%s ORDER BY a.id,h.attempt""", (job_id,)).fetchall()
+    for attempt in history:
+        diagnostics = attempt["diagnostics"]
+        attempt["diagnostics"] = {key: diagnostics.get(key) for key in (
+            "assessment_id", "job_id", "attempt", "configured_model", "returned_model",
+            "http_status", "content_type", "request_id", "timestamp", "duration_ms", "body_bytes",
+            "truncated", "reason_code", "provider_reason_code")}
+    return {"job_id": job_id, **current, "history": history}
+
+
+@api.get("/jobs/{job_id}/assessment", dependencies=[Depends(require_editorial_memory_token)])
+def job_assessment(job_id: Annotated[int, Path(gt=0, le=9223372036854775807)]):
+    with connect() as db:
+        require(db.execute("SELECT id FROM newsletter_jobs WHERE id=%s", (job_id,)).fetchone())
+        return source_assessment_view(db, job_id)
+
+
+@api.post("/jobs/{job_id}/assessment/retry", dependencies=[Depends(require_editorial_memory_token)])
+def retry_source_assessment(job_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+                            payload: AssessmentRetryInput | None = None):
+    with connect() as db, db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        job = require(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        original = None
+        if payload is not None:
+            original = db.execute("SELECT id,job_id,request_id FROM newsletter_source_assessments WHERE request_id=%s",
+                                  (payload.request_id,)).fetchone()
+            if original and original["job_id"] != job_id:
+                raise HTTPException(409, "Assessment request identity already used")
+        if original is None:
+            if job["assessment_policy"] != source_assessment.POLICY:
+                raise HTTPException(409, "Only prospective source-policy jobs can be assessed; no historical migration")
+            if db.execute("SELECT id FROM newsletter_stories WHERE job_id=%s", (job_id,)).fetchone():
+                raise HTTPException(409, "Generated story assessment identity is fixed; new reassessment could strand its bound draft")
+            if not source_assessment.enabled() or source_assessment.configured_model() is None:
+                raise HTTPException(409, "Assessment is disabled or its model is not configured")
+            if payload is not None:
+                try:
+                    original = source_assessment.reassess(db, job_id, payload.request_id)
+                except ValueError:
+                    raise HTTPException(409, "Assessment request identity already used") from None
+                except source_assessment.SourceAssessmentError as exc:
+                    raise HTTPException(409, str(exc)) from None
+            else:
+                current = source_assessment.status(db, job_id)
+                original = source_assessment.retry(db, current["id"]) if current["id"] else None
+            if original is None:
+                raise HTTPException(409, "Retry requires a failed current assessment; new request_id requires a captured, non-retired source job")
+        return {**source_assessment_view(db, job_id), "requested_assessment_id": original["id"],
+                "requested_request_id": original["request_id"]}
 
 
 @api.post("/jobs/{job_id}/retry")
 def retry(job_id: int):
     with connect() as db, db.transaction():
-        job = require(db.execute("SELECT status,lease_until,attempts FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        job = require(db.execute("SELECT status,lease_until,attempts,source_id,assessment_policy FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        if job["source_id"] is not None and job["assessment_policy"] is None and db.execute("""SELECT 1
+                FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL""").fetchone():
+            raise HTTPException(409, "Legacy automatic jobs are held after source-policy cutover; retry cannot migrate them")
         if job["status"] == "complete":
             raise HTTPException(409, "Completed stories cannot be regenerated")
         if job["status"] == "retired" or job["attempts"] >= MAX_GENERATION_ATTEMPTS:
             raise HTTPException(409, "Job generation attempt limit reached; retired jobs cannot be retried")
-        # Retry rechecks the classifier; historical override flags never bypass the gate.
+        # Retry preserves the recorded policy and never bypasses its assessment gate.
         updated = db.execute("""UPDATE newsletter_jobs SET status='pending',error=NULL,available_at=now(),
             claim_token=NULL,lease_until=NULL WHERE id=%s AND
             (status != 'processing' OR lease_until < now()) RETURNING id""", (job_id,)).fetchone()

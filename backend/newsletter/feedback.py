@@ -1,7 +1,7 @@
 """Append-only feedback shared by operators and the trusted Ghost bridge."""
 from psycopg.types.json import Jsonb
 
-from newsletter import assessment
+from newsletter import assessment, source_assessment
 
 
 SEMANTICS_VERSION = "coverage-feedback-v1"
@@ -13,7 +13,7 @@ def write_feedback(db, story_id, label, *, ghost_staff_id=None, semantics_versio
     """Caller owns the transaction; staff provenance comes only from the bridge."""
     db.execute("SELECT pg_advisory_xact_lock(710301)")
     story = db.execute("""SELECT s.*,j.source_title,j.source_url,j.captured_at,
-        j.source_published_at FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
+        j.source_published_at,j.assessment_policy FROM newsletter_stories s JOIN newsletter_jobs j ON j.id=s.job_id
         WHERE s.id=%s FOR UPDATE OF s""", (story_id,)).fetchone()
     if story is None:
         return None
@@ -22,6 +22,21 @@ def write_feedback(db, story_id, label, *, ghost_staff_id=None, semantics_versio
     prediction_id = prediction = None
     if first:
         prediction_id, prediction = first["prelabel_assessment_id"], first["prelabel_prediction"]
+    elif story["assessment_policy"] == source_assessment.POLICY:
+        row = db.execute("""SELECT * FROM newsletter_source_assessments
+            WHERE id=%s AND job_id=%s FOR SHARE""",
+            (story["source_assessment_id"], story["job_id"])).fetchone()
+        if row and row["status"] == "complete":
+            try:
+                result = source_assessment.validate_result(row["result"], row["model"], row["preferences"])
+            except source_assessment.SourceAssessmentError:
+                pass
+            else:
+                prediction = {"model": row["model"], "rubric_version": row["policy"],
+                    "policy": row["policy"], "source_assessment_id": row["id"],
+                    "input_hash": row["input_hash"], "preference_version": row["preference_version"],
+                    "preference_input_version": row["preference_input_version"],
+                    "completed_at": row["completed_at"].isoformat(), "preference": result["preference"]}
     else:
         # Freeze the current prediction identity before any feedback, even if unfinished.
         row = db.execute("""SELECT * FROM newsletter_assessments WHERE story_id=%s
