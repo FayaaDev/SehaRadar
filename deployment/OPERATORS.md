@@ -1,5 +1,36 @@
 # SehaRadar operators
 
+## Public news title hierarchy — deployed 2026-10-19
+
+News-only titles are 24px/700 (21px on ≤575px screens), line-height 1.5;
+briefs are 16px/400. Scoped important weights counter the existing branding's
+global 600 rule without changing weekly/archive/global styles. Preserve both
+`deployment/weekly-news.hbs` and persistent production `news.hbs`; startup copies
+the latter to the installed theme. Focused template checks and the read-only
+`check_news_previews_browser.mjs` now assert title/brief computed hierarchy and
+unclipped wrapping at 1440/390/320, and capture all three screenshots.
+Backup, exact commands, outcomes and rollback:
+[deployment record](FAYAALINK.md#public-news-title-hierarchy--deployed-2026-10-19-seharadar-n55).
+No worker/config/data change; full isolated smoke was unavailable and not started.
+
+## Public news actual-body previews — deployed 2026-10-19
+
+`weekly-news.hbs` now displays the first 200 saved-body plaintext characters plus
+literal `...` beneath each news row's date. Native `get` obtains the body, and
+`split`/`foreach limit="200"` truncate before normal Handlebars escaping. Never
+replace this with plain `excerpt characters="200"`: custom excerpts take precedence
+and entity escaping before truncation can corrupt the boundary. Short/empty bodies
+still receive `...`; no invented text, custom excerpt or headline fallback.
+
+Preserve both source and persistent production `news.hbs` as for thumbnails below.
+Seven body fixtures were added to `check_news_thumbnails.cjs`;
+`check_news_previews_browser.mjs <existing-evidence-dir>` checks the actual public
+desktop/mobile pages, screenshots and published-only read-only MySQL body matching
+on FayaaLink. No test publication or smoke stack startup. Native split counts UTF-16
+units (including source whitespace), not graphemes; one internal Ghost read per row.
+Backup, verification and rollback:
+[deployment record](FAYAALINK.md#public-news-body-previews--deployed-2026-10-19-seharadar-6h5).
+
 ## Public news thumbnail presentation — deployed 2026-10-19
 
 `deployment/weekly-news.hbs` owns `/news/`-only image/text rows, independent of

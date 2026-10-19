@@ -1,15 +1,19 @@
 {{!< default}}
 {{! Read: news-only rows, independent of feed_layout. Shared loop/weekly/archive remain untouched. Only saved Ghost feature_image is used. }}
+{{! Native excerpt prefers custom text and truncates escaped entities. Read body plaintext, then limit characters before normal escaping. }}
 <style>
     .post-feed.news-feed .feed { align-items: flex-start; gap: 24px; padding-block: 24px; }
     .post-feed.news-feed .news-thumbnail { display: block; flex: 0 0 160px; width: 160px; aspect-ratio: 4 / 3; object-fit: cover; }
     .post-feed.news-feed .feed-wrapper { flex-direction: column; min-width: 0; }
-    .post-feed.news-feed .feed-title { padding: 0; white-space: normal; overflow-wrap: anywhere; }
+    /* Scoped weights override branding's body * !important rule, not other feeds. */
+    .post-feed.news-feed .feed-title { padding: 0; font-size: 24px; font-weight: 700 !important; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
     .post-feed.news-feed .feed-right { margin: 12px 0 0; gap: 8px; }
     .post-feed.news-feed .feed-date { display: block; }
+    .post-feed.news-feed .news-excerpt { margin: 12px 0 0; font-size: 16px; font-weight: 400 !important; line-height: 1.65; white-space: normal; overflow-wrap: anywhere; }
     @media (max-width: 575px) {
         .post-feed.news-feed .feed { gap: 16px; padding-block: 20px; }
         .post-feed.news-feed .news-thumbnail { flex-basis: 96px; width: 96px; }
+        .post-feed.news-feed .feed-title { font-size: 21px; }
     }
 </style>
 <main class="site-main">
@@ -34,6 +38,11 @@
                                 <span class="feed-length">{{reading_time minute="وقت القراءة: دقيقة واحدة" minutes="وقت القراءة (بالدقائق): %"}}</span>
                             {{/if}}
                         </div>
+                        {{#get "posts" id=id formats="plaintext"}}
+                            {{#foreach posts}}
+                                <p class="news-excerpt">{{#split plaintext separator=""}}{{#foreach this limit="200"}}{{this}}{{/foreach}}{{/split}}...</p>
+                            {{/foreach}}
+                        {{/get}}
                     </div>
                     <a class="u-permalink" href="{{url}}" aria-label="{{title}}"></a>
                 </article>

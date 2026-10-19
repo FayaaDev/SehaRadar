@@ -1,5 +1,151 @@
 # EpiNews on FayaaLink
 
+## Public news title hierarchy — deployed 2026-10-19 (SehaRadar-n55)
+
+User-authorized focused typography follow-up, limited to `/news/` and its
+pagination. Titles now use **24px / 700 / 36px line-height**, or **21px / 700 /
+31.5px** at ≤575px. Briefs remain **16px / 400 / 1.65**. Existing font family,
+colours, full wrapping, RTL, thumbnails, date, body-200-plus-`...` and labelled
+article links are preserved. No shared loop, global CSS, archive or weekly change.
+Only scoped weights use `!important`: the existing branding `body, body *` rule
+forces 600 with `!important`. The first live computed-style assertion caught that
+override; scoped correction passed the complete rerun. An immediate post-restart
+browser run encountered startup/not-ready rendering; checks were rerun after
+public health returned 200 and Ghost reported healthy, without changing security.
+
+Artifact backup/evidence: `/srv/backups/epinews-news-titles-20261019/` contains
+pre-change source/tests/docs, complete persistent-theme tar, installed `news.hbs`,
+container markers, `browser-results.json`, `verification.json`, and visually
+inspected `news-preview-{1440,390,320}.png`. This is not a database snapshot:
+no editorial/data writes were performed. Existing uncommitted preview/thumbnail
+work was preserved; no commit/push, provider call, test publication or smoke startup.
+
+Execution from repository root (restart uses canonical explicit deployed files):
+
+```sh
+docker exec -i -w /var/lib/ghost/current epinews-ghost-1 node < tests/newsletter/check_news_thumbnails.cjs
+cp deployment/weekly-news.hbs /srv/docker/epinews/production-theme/edition-epinews-ea97608/news.hbs
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+curl -fsS https://seharadar.com/health
+docker inspect epinews-ghost-1 --format '{{.State.Health.Status}}'
+node tests/newsletter/check_news_previews_browser.mjs /srv/backups/epinews-news-titles-20261019
+python3 /tmp/opencode/verify-news-titles.py
+docker exec -w /var/lib/ghost/current epinews-ghost-1 node -e "require('gscan').check('/opt/production-theme/edition-epinews-ea97608',{checkVersion:'v6'}).then(r=>{console.log(JSON.stringify({passed:r.results.pass.length,fail:r.results.fail}));if(Object.keys(r.results.fail).length)process.exitCode=1})"
+git diff --check
+```
+
+Final outcomes:
+- Template regressions passed: four feed settings, saved/missing image, escaping,
+  empty state, pagination, seven native body fixtures, scoped typography/semantics.
+- Actual Chrome: **12 route/viewport checks** (news pages 1/2, weekly, archive ×
+  1440/390/320). All 60 news-row observations have the expected computed title and
+  brief sizes/weights; no clipped/clamped titles, no horizontal overflow, RTL,
+  labelled H2/article links, decoded 160/96px images and navigation preserved.
+  Twenty public previews matched saved published-only MySQL plaintext exactly,
+  and public article body prefixes matched independently. SQL was read-only.
+- All three screenshots inspected: visibly distinct headline hierarchy and fully
+  wrapping mobile titles. At 320px image rows are naturally taller/narrower;
+  no truncation or overflow was introduced.
+- Gscan **160 passed, zero failures**; `git diff --check` passed.
+- Health/news/page-2/weekly/archive/Ghost **200**, root **301**, RSS/sitemap/Content
+  API **404**, retired staff routes/API **410**, anonymous stories **401**.
+- Only Ghost restarted (twice while resolving the weight override). All eight
+  EpiNews services healthy where checked; worker stayed running. **58 other
+  running containers** retained exact IDs/start times. Configuration unchanged.
+- Tar comparison proves only `news.hbs` changed in the persistent theme. Source,
+  persistent and installed template SHA-256 all match:
+  `de2d03812281a15c79b2b9fa71e50c5ef9c3db9928622eba85984f2624498fec`.
+- Full isolated smoke unavailable on production, explicitly not started/created.
+
+Rollback only the affected templates, then clear Ghost's template cache:
+
+```sh
+cp /srv/backups/epinews-news-titles-20261019/weekly-news.hbs /srv/apps/source/SehaRadar/deployment/weekly-news.hbs
+tar -xpf /srv/backups/epinews-news-titles-20261019/persistent-theme.tar -C /srv/docker/epinews/production-theme edition-epinews-ea97608/news.hbs
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+curl -fsS https://seharadar.com/health
+curl -fsS https://seharadar.com/news/ -o /dev/null
+```
+
+## Public news body previews — deployed 2026-10-19 (SehaRadar-6h5)
+
+User-authorized presentation follow-up to the thumbnails below. Each `/news/`
+row now shows the first 200 characters of its **actual saved Ghost body plaintext**
+plus literal `...`, below the date/reading metadata. Short bodies also receive
+`...`; empty bodies display `...`. No custom excerpt or headline fallback.
+Only `deployment/weekly-news.hbs` and persistent
+`/srv/docker/epinews/production-theme/edition-epinews-ea97608/news.hbs` changed
+at runtime. Existing startup installation flow and all configuration were retained;
+only Ghost restarted. No publication, provider call, content edit, queue processing
+command, commit or push was performed.
+
+Native-helper investigation against installed Ghost 6.67.0:
+- `excerpt` prefers `custom_excerpt`; serialized `excerpt` can also already contain
+  custom text. It escapes **before** truncation and can cut `&amp;` to `&a` at the
+  character boundary. Focused tests caught this; it was not deployed.
+- Instead use native member-aware `get "posts" id=id formats="plaintext"`, then
+  `split plaintext separator=""` and `foreach this limit="200"` with escaped
+  `{{this}}`. This truncates before escaping, never renders raw body HTML, ignores
+  custom excerpts, and changes no stored state. There is one additional internal
+  Ghost read per displayed row; failed reads omit the preview rather than invent it.
+- Native `split` uses JavaScript UTF-16 units, not Unicode grapheme clusters;
+  whitespace counts toward 200 and an emoji at the boundary can split. Normal CSS
+  collapses source whitespace. Ghost's saved plaintext is the body conversion,
+  not a newly invented summary; it may include body links/citations.
+
+Backup/evidence: `/srv/backups/epinews-news-previews-20261019/` holds original
+source/test/docs, complete pre-change persistent-theme tar, original installed
+template, container markers, focused browser script/results, desktop/mobile PNGs
+and `verification.json`. Artifact-only backup: no editorial database writes.
+
+Executed (repository root except Compose uses `/srv/docker/epinews`):
+
+```sh
+docker exec -i -w /var/lib/ghost/current epinews-ghost-1 node < tests/newsletter/check_news_thumbnails.cjs
+cp deployment/weekly-news.hbs /srv/docker/epinews/production-theme/edition-epinews-ea97608/news.hbs
+docker exec -w /var/lib/ghost/current epinews-ghost-1 node -e "require('gscan').check('/opt/production-theme/edition-epinews-ea97608',{checkVersion:'v6'}).then(r=>{console.log(JSON.stringify({passed:r.results.pass.length,fail:r.results.fail}));if(Object.keys(r.results.fail).length)process.exitCode=1})"
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+node tests/newsletter/check_news_previews_browser.mjs /srv/backups/epinews-news-previews-20261019
+python3 /tmp/opencode/verify-news-previews.py
+```
+
+Results:
+- Focused template checks passed before and after restart: four layout settings,
+  saved/missing images, empty listing, escaping, pagination, plus **seven** real
+  native-helper body fixtures (long Arabic, short, empty, HTML/literal markup,
+  exactly 200, long unbroken text, entities at the boundary). Placement, unchanged
+  source context and custom-excerpt bypass passed. A fixture also caught Handlebars
+  standalone-partial indentation; the final implementation has no partial.
+- Persistent theme **gscan 160 passed, zero failed rules**; `git diff --check` passed.
+- Live Chrome: news pages 1/2, latest weekly and archive at **1440/390/320px**
+  (12 route/viewport checks), RTL, no overflow, decoded thumbnails at 160/96px,
+  labelled article links and three navigation destinations preserved. Both news
+  pages have 10 rows; every preview is plain text and below its date. Desktop/mobile
+  PNGs captured and visually inspected. Exact previews for **20 articles** matched
+  MySQL's published-only saved `plaintext.slice(0,200) + '...'`; public article body
+  prefixes independently matched after whitespace normalization. Read-only SQL,
+  no credentials emitted. Rendered HTML alone normalizes some leading whitespace,
+  so saved body plaintext was used for the exact comparison.
+- HTTP: health/news/page-2/latest-weekly/archive/Ghost **200**; RSS/sitemap/Content
+  API **404**; retired staff workspace/data/preview/API **410**; anonymous stories
+  **401**. All eight production EpiNews services healthy where healthchecks exist;
+  worker stayed running. **58 other running containers** kept exact IDs/start times.
+- Tar comparison: **only `news.hbs`** changed; weekly/archive/shared partials/styles
+  are byte-identical. Source/persistent/installed SHA-256:
+  `492b4302ba76594f347ee918451c83cac77cbbbb659ae764dacef1de3d816e3a`.
+- Full isolated smoke unavailable on this production host; no smoke stack was
+  created, started or modified. Template fixtures are read-only, not test posts.
+
+Rollback (only affected runtime templates, then clear Ghost's template cache):
+
+```sh
+cp /srv/backups/epinews-news-previews-20261019/weekly-news.hbs /srv/apps/source/SehaRadar/deployment/weekly-news.hbs
+tar -xpf /srv/backups/epinews-news-previews-20261019/persistent-theme.tar -C /srv/docker/epinews/production-theme edition-epinews-ea97608/news.hbs
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+curl -fsS https://seharadar.com/health
+curl -fsS https://seharadar.com/news/ -o /dev/null
+```
+
 ## Public news thumbnails — deployed 2026-10-19 (SehaRadar-aqg)
 
 User explicitly authorized implementation and the active persistent production
