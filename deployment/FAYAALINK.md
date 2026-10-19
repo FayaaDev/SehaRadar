@@ -1,5 +1,82 @@
 # EpiNews on FayaaLink
 
+## Public news thumbnails — deployed 2026-10-19 (SehaRadar-aqg)
+
+User explicitly authorized implementation and the active persistent production
+theme update. Read-mode refinement only: preserve navy branding/fonts/navigation,
+chronological flat rows and native pagination. `/news/` alone uses saved Ghost
+`feature_image`; no new images, posts, publication, database writes or generation.
+Image rows reserve 160×120px (96×72px at ≤575px), lazy/async images with responsive
+Ghost URLs, wrapping RTL titles and dates. Missing images remain full-width text
+rows without placeholders. Image alt uses saved alt text, otherwise decorative
+empty alt alongside the labelled story link.
+
+Implementation: `deployment/weekly-news.hbs` now owns news-only row markup and
+`.post-feed.news-feed` scoped styles rather than the settings-gated shared `loop`.
+No shared partial or global stylesheet changed. `install-weekly-access-v1.cjs`
+continues copying `/opt/weekly-news.hbs` to `news.hbs` for image-based installs.
+Production `single-theme.sh` removes old installed themes, runs installers, then
+copies `/opt/production-theme/edition-epinews-ea97608`; therefore its persistent
+`news.hbs` was also synchronized. Existing mounts and entrypoint were unchanged.
+Only Ghost was restarted to clear template cache; worker stayed running.
+
+Backup/evidence: `/srv/backups/epinews-news-thumbnails-20261019/` contains the complete
+pre-change persistent theme tar, original source and installed news templates,
+container markers, pre-change public news/weekly HTML, browser script/results,
+1440/390px screenshots and `verification.json`. This is a scoped artifact backup,
+not a database snapshot: no editorial/database change required one.
+
+Executed from `/srv/apps/source/SehaRadar` (Compose command from `/srv/docker/epinews`):
+
+```sh
+cp deployment/weekly-news.hbs /srv/docker/epinews/production-theme/edition-epinews-ea97608/news.hbs
+docker exec -i -w /var/lib/ghost/current epinews-ghost-1 node < tests/newsletter/check_news_thumbnails.cjs
+docker exec -w /var/lib/ghost/current epinews-ghost-1 node -e "require('gscan').check('/opt/production-theme/edition-epinews-ea97608',{checkVersion:'v6'}).then(r=>{console.log(JSON.stringify({passed:r.results.pass.length,fail:r.results.fail}));if(Object.keys(r.results.fail).length)process.exitCode=1})"
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+node /tmp/opencode/check-news-browser.mjs
+python3 /tmp/opencode/verify-news-deploy.py
+```
+
+Verification outcomes:
+- Pure Handlebars regression passed four settings (Text-only, Minimal, left/right
+  thumbnail), saved/no-image rows, escaping, reserved dimensions, lazy/responsive
+  attributes, empty news and native pagination. Run before and after restart.
+- Full persistent-theme gscan: **160 passed, zero failed rules**. Mechanical UI
+  detector returned `[]`; `git diff --check` passed.
+- Actual public Chrome rendering at **1440, 390 and 320px**: RTL, no horizontal
+  overflow on news/latest weekly/archive; news contains 10 rows (five real images
+  decoded at the expected dimensions, five text-only rows). Three navigation
+  destinations preserved. Desktop/mobile screenshots captured and visually
+  inspected: compact side-by-side mobile images, wrapped titles, unchanged brand.
+- HTTP: health/news/page-2/latest-weekly/archive/Ghost 200; RSS/sitemap/Content API
+  404; retired staff workspace/data/preview and staff-weekly API 410; unauthenticated
+  `/api/stories` 401. Python urllib was edge-denied (403); checks used curl and real
+  Chrome successfully, not a relaxed security rule.
+- Source/persistent/installed template SHA-256:
+  `04513ed265a16ad109486098bbc0412067cdb62a96395a782f4917b438200333`.
+  Tar comparison proves **only `news.hbs`** changed in the persistent theme; shared
+  loop, weekly/archive templates, brand assets and all stylesheets stayed byte-identical.
+  All eight EpiNews containers healthy where healthchecks exist; worker running.
+  **58 other running containers** retained exact IDs/start times, including worker.
+- Full isolated smoke suite not run: production host has only pre-existing smoke
+  Ghost/MySQL, not a complete isolated application test stack. No smoke stack was
+  created/started or modified; no normal Mac services were touched. Static/template
+  checks used read-only Ghost dependencies; browser/HTTP checks used existing public
+  content. Empty state/settings permutations are fixtures, not production writes.
+
+Rollback (restore only affected files, do not replace the whole theme or data):
+
+```sh
+cp /srv/backups/epinews-news-thumbnails-20261019/weekly-news.hbs /srv/apps/source/SehaRadar/deployment/weekly-news.hbs
+tar -xpf /srv/backups/epinews-news-thumbnails-20261019/persistent-theme.tar -C /srv/docker/epinews/production-theme edition-epinews-ea97608/news.hbs
+docker compose --env-file /srv/docker/epinews/.env -f /srv/docker/epinews/docker-compose.yml -f /srv/docker/epinews/fayaalink.compose.yml restart ghost
+curl -fsS https://seharadar.com/health
+curl -fsS https://seharadar.com/news/ -o /dev/null
+```
+
+No commit or push. This record is scoped to public thumbnails, not acceptance of
+other rollout work documented below.
+
 ## SoloeJev — rollout handoff only 2026-10-19
 
 Source-only; no production changes are authorized or recorded here. See

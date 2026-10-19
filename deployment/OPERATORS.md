@@ -1,5 +1,24 @@
 # SehaRadar operators
 
+## Public news thumbnail presentation — deployed 2026-10-19
+
+`deployment/weekly-news.hbs` owns `/news/`-only image/text rows, independent of
+Ghost's persisted feed-layout setting; do not change the shared `loop.hbs` or
+enable global expanded feeds to expose these thumbnails. Only saved Ghost
+`feature_image` is displayed. Missing images produce text-only rows, not generated
+or branded placeholder images. Weekly and archive templates/styles stay unchanged.
+
+For production updates synchronize both the source overlay and
+`/srv/docker/epinews/production-theme/edition-epinews-ea97608/news.hbs`: production
+copies this persistent theme **after** running the weekly installer. Back up first;
+restart only Ghost with the explicit deployed Compose/env files to reload templates.
+No worker interruption or database change is needed. Verify real saved images and
+no-image rows, desktop/mobile RTL/no overflow, pagination, navigation and privacy.
+Pure template regression: `tests/newsletter/check_news_thumbnails.cjs` (run with
+Ghost's installed dependencies as documented inside). Never generate/publish test
+articles in production or create a smoke stack there. Full evidence, scoped smoke
+limitation, exact commands and rollback: [FayaaLink deployment record](FAYAALINK.md#public-news-thumbnails--deployed-2026-10-19-seharadar-aqg).
+
 ## SoloeJev source policy — source-only 2026-10-19
 
 This section supersedes the historical classifier/post-generation significance

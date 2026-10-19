@@ -1,10 +1,42 @@
 {{!< default}}
-{{! Read: chronological public news using the active theme's existing rows, typography, images and native pagination. Human publication in Ghost is the public release boundary. }}
+{{! Read: news-only rows, independent of feed_layout. Shared loop/weekly/archive remain untouched. Only saved Ghost feature_image is used. }}
+<style>
+    .post-feed.news-feed .feed { align-items: flex-start; gap: 24px; padding-block: 24px; }
+    .post-feed.news-feed .news-thumbnail { display: block; flex: 0 0 160px; width: 160px; aspect-ratio: 4 / 3; object-fit: cover; }
+    .post-feed.news-feed .feed-wrapper { flex-direction: column; min-width: 0; }
+    .post-feed.news-feed .feed-title { padding: 0; white-space: normal; overflow-wrap: anywhere; }
+    .post-feed.news-feed .feed-right { margin: 12px 0 0; gap: 8px; }
+    .post-feed.news-feed .feed-date { display: block; }
+    @media (max-width: 575px) {
+        .post-feed.news-feed .feed { gap: 16px; padding-block: 20px; }
+        .post-feed.news-feed .news-thumbnail { flex-basis: 96px; width: 96px; }
+    }
+</style>
 <main class="site-main">
     <div class="gh-canvas">
-        <div class="post-feed">
+        <div class="post-feed news-feed">
             {{#foreach posts}}
-                {{> "loop"}}
+                <article class="feed {{> "public-post-class"}}">
+                    {{#if feature_image}}
+                        <img class="news-thumbnail"
+                            srcset="{{img_url feature_image size="s"}} 400w, {{img_url feature_image size="m"}} 750w"
+                            sizes="(max-width: 575px) 96px, 160px"
+                            src="{{img_url feature_image size="s"}}"
+                            width="160" height="120"
+                            alt="{{feature_image_alt}}"
+                            loading="lazy" decoding="async">
+                    {{/if}}
+                    <div class="feed-wrapper">
+                        <h2 class="feed-title">{{title}}</h2>
+                        <div class="feed-right">
+                            <time class="feed-date" datetime="{{date published_at format="YYYY-MM-DD"}}">{{date published_at format="DD MMM YYYY"}}</time>
+                            {{#if reading_time}}
+                                <span class="feed-length">{{reading_time minute="وقت القراءة: دقيقة واحدة" minutes="وقت القراءة (بالدقائق): %"}}</span>
+                            {{/if}}
+                        </div>
+                    </div>
+                    <a class="u-permalink" href="{{url}}" aria-label="{{title}}"></a>
+                </article>
             {{else}}
                 <p>لم تُنشر أخبار بعد. ستظهر الأخبار هنا بعد نشرها.</p>
             {{/foreach}}
