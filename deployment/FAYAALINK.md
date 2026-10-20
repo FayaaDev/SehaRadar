@@ -24,7 +24,10 @@ was performed; **1021/1022 remain retired with NULL acquisition policy**.
 - Native Hermes currently multiplexes **default/idirs/seha-bot** in gateway PID
   **1694995**. Used parked marker plus native `unserve-profile`/`serve-profile`
   control-socket operations for seha-bot, then acknowledged profile-scoped plugin
-  reload (`adapters_rewired=2`). Shared gateway PID and all **46 unrelated running
+  reload (`adapters_rewired=2`). That acknowledgement alone did not restore the
+  poll task; a further seha-only stop/start bound the refreshed cached plugin and
+  restored continuous polling. Require fresh backend polling evidence after reload,
+  not just the adapter count. Shared gateway PID and all **46 unrelated running
   container IDs/start times** stayed unchanged. The seha-only dashboard was held
   for full-profile backup and restored. Do not use a shared-gateway restart for
   future seha-only operations. The CLI lifecycle helper incorrectly classified
@@ -38,7 +41,8 @@ was performed; **1021/1022 remain retired with NULL acquisition policy**.
   `native-validation.{json,log}`. No Hermes wrapper preparation/update was invoked.
 - Read-only live checks passed old/v1 negotiated status for five existing items,
   operator/bot credential separation, wrong-group denial and additive schema.
-  At least **six** announcement polls returned 200 after scoped reload.
+  **Nine fresh** announcement polls returned 200 after the final scoped reconnect
+  (10:13:10–10:13:38 UTC); earlier six polls alone did not prove continued polling.
   Public health/news/weekly/Ghost returned 200; anonymous jobs 401, RSS/sitemap/
   Content API 404, retired staff workspace 410. Live human receipt/provider quality
   remains untested. The terminal-notification re-arm limitation below still applies.
