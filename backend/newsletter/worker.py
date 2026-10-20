@@ -9,7 +9,8 @@ import httpx
 
 from newsletter.articles import render_page
 from newsletter.assessment import assessment_loop
-from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
+from newsletter.db import (ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_ACQUISITION_ATTEMPTS,
+                           MAX_GENERATION_ATTEMPTS, connect, initialize, record_event)
 from newsletter.services import (ServiceError, SourceFreshnessError, approval_required, discovery_interval_hours, generate_story,
                                  llm_configured, require_fresh_source, source_max_age_days, sync_sources)
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
@@ -23,18 +24,41 @@ from newsletter import source_assessment
 
 def recover_claims(db):
     with db.transaction():
+        expired = db.execute("""SELECT * FROM newsletter_jobs WHERE status='processing'
+            AND acquisition_policy=%s AND acquisition_phase='acquisition'
+            AND lease_until<clock_timestamp() FOR UPDATE SKIP LOCKED""", (ACQUISITION_POLICY,)).fetchall()
+        for job in expired:
+            fail_acquisition(db, job, job["claim_token"], "timeout", True, expired=True)
         recovered = db.execute("""UPDATE newsletter_jobs
             SET status=CASE WHEN attempts >= %s THEN 'retired' ELSE 'pending' END,
             claim_token=NULL,lease_until=NULL,available_at=now(),
             error=CASE WHEN status='processing' THEN 'Worker lease expired' ELSE error END
-            WHERE (status='processing' AND lease_until < clock_timestamp())
+            WHERE (status='processing' AND lease_until < clock_timestamp()
+                    AND (acquisition_policy IS DISTINCT FROM %s OR acquisition_phase IS DISTINCT FROM 'acquisition'))
                 OR (status IN ('pending','failed') AND attempts >= %s
                     AND (assessment_policy='source-editorial-v1' OR NOT EXISTS (
                         SELECT 1 FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL)))
-            RETURNING id,attempts,status""", (MAX_GENERATION_ATTEMPTS, MAX_GENERATION_ATTEMPTS)).fetchall()
+            RETURNING id,attempts,status""", (MAX_GENERATION_ATTEMPTS, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS)).fetchall()
         for job in recovered:
             record_event(db, job["id"], "generation_retired" if job["status"] == "retired" else "generation_recovered",
                          attempt=job["attempts"])
+
+
+def fail_acquisition(db, job, token, code, retryable, *, expired=False):
+    """Finish one durable acquisition claim without spending a generation attempt."""
+    code = code if isinstance(code, str) and code in ACQUISITION_FAILURES else "network"
+    terminal = (not retryable or code in ("access_restricted", "unsupported")
+                or job["acquisition_cycle_attempts"] >= MAX_ACQUISITION_ATTEMPTS)
+    delay = 0 if terminal else (30 if job["acquisition_cycle_attempts"] == 1 else 120)
+    row = db.execute("""UPDATE newsletter_jobs SET status=%s,error=%s,acquisition_failure_code=%s,
+        available_at=clock_timestamp()+(%s * interval '1 second'),claim_token=NULL,lease_until=NULL
+        WHERE id=%s AND claim_token=%s AND status='processing' AND acquisition_phase='acquisition'
+        AND ((%s AND lease_until<clock_timestamp()) OR (NOT %s AND lease_until>clock_timestamp()))
+        RETURNING id""", ("retired" if terminal else "failed", "Article acquisition failed: " + code,
+                          code, delay, job["id"], token, expired, expired)).fetchone()
+    if row:
+        record_event(db, job["id"], "acquisition_retired" if terminal else "acquisition_failed",
+                     attempt=job["acquisition_attempts"], detail=code)
 
 
 def screen(db, job, token):
@@ -90,6 +114,8 @@ def process_one(job_id=None, *, fast_track_only=False):
                     WHERE f.job_id=j.id AND f.policy='telegram-source-v1'))
                     OR (NOT %s AND s.enabled AND s.present AND (NOT s.article_mode OR j.article_url IS NOT NULL)))
                 AND j.attempts < %s AND (%s::bigint IS NULL OR j.id=%s)
+                AND (j.acquisition_policy IS DISTINCT FROM 'telegram-acquisition-v1'
+                    OR j.article_captured_at IS NOT NULL OR j.acquisition_cycle_attempts<3)
                 AND (%s OR j.assessment_policy=%s OR NOT EXISTS (SELECT 1 FROM newsletter_state
                     WHERE id=1 AND source_assessment_activated_at IS NOT NULL))
                 ORDER BY j.available_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1""",
@@ -98,13 +124,24 @@ def process_one(job_id=None, *, fast_track_only=False):
             if job is None:
                 return False
             source_policy = job["assessment_policy"] == source_assessment.POLICY
+            acquisition_policy = job["fast_track"] and job["acquisition_policy"] == ACQUISITION_POLICY
             if not model_ready and not source_policy:
                 return False
-            generation_started = not source_policy
+            generation_started = not source_policy and not acquisition_policy
             assessment_id = None
+            acquiring = acquisition_policy and job["article_captured_at"] is None
             db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+%s,
                 claim_token=%s, lease_until=now()+interval '5 minutes', error=NULL WHERE id=%s""",
                        (int(generation_started), token, job["id"]))
+            if acquisition_policy:
+                db.execute("""UPDATE newsletter_jobs SET acquisition_phase=%s,
+                    acquisition_attempts=acquisition_attempts+%s,
+                    acquisition_cycle_attempts=acquisition_cycle_attempts+%s WHERE id=%s""",
+                    ("acquisition" if acquiring else "generation", int(acquiring), int(acquiring), job["id"]))
+                if acquiring:
+                    job["acquisition_attempts"] += 1
+                    job["acquisition_cycle_attempts"] += 1
+                    record_event(db, job["id"], "acquisition_started", attempt=job["acquisition_attempts"])
             # Processing starts at claim; article capture may still precede the model.
             if generation_started:
                 record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
@@ -133,6 +170,13 @@ def process_one(job_id=None, *, fast_track_only=False):
                                          job["fast_track"])).fetchone()
                     if saved is None:
                         return True
+                    if acquisition_policy:
+                        method = page.get("acquisition_method", "browser")
+                        if method not in ("browser", "http"):
+                            method = "browser"
+                        db.execute("""UPDATE newsletter_jobs SET acquisition_method=%s,
+                            acquisition_phase='generation',acquisition_failure_code=NULL WHERE id=%s""",
+                            (method, job["id"]))
                     record_event(db, job["id"], "capture_saved")
                     db.execute("""UPDATE newsletter_sources SET last_capture=GREATEST(last_capture,%s)
                         WHERE id=%s""", (saved["article_captured_at"], job["source_id"]))
@@ -179,6 +223,9 @@ def process_one(job_id=None, *, fast_track_only=False):
                         defer_source_job(db, job, token)
                         return True
                     require_fresh_source(job["source_published_at"])
+                    db.execute("UPDATE newsletter_jobs SET attempts=attempts+1 WHERE id=%s", (job["id"],))
+                    record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
+                if acquisition_policy:
                     db.execute("UPDATE newsletter_jobs SET attempts=attempts+1 WHERE id=%s", (job["id"],))
                     record_event(db, job["id"], "generation_started", attempt=job["attempts"] + 1)
                 record_event(db, job["id"], "llm_started", attempt=job["attempts"] + 1)
@@ -231,7 +278,14 @@ def process_one(job_id=None, *, fast_track_only=False):
                                  detail=None if inserted else "story_retained")
                     if inserted and queued:
                         record_event(db, job["id"], "publication_queued", revision=queued["revision"])
-        except (ServiceError, psycopg.Error, source_assessment.SourceAssessmentError) as exc:
+        except Exception as exc:
+            if not acquisition_policy and not isinstance(exc, (ServiceError, psycopg.Error, source_assessment.SourceAssessmentError)):
+                raise
+            if acquisition_policy and job["article_captured_at"] is None and not generation_started:
+                with db.transaction():
+                    fail_acquisition(db, job, token, getattr(exc, "failure_code", "network"),
+                                     getattr(exc, "retryable", True))
+                return True
             error = str(exc) if isinstance(exc, (ServiceError, source_assessment.SourceAssessmentError)) else "Could not save story; column may have changed"
             attempt = job["attempts"] + int(generation_started)
             retired = attempt >= MAX_GENERATION_ATTEMPTS

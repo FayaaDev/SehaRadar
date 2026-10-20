@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from xml.etree import ElementTree
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, UnicodeDammit
 from flask import request
 from flask_restful import Resource
 from changedetectionio.api import auth
@@ -24,6 +25,11 @@ from changedetectionio.api import auth
 MAX_DOCUMENT = 2 * 1024 * 1024
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
 IMAGE_TIMEOUT = 8
+ARTICLE_READY_SECONDS = 6
+BROWSER_STAGE_SECONDS = 24
+BROWSER_ATTEMPT_SECONDS = 16
+# Browser budget + child/browser cleanup (5) + HTTP/image children (9 each)
+# totals 47 seconds, leaving three seconds inside the 50-second ceiling.
 RENDER_SLOT = threading.BoundedSemaphore(1)
 INDEX_PARTS = {"category", "categories", "tag", "tags", "author", "authors", "search", "page", "feed"}
 UTILITY_PARTS = {"about", "contact", "login", "signin", "signup", "privacy", "terms", "subscribe"}
@@ -38,6 +44,9 @@ BOILERPLATE = re.compile(
     r"subscribe to (?:read|continue|unlock)|you (?:have|'ve) reached (?:your|the)|"
     r"share this article|sign up for (?:our|the) newsletter|accept (?:all )?cookies|enable javascript)", re.I
 )
+ACCESS_HEADING = re.compile(
+    r"^(?:sign[ -]?in|log[ -]?in|subscribe to|access denied|just a moment|verify you are human)\b", re.I
+)
 
 
 # Feed URLs are recognized by their path or query; other content keeps browser rendering.
@@ -49,6 +58,38 @@ FEED_TIMEOUT = 30
 
 class InvalidURL(ValueError):
     pass
+
+
+FAILURE_RETRYABLE = {"access_restricted": False, "browser_session": True,
+                     "no_article": False, "report_not_ready": True,
+                     "timeout": True, "network": True, "unsupported": False}
+
+
+class AcquisitionFailure(ValueError):
+    def __init__(self, code):
+        self.failure_code = code if code in FAILURE_RETRYABLE else "unsupported"
+        super().__init__(self.failure_code)
+
+
+def report_id(url):
+    parsed = urlsplit(url)
+    if parsed.hostname == "beaconbio.org" and parsed.path.rstrip("/") == "/en/report":
+        values = [v for k, v in parse_qsl(parsed.query) if k == "reportid"]
+        if len(values) == 1 and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0]):
+            return values[0]
+        raise AcquisitionFailure("unsupported")
+    return None
+
+
+def checked_redirect(original, final):
+    final = public_url(final)
+    hosts = tuple(urlsplit(value).hostname.rstrip(".").lower() for value in (original, final))
+    if hosts[0] != hosts[1] and hosts not in {
+            ("www.bbc.co.uk", "www.bbc.com"), ("tools.cdc.gov", "www.cdc.gov")}:
+        raise AcquisitionFailure("unsupported")
+    if report_id(original) and report_id(original) != report_id(final):
+        raise AcquisitionFailure("unsupported")
+    return final
 
 
 def public_url(value):
@@ -229,10 +270,16 @@ def parse_document(html, url, mode):
     host = urlsplit(url).hostname
     if mode == "article" and host == "www.statnews.com" and soup.select_one(
             "body.restricted,.restricted-content-breaker,.restricted-message-breaker"):
-        raise ValueError("Article requires access")
+        raise AcquisitionFailure("access_restricted")
     structured = structured_article(soup) if mode == "article" else {}
     published = publication_date(soup, structured, host) if mode == "article" else None
     page_title = " ".join(soup.title.stripped_strings)[:500] if soup.title else ""
+    if mode == "article" and ACCESS_HEADING.search(page_title):
+        raise AcquisitionFailure("access_restricted")
+    if mode == "article" and report_id(url):
+        # A report shell can contain substantial unrelated promotional articles.
+        # No public report schema/identity-bearing DOM has yet been verified.
+        raise AcquisitionFailure("report_not_ready")
     for node in soup.select("script,style,noscript,nav,footer,aside,form,button,svg,template,"
                             "[hidden],[aria-hidden=true],[role=navigation],[role=dialog],"
                             ".cookie-banner,.newsletter,.paywall,.subscription-prompt"):
@@ -249,7 +296,15 @@ def parse_document(html, url, mode):
     root = ((soup.select_one('.the-content') if host == "www.statnews.com" else None)
             or soup.find("article") or main or soup.select_one('.post-content,.article-content,#content'))
     heading = (main.find("h1") if main else None) or (root.find(["h1", "h2"]) if root else None) or soup.find("h1")
+    if host == "www.sabanew.net" and re.fullmatch(r"/story/ar/\d+", urlsplit(url).path):
+        heading = soup.select_one('.col-md-9 > .newsheader > h5')
+        # The verified story body is the second plain col-md-12 sibling after
+        # the heading (the first is the date); never include related stories.
+        siblings = heading.parent.find_next_siblings("div", class_="col-md-12") if heading else []
+        root = siblings[1] if len(siblings) >= 2 else None
     title = " ".join(heading.stripped_strings) if heading else structured.get("headline", "")
+    if isinstance(title, str) and ACCESS_HEADING.search(title.strip()):
+        raise AcquisitionFailure("access_restricted")
     if not isinstance(title, str) or not title.strip() or BLOCKED_HEADING.search(title.strip()):
         raise ValueError("Article heading unavailable")
     path = unquote(urlsplit(url).path).strip("/").lower()
@@ -265,18 +320,23 @@ def parse_document(html, url, mode):
                 and sum(node.find_parent("article") is None for node in main.find_all("article")) > 1)):
         raise ValueError("Listing is not an article")
     if structured.get("isAccessibleForFree") in (False, "false"):
-        raise ValueError("Article requires access")
+        raise AcquisitionFailure("access_restricted")
     if isinstance(structured.get("articleBody"), str):
         text = BeautifulSoup(structured["articleBody"], "html.parser").get_text(" ", strip=True)
     elif root:
         paragraphs = root.find_all(["p", "li", "pre", "blockquote"])
         blocks = [node.get_text(" ", strip=True) for node in paragraphs
                   if not node.find_parent(["p", "li", "pre", "blockquote"])]
+        if any(re.match(r"^(?:(?:please )?(?:sign[ -]?in|log[ -]?in) to|subscribe to)", block, re.I)
+               for block in blocks):
+            raise AcquisitionFailure("access_restricted")
         text = "\n\n".join(block for block in blocks if not BOILERPLATE.search(block))
         if not paragraphs:
             text = root.get_text(" ", strip=True).removeprefix(title).strip()
     else:
         raise ValueError("Article content unavailable")
+    if re.match(r"^(?:(?:please )?(?:sign[ -]?in|log[ -]?in) to|subscribe to)", text, re.I):
+        raise AcquisitionFailure("access_restricted")
     if BOILERPLATE.search(text) or len(re.sub(r"\s+", " ", text).strip()) < 200:
         raise ValueError("Article content too short")
     image_url = None
@@ -427,46 +487,198 @@ def discover_feed(url):
     return parse_feed(data, final_url)
 
 
-async def render(url, mode):
+def failure_code(error):
+    if isinstance(error, AcquisitionFailure):
+        return error.failure_code
+    if isinstance(error, InvalidURL):
+        return "unsupported"
+    if (isinstance(error, (TimeoutError, asyncio.TimeoutError))
+            or type(error).__name__ in {"TimeoutError", "ConnectTimeout", "ReadTimeout", "Timeout"}):
+        return "timeout"
+    if str(error) == "Document too large":
+        return "unsupported"
+    if any(value in str(error).lower() for value in (
+            "target closed", "targetclosed", "session closed", "browser has been closed",
+            "context has been closed", "connection closed", "target page, context or browser",
+            "failed to find browser context", "session with given id not found",
+            "execution context was destroyed")):
+        return "browser_session"
+    return "no_article" if isinstance(error, ValueError) else "network"
+
+
+def fetch_article(url):
+    """Static fallback uses CD's installed connection guard, without cookies/proxies."""
+    import requests
+
+    deadline = time.monotonic() + 8
+    with requests.Session() as session:
+        session.trust_env = False
+        for redirect in range(4):
+            url = public_url(url)
+            validate_dns(url)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AcquisitionFailure("timeout")
+            session.cookies.clear()
+            with session.get(url, stream=True, allow_redirects=False,
+                             timeout=(min(3, remaining), min(3, remaining)), headers={
+                                 "Accept": "text/html,application/xhtml+xml",
+                                 "User-Agent": "Mozilla/5.0 (compatible; EpiNews article reader)"}) as response:
+                if response.status_code in {401, 402, 403, 429, 451}:
+                    raise AcquisitionFailure("access_restricted")
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    if redirect == 3:
+                        raise AcquisitionFailure("unsupported")
+                    url = checked_redirect(url, clean_link(response.headers.get("Location"), url, same_host=False))
+                    continue
+                if response.status_code != 200:
+                    raise AcquisitionFailure("no_article" if response.status_code == 404 else "network")
+                if response.headers.get("Content-Type", "").split(";", 1)[0].lower() not in {
+                        "text/html", "application/xhtml+xml"}:
+                    raise AcquisitionFailure("unsupported")
+                if int(response.headers.get("Content-Length", "0")) > MAX_DOCUMENT:
+                    raise AcquisitionFailure("unsupported")
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > MAX_DOCUMENT:
+                        raise AcquisitionFailure("unsupported")
+                    if time.monotonic() > deadline:
+                        raise AcquisitionFailure("timeout")
+                # Requests defaults bare text/html to Latin-1, even for UTF-8
+                # documents. Only prioritize an explicitly declared HTTP charset.
+                charset = re.search(r"charset\s*=\s*[\"']?([^\s;\"']+)",
+                                    response.headers.get("Content-Type", ""), re.I)
+                html = UnicodeDammit(bytes(data), known_definite_encodings=[charset[1]] if charset else [],
+                                     is_html=True).unicode_markup
+                if html is None:
+                    raise AcquisitionFailure("unsupported")
+                result = parse_document(html, url, "article")
+                result["acquisition_method"] = "http"
+                return result
+
+
+HTTP_CHILD = """
+import contextlib, json, sys
+with contextlib.redirect_stdout(sys.stderr):
+    import fetch_guard
+    fetch_guard.install()
+    import epinews_render as renderer
+    try:
+        url = sys.stdin.read(8192)
+        if sys.argv[1] == 'dns':
+            renderer.validate_dns(renderer.public_url(url))
+            result = {}
+        else:
+            fetch = renderer.fetch_source_image if sys.argv[1] == 'image' else renderer.fetch_article
+            result = fetch(url)
+    except Exception as error:
+        result = {'failure_code': renderer.failure_code(error)}
+sys.stdout.write(json.dumps(result, ensure_ascii=False))
+"""
+
+
+async def guarded_http(url, operation="article", timeout=8):
+    """Kill blocked DNS/stream reads; cancellation must not leave executor work."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", HTTP_CHILD, operation,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={**os.environ, "PYTHONPATH": os.path.dirname(__file__) + os.pathsep + os.getenv("PYTHONPATH", "")})
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(url.encode("utf-8")), timeout=timeout)
+        if process.returncode:
+            raise AcquisitionFailure("network")
+        result = json.loads(output)
+        if not isinstance(result, dict):
+            raise AcquisitionFailure("unsupported")
+        if "failure_code" in result:
+            code = result["failure_code"]
+            raise AcquisitionFailure(code if isinstance(code, str) and code in FAILURE_RETRYABLE else "unsupported")
+        if operation == "dns":
+            if result:
+                raise AcquisitionFailure("unsupported")
+            return None
+        return result
+    finally:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.terminate()
+            try:
+                await asyncio.wait_for(process.communicate(), timeout=0.5)
+            except asyncio.TimeoutError:
+                with suppress(ProcessLookupError):
+                    process.kill()
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(process.communicate(), timeout=0.5)
+
+
+async def browser_render(url, mode, deadline=None):
     from playwright.async_api import async_playwright
 
     image_deadline = time.monotonic() + 45  # Leave time for cleanup inside the endpoint's 50-second limit.
-    await asyncio.to_thread(validate_dns, url)
+    if deadline is not None:
+        image_deadline = min(image_deadline, deadline - 5)  # Child cleanup plus both close attempts.
+    await guarded_http(url, "dns", timeout=3)
     async with async_playwright() as playwright:
         browser = context = None
         try:
             browser = await playwright.chromium.connect_over_cdp(os.environ["PLAYWRIGHT_DRIVER_URL"], timeout=10000)
             context = await browser.new_context(service_workers="block", accept_downloads=False)
             page = await context.new_page()
-            response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            report = report_id(url) if mode == "article" else None
+            report_status = []
+            if report:
+                def observed(response):
+                    parsed = urlsplit(response.url)
+                    if (parsed.scheme == "https" and parsed.hostname == "api.beaconbio.org"
+                            and parsed.port in (None, 443)
+                            and parsed.path == "/public/report/" + report):
+                        report_status.append(response.status)
+                page.on("response", observed)
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=12000 if mode == "article" else 30000)
+            if response is not None and response.status in {401, 402, 403, 429, 451}:
+                raise AcquisitionFailure("access_restricted")
             if response is None or response.status >= 400:
-                raise ValueError("Page unavailable")
+                raise AcquisitionFailure("no_article" if response is not None and response.status == 404 else "network")
+            content_type = getattr(response, "headers", {}).get("content-type", "").split(";", 1)[0].lower()
+            if mode == "article" and content_type and content_type not in {"text/html", "application/xhtml+xml"}:
+                raise AcquisitionFailure("unsupported")
             # Hydrated article lists may arrive after the initial DOM. Advertising
             # can keep connections open, so idle waiting has a finite ceiling.
-            with suppress(Exception):
-                await page.wait_for_load_state("networkidle", timeout=5000)
+            if mode == "discover":
+                with suppress(Exception):
+                    await page.wait_for_load_state("networkidle", timeout=5000)
             try:
-                final_url = public_url(page.url)
-                hosts = (urlsplit(url).hostname.rstrip(".").lower(), urlsplit(final_url).hostname.rstrip(".").lower())
-                if hosts[0] != hosts[1] and hosts not in {
-                        ("www.bbc.co.uk", "www.bbc.com"), ("tools.cdc.gov", "www.cdc.gov")}:
-                    raise ValueError("Cross-host redirect")
-                await asyncio.to_thread(validate_dns, final_url)
+                final_url = checked_redirect(url, page.url)
+                await guarded_http(final_url, "dns", timeout=3)
             except InvalidURL:
                 raise ValueError("Invalid redirect") from None
-            html = await page.evaluate("""() => {
-                const html = document.documentElement.outerHTML;
-                if (new TextEncoder().encode(html).length > 2097152) throw new Error('Document too large');
-                return html;
-            }""")
-            result = parse_document(html, final_url, mode)
+            ready_deadline = time.monotonic() + ARTICLE_READY_SECONDS
+            while True:
+                if report_status and report_status[-1] in {401, 402, 403, 429, 451}:
+                    raise AcquisitionFailure("access_restricted")
+                html = await page.evaluate("""() => {
+                    const html = document.documentElement.outerHTML;
+                    if (new TextEncoder().encode(html).length > 2097152) throw new Error('Document too large');
+                    return html;
+                }""")
+                try:
+                    final_url = checked_redirect(url, page.url)
+                    result = parse_document(html, final_url, mode)
+                    break
+                except ValueError as error:
+                    if (mode != "article" or failure_code(error) in {"access_restricted", "unsupported"}
+                            or time.monotonic() >= ready_deadline):
+                        raise
+                    await asyncio.sleep(0.5)
+            if mode == "article":
+                result["acquisition_method"] = "browser"
             image_url = result.pop("source_image_url", None)
             image_budget = min(IMAGE_TIMEOUT, image_deadline - time.monotonic())
             if image_url and image_budget > 0:
                 # Only validated article text can trigger this optional fetch.
                 with suppress(Exception):
-                    result.update(await asyncio.wait_for(
-                        asyncio.to_thread(fetch_source_image, image_url), timeout=image_budget))
+                    result.update(await guarded_http(image_url, "image", timeout=image_budget))
             return result
         finally:
             # Both close attempts run even after cancellation or a failed context close.
@@ -478,6 +690,42 @@ async def render(url, mode):
                 if browser is not None:
                     with suppress(Exception):
                         await asyncio.wait_for(browser.close(), timeout=2)
+
+
+async def render(url, mode):
+    if mode != "article":
+        return await browser_render(url, mode)
+    last = "network"
+    browser_deadline = time.monotonic() + BROWSER_STAGE_SECONDS
+    for attempt in range(2):
+        budget = min(BROWSER_ATTEMPT_SECONDS, browser_deadline - time.monotonic())
+        if budget <= 0:
+            break
+        try:
+            return await asyncio.wait_for(
+                browser_render(url, mode, deadline=time.monotonic() + budget), timeout=budget)
+        except Exception as error:
+            last = failure_code(error)
+            if last in {"access_restricted", "unsupported"}:
+                raise AcquisitionFailure(last) from None
+            if last != "browser_session" or attempt == 1:
+                break
+    # Report shells must never become promotional-content HTTP captures.
+    if report_id(url):
+        raise AcquisitionFailure(last) from None
+    try:
+        result = await guarded_http(url)
+        image_url = result.pop("source_image_url", None)
+        if image_url:
+            with suppress(Exception):
+                result.update(await guarded_http(image_url, "image"))
+        return result
+    except Exception as error:
+        code = failure_code(error)
+        # A direct-HTTP rejection does not prove that Chromium was restricted.
+        if code in {"no_article", "access_restricted"} and last in {"browser_session", "timeout", "network"}:
+            code = last
+        raise AcquisitionFailure(code) from None
 
 
 class EpiNewsRender(Resource):
@@ -499,9 +747,9 @@ class EpiNewsRender(Resource):
         try:
             url = public_url(payload["url"])
         except InvalidURL:
-            return {"error": "Invalid public URL"}, 400
+            return {"error": "Invalid public URL", "failure_code": "unsupported", "retryable": False}, 400
         if not RENDER_SLOT.acquire(blocking=False):
-            return {"error": "Renderer busy; retry later"}, 503, {"Retry-After": "5"}
+            return {"error": "Renderer busy; retry later", "failure_code": "browser_session", "retryable": True}, 503, {"Retry-After": "5"}
         try:
             if payload["mode"] == "discover":
                 feed = discover_feed(url)
@@ -511,8 +759,10 @@ class EpiNewsRender(Resource):
                 return await asyncio.wait_for(render(url, payload["mode"]), timeout=50)
             return asyncio.run(bounded_render())
         except InvalidURL:
-            return {"error": "Invalid public URL"}, 400
-        except Exception:
-            return {"error": "Rendered page unavailable; retry later"}, 502
+            return {"error": "Invalid public URL", "failure_code": "unsupported", "retryable": False}, 400
+        except Exception as error:
+            code = failure_code(error)
+            return {"error": "Rendered page unavailable", "failure_code": code,
+                    "retryable": FAILURE_RETRYABLE[code]}, 502
         finally:
             RENDER_SLOT.release()

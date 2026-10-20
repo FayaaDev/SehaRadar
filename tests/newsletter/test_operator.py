@@ -30,6 +30,8 @@ class OperatorTests(unittest.TestCase):
             (["topic-set", "3", "Topic", "--description", "Guidance"], "PATCH", "columns/3",
              {"name": "Topic", "description": "Guidance"}),
             (["generation-retry", "4"], "POST", "jobs/4/retry", None),
+            (["acquisition-retry", "4", "--request-id", str(assessment_request)], "POST", "jobs/4/acquisition/retry",
+             {"request_id": str(assessment_request)}),
             (["assessment-retry", "4"], "POST", "stories/4/assessment/retry", None),
             (["assessment-retry", "4", "--request-id", str(assessment_request)], "POST", "stories/4/assessment/retry",
              {"request_id": str(assessment_request)}),

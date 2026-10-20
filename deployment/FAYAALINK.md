@@ -1,5 +1,109 @@
 # EpiNews on FayaaLink
 
+## Telegram acquisition — source/smoke acceptance, 2026-10-20 (SehaRadar-ten.7)
+
+This is not a deployment or production recovery authorization. Shared source:
+`.worktrees/telegram-acquisition`. New manual jobs freeze
+`telegram-acquisition-v1`; legacy identities/policies/captures/delivery markers
+remain intact. Historical production **1021/1022 are ineligible and have not been
+migrated or recovered**. Production correlation has not been established.
+
+Rollout, when separately requested:
+
+1. Inventory actual deployed policies, acquisition state and delivery barriers;
+   record runtime/configuration and unrelated-container markers. Hold the intended
+   writers and coherently preserve PostgreSQL, MySQL/Ghost content and the native
+   profile's entire SQLite database/WAL state according to the existing backup
+   procedure. Do not reset historical jobs.
+2. Build from `/srv/apps/source/SehaRadar`, operate from `/srv/docker/epinews`
+   with explicit deployed root/overlay Compose files and private `.env`.
+   Update ChangeDetection renderer and matching backend/held-worker image first;
+   verify additive schema, frozen prospective policy and negotiated status.
+3. Update the real native Hermes profile plugin after backend availability.
+   Both intake and status negotiate `?acquisition_version=1`; old clients keep
+   their original response shape. Preserve tokens, bot/chat bindings and all
+   SQLite intake/reply/uncertain-send barriers. Validate native plugin loading,
+   public health/privacy and held-worker image parity before authorized resume.
+4. Inspect affected jobs independently. Deployment alone does not authorize a
+   recovery request. The operator route requires `APP_TOKEN`, not the bot token:
+   **POST `/api/jobs/{id}/acquisition/retry`**, JSON `{"request_id":"<UUID>"}`;
+   CLI: `python -m newsletter.operator acquisition-retry JOB_ID --request-id UUID`.
+   Only eligible terminal acquisition-only failures can receive a fresh cycle.
+   Same-request replay is idempotent; no legacy migration or capture/generation/
+   publication reset is performed. See `OPERATORS.md` for eligibility.
+
+Each acquisition cycle permits **three attempts**, retry delays **30/120 seconds**;
+acquisition never spends generation attempts. Once captured, **two generation
+attempts** retain their separate 30-second retry and reuse saved evidence.
+Terminal restrictions may stop acquisition before its third attempt.
+
+**Known notification gap:** backend recovery does not re-arm terminal native plugin
+rows. Manual, separately authorized exact-identity `source_intake` re-arm preserves
+saved result/reply barriers and polls with GET only; automatic post-recovery
+notification is not implemented. A new human submission observes the existing
+backend identity rather than recreating it.
+
+Diagnosis: SABA actual HTTP 200 with `h5`/bare-body markup exposed the fixed
+extraction-root defect. Final built-image live rendering used the browser and
+returned title length **53**, text length **918**, publication date **null**.
+BeaconBio HTTP 200 is a hydrated shell; the exact report API responds **402**,
+confirmed as `access_restricted`, with no report adapter. Historical production
+browser-session errors remain **unresolved**; no production correlation exists.
+
+### Isolated acceptance procedure / execution evidence
+
+Coordinator owns Compose startup/recreation/shutdown. Retained evidence is
+`epinews-smoke-acquisition-20261020`; worker is **Created/held**. Coordinator will
+stop all smoke services at completion. Normal local `epinews` remains stopped.
+The checked-in `compose.acquisition.yml` replaces the temporary
+`ten-smoke.compose.yml`, resets inherited backend/worker/Ghost `env_file` entries,
+and uses ports **19081/19501**, avoiding unrelated AiNews smoke.
+
+Reproduce against prepared isolated services, from this worktree root:
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-acquisition-20261020
+acquisition_smoke() {
+  docker compose -p epinews-smoke \
+    -f docker-compose.yml -f tests/newsletter/compose.smoke.yml \
+    -f tests/newsletter/compose.fast-track.yml -f tests/newsletter/compose.acquisition.yml "$@"
+}
+acquisition_smoke run --rm --no-deps -v "$PWD:/workspace:ro" \
+  --entrypoint sh backend -c 'unset ASSESSMENT_ENABLED; export PYTHONPATH=/workspace/tests/newsletter:/app; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /workspace/tests/newsletter -p "test_*.py" -v'
+acquisition_smoke run --rm --no-deps -v "$PWD:/workspace:ro" \
+  -v "$PWD/deployment:/deployment:ro" --entrypoint sh backend \
+  -c 'PYTHONPATH=/workspace/tests/newsletter:/app python /workspace/tests/newsletter/check_acquisition_real.py verify'
+```
+
+The `/workspace` root mount and exported `PYTHONPATH` are essential for subprocess
+test imports. E2E also needs `/deployment`. `verify` requires fresh acceptance
+state; retained evidence uses `persistence-save`/`persistence-check` instead.
+For a fresh run, replace `verify` with `persistence-save`, have the coordinator
+recreate the retained services, then run `persistence-check` using the same command.
+Public/UI: `http://localhost:19081`; ChangeDetection: `http://localhost:19501`.
+
+Recorded execution (including coordinator-supplied final evidence):
+
+- Final built-backend suite: **598 tests in 137.501s, 3 skipped**. All new checks
+  passed. **Nine pre-existing date failure assertions across seven methods** were
+  reproduced on unchanged main source mounted at `/app/newsletter` in isolated
+  smoke; the full suite remains non-green.
+- Renderer hard-deadline follow-up completed; ChangeDetection rebuilt. Real
+  subprocess TERM/KILL/reap, cancellation-guard and Unicode checks passed.
+- E2E `verify` passed: three acquisition failures with 30/120-second scheduling
+  and no generation spend; authenticated idempotent recovery; real saved capture
+  before generation; two generation attempts reusing it; concurrent workers and
+  delivery; repeated URLs; **exactly one real public Ghost post**. PostgreSQL,
+  renderer and the native plugin class/SQLite were real; model and Telegram
+  transport were synthetic. Terminal notification gap and scoped GET-only
+  manual re-arm were explicitly verified.
+- Exact `persistence-check` **passed after force recreation of PostgreSQL, MySQL,
+  Ghost, ChangeDetection, backend and UI, plus held-worker refresh**. Acquisition/
+  recovery fields, events, Ghost identity/content and all plugin SQLite table
+  snapshots were preserved; completed/recovery replay did not mutate state.
+- No new live human Telegram receipt or actual Hermes doctor validation was run.
+  No production deployment/recovery or historical browser-session correlation.
+
 ## Public news title hierarchy — deployed 2026-10-19 (SehaRadar-n55)
 
 User-authorized focused typography follow-up, limited to `/news/` and its

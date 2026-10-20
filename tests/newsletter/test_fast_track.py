@@ -287,7 +287,7 @@ class FastTrackTests(unittest.TestCase):
             self.assertTrue(process_one(item["job_id"], fast_track_only=True))
         with connect() as db:
             row = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
-            self.assertEqual((row["status"], row["attempts"]), ("failed", 1))
+            self.assertEqual((row["status"], row["attempts"]), ("failed", 0))
             self.assertIsNone(row["article_captured_at"])
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_publications").fetchone()["n"], 0)
 

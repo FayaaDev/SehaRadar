@@ -1,6 +1,7 @@
 """Native Hermes Telegram adapter. No extra Telegram consumer or Ghost credentials."""
 import asyncio
 from contextlib import suppress
+from datetime import datetime
 from html.parser import HTMLParser
 from http.client import IncompleteRead
 import ipaddress
@@ -30,6 +31,17 @@ NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصوي�
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
 SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
 SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
+SOURCE_PHASES = ("acquisition", "acquisition_retry", "acquisition_failed", "generation", "publishing", "published")
+SOURCE_FAILURES = {
+    "access_restricted": "الموقع يقيّد الوصول إلى المقال.",
+    "browser_session": "تعذّر تحميل المقال في جلسة المتصفح.",
+    "no_article": "لم يُعثر على نص مقال قابل للاستخراج.",
+    "report_not_ready": "لم يكتمل تحميل محتوى التقرير.",
+    "timeout": "انتهت مهلة تحميل المقال.",
+    "network": "تعذّر الاتصال بموقع المصدر.",
+    "unsupported": "صيغة المصدر غير مدعومة لاستخراج المقال.",
+    "exhausted": "استُنفدت محاولات جلب المقال.",
+}
 STATS_SCRIPT = Path("/srv/apps/source/SehaRadar/deployment/sehastats.sh")
 STATS_USAGE = "Usage: /stats"
 STATS_FAILURE = "Stats are unavailable. No production changes were made."
@@ -106,18 +118,56 @@ def source_url(value):
 
 def source_result(item):
     keys = {"id", "job_id", "story_id", "url", "normalized_url", "status", "error", "publication_url"}
-    if (not isinstance(item, dict) or set(item) != keys or not positive(item["id"])
+    optional = {"phase", "failure_code", "retry_at", "acquisition_attempts"}
+    if (not isinstance(item, dict) or not keys <= set(item) or set(item) - keys - optional or not positive(item["id"])
             or not positive(item["job_id"]) or (item["story_id"] is not None and not positive(item["story_id"]))
             or item["status"] not in ("pending", "processing", "failed", "retired", "publishing",
                                       "uncertain", "blocked", "published")
             or (item["error"] is not None and not isinstance(item["error"], str))
             or source_url(item["url"]) != item["normalized_url"]):
         raise ValueError("Invalid source result")
+    if "phase" in item and item["phase"] not in SOURCE_PHASES:
+        raise ValueError("Invalid source phase")
+    if "failure_code" in item and item["failure_code"] is not None:
+        if not isinstance(item["failure_code"], str) or item["failure_code"] not in SOURCE_FAILURES:
+            raise ValueError("Invalid source failure code")
+    if "acquisition_attempts" in item and (type(item["acquisition_attempts"]) is not int
+                                          or item["acquisition_attempts"] < 0):
+        raise ValueError("Invalid source acquisition attempts")
+    if item.get("retry_at") is not None:
+        retry = item["retry_at"]
+        if not isinstance(retry, str) or len(retry) > 64 or datetime.fromisoformat(retry).utcoffset() is None:
+            raise ValueError("Invalid source retry time")
     if item["status"] == "published":
         safe_url(item["publication_url"])
     elif item["publication_url"] is not None:
         raise ValueError("Invalid source publication URL")
     return item
+
+
+def source_notice(item):
+    status, phase = item["status"], item.get("phase")
+    if status == "published":
+        return "published", "تم النشر:"
+    if status == "uncertain":
+        return "uncertain", "نتيجة النشر غير مؤكدة؛ جارٍ التحقق دون إعادة النشر:"
+    if phase in ("acquisition", "acquisition_retry", "acquisition_failed"):
+        code = item.get("failure_code")
+        reason = SOURCE_FAILURES.get(code, "تعذّر جلب محتوى المقال.")
+        if phase == "acquisition":
+            text = "جارٍ جلب محتوى المقال:"
+        elif phase == "acquisition_retry":
+            text = reason + " ستُعاد محاولة الجلب تلقائياً؛ لم تبدأ صياغة الخبر بعد:"
+        else:
+            text = reason + " توقّف جلب المقال؛ لن تُجرى محاولات تلقائية أخرى، وتلزم مراجعة المشغّل:"
+        return phase + ":" + (code or "none"), text
+    if status in ("failed", "retired", "blocked"):
+        return status, "تعذّر نشر الرابط" + ("؛ ستُتابع المحاولات تلقائياً" if status == "failed" else "") + ":"
+    if phase == "generation":
+        return phase, "اكتمل جلب المقال؛ جارٍ إعداد الخبر بالعربية:"
+    if phase == "publishing":
+        return phase, "جارٍ نشر الخبر؛ لم يُؤكّد النشر بعد:"
+    return None
 
 
 class BackendRejected(ValueError):
@@ -377,7 +427,7 @@ class Voting:
             identity = (bot.id, CHAT_ID, row["message"], row["url"])
             try:
                 if row["state"] == "pending":
-                    item = source_result(await self.request("POST", "/api/telegram/fast-track", {
+                    item = source_result(await self.request("POST", "/api/telegram/fast-track?acquisition_version=1", {
                         "bot_id": bot.id, "telegram_chat_id": CHAT_ID, "message_id": row["message"],
                         "telegram_user_id": row["actor"], "url": row["url"]}))
                     if item["normalized_url"] != source_url(row["url"]):
@@ -389,7 +439,7 @@ class Voting:
                     row["state"] = "accepted"
                 else:
                     if row["message"] not in statuses:
-                        statuses[row["message"]] = await self.request("GET", f"/api/telegram/fast-track?bot_id={bot.id}"
+                        statuses[row["message"]] = await self.request("GET", f"/api/telegram/fast-track?acquisition_version=1&bot_id={bot.id}"
                             f"&telegram_chat_id={CHAT_ID}&message_id={row['message']}")
                     result = statuses[row["message"]]
                     if (not isinstance(result, dict) or set(result) != {"items"}
@@ -406,17 +456,17 @@ class Voting:
                         raise ValueError("Mismatched source status")
                 status = item["status"]
                 with sqlite3.connect(self.database) as db:
-                    if status in ("published", "failed", "retired", "blocked", "uncertain"):
+                    notice = source_notice(item)
+                    if notice is not None:
+                        phase, text = notice
+                        text += "\n" + clean(row["url"], 500)
                         if status == "published":
-                            text = "تم النشر:\n" + clean(row["url"], 500) + "\n\n" + item["publication_url"]
-                        elif status == "uncertain":
-                            text = "نتيجة النشر غير مؤكدة؛ جارٍ التحقق دون إعادة النشر:\n" + clean(row["url"], 500)
-                        else:
-                            text = "تعذّر نشر الرابط" + ("؛ ستُتابع المحاولات تلقائياً" if status == "failed" else "") + ":\n" + clean(row["url"], 500)
-                        self.source_reply(db, row, status, text)
+                            text += "\n\n" + item["publication_url"]
+                        self.source_reply(db, row, phase, text)
                     db.execute("UPDATE source_intake SET state=?,result=?,retry_at=? "
                                "WHERE bot=? AND chat=? AND message=? AND url=?",
-                               ("done" if status in ("published", "retired", "blocked") else "accepted",
+                                ("done" if status in ("published", "retired", "blocked")
+                                 or item.get("phase") == "acquisition_failed" else "accepted",
                                 json.dumps(item), time.time() + 2, *identity))
             except Exception as exc:
                 with sqlite3.connect(self.database) as db:

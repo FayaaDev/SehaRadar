@@ -1,0 +1,21 @@
+# Layer after compose.smoke.yml and compose.fast-track.yml; worker stays held.
+# Separate host ports allow the unrelated Ainews smoke project to keep running.
+services:
+  backend:
+    env_file: !reset []
+  worker:
+    env_file: !reset []
+  ghost:
+    env_file: !reset []
+    environment:
+      url: http://localhost:19081
+  ui:
+    ports: !override
+      - "127.0.0.1:19081:8080"
+    environment:
+      GHOST_PUBLIC_URL: http://localhost:19081
+  changedetection:
+    ports: !override
+      - "127.0.0.1:19501:5000"
+    environment:
+      BASE_URL: http://localhost:19501

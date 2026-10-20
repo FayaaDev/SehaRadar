@@ -1311,7 +1311,7 @@ class FastTrackTests(unittest.IsolatedAsyncioTestCase):
         self.restart()
         await self.tick()
         self.bot.send_message.assert_awaited_once()  # Persisted result barrier survives another restart.
-        path = f"/api/telegram/fast-track?bot_id=987&telegram_chat_id={plugin.CHAT_ID}&message_id=17"
+        path = f"/api/telegram/fast-track?acquisition_version=1&bot_id=987&telegram_chat_id={plugin.CHAT_ID}&message_id=17"
         self.assertEqual(self.calls, [("GET", path, None)] * 3)  # One shared read per tick.
         self.assertTrue(all(call.args[0] == "GET" for call in self.request.await_args_list))
 

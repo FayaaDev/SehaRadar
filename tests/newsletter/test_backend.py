@@ -469,6 +469,8 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(process_one())
         job = self.api.get("/api/jobs").json()[0]
         self.assertEqual(set(job), {"id", "source_title", "source_url", "status", "attempts", "error", "created_at", "relevance",
+                                   "acquisition_policy", "acquisition_phase", "acquisition_attempts", "acquisition_cycle_attempts",
+                                   "acquisition_failure_code", "acquisition_method", "available_at",
                                    "assessment_policy", "source_assessment_id", "source_assessment_status",
                                    "source_assessment_reason", "source_assessment_outcome", "legacy_held"})
         self.assertIsNone(job["assessment_policy"])

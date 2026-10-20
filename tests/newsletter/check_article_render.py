@@ -422,6 +422,12 @@ def check_endpoint():
             render.side_effect = error
             failed = client.post(endpoint, json=payload, headers=headers)
             assert failed.status_code == 502 and "secret" not in failed.get_data(as_text=True)
+            assert failed.json["failure_code"] in {"network", "timeout"} and failed.json["retryable"] is True
+        for code, retryable in renderer.FAILURE_RETRYABLE.items():
+            render.side_effect = renderer.AcquisitionFailure(code)
+            failed = client.post(endpoint, json={**payload, "mode": "article"}, headers=headers)
+            assert failed.status_code == 502
+            assert failed.json["failure_code"] == code and failed.json["retryable"] is retryable
         render.side_effect = None
         assert client.post(endpoint, json=payload, headers=headers).status_code == 200
         render.reset_mock()
@@ -449,36 +455,44 @@ async def check_cleanup():
     manager = AsyncMock()
     manager.__aenter__.return_value = playwright
     with patch("playwright.async_api.async_playwright", return_value=manager), \
-            patch.object(renderer, "validate_dns"), \
+            patch.object(renderer, "guarded_http", return_value=None), \
+            patch.object(renderer, "ARTICLE_READY_SECONDS", 0), \
             patch.dict(renderer.os.environ, {"PLAYWRIGHT_DRIVER_URL": "ws://browser:3000"}):
-        result = await renderer.render(page.url, "article")
+        result = await renderer.browser_render(page.url, "article")
         assert result["url"] == page.url
         original_html = page.evaluate.return_value
         page.evaluate.return_value = '<meta property="og:image" content="https://cdn.example/photo">' + original_html
-        with patch.object(renderer, "fetch_source_image", return_value={"source_image": "cGhvdG8=",
-                "source_image_mime": "image/png", "source_image_url": "https://cdn.example/photo"}) as fetch:
-            assert (await renderer.render(page.url, "article"))["source_image"] == "cGhvdG8="
-            fetch.assert_called_once_with("https://cdn.example/photo")
-            fetch.side_effect = TimeoutError("optional image timeout")
-            assert (await renderer.render(page.url, "article"))["text"] == TEXT.strip()
+        image_error = False
+        async def guard(url, operation="article", timeout=8):
+            if operation == "image":
+                if image_error:
+                    raise TimeoutError("optional image timeout")
+                return {"source_image": "cGhvdG8=", "source_image_mime": "image/png",
+                        "source_image_url": "https://cdn.example/photo"}
+        with patch.object(renderer, "guarded_http", side_effect=guard) as fetch:
+            assert (await renderer.browser_render(page.url, "article"))["source_image"] == "cGhvdG8="
+            assert [call.args[:2] for call in fetch.call_args_list if call.args[1] == "image"] == [
+                ("https://cdn.example/photo", "image")]
+            image_error = True
+            assert (await renderer.browser_render(page.url, "article"))["text"] == TEXT.strip()
             page.evaluate.return_value = page.evaluate.return_value.replace(TEXT, "Short")
             fetch.reset_mock()
             try:
-                await renderer.render(page.url, "article")
+                await renderer.browser_render(page.url, "article")
             except ValueError:
                 pass
             else:
                 raise AssertionError("Short text accepted")
-            fetch.assert_not_called()
+            assert all(call.args[1] == "dns" for call in fetch.call_args_list)
         page.evaluate.return_value = original_html
-        page.goto.assert_awaited_with(page.url, wait_until="domcontentloaded", timeout=30000)
+        page.goto.assert_awaited_with(page.url, wait_until="domcontentloaded", timeout=12000)
         playwright.chromium.connect_over_cdp.assert_awaited_with("ws://browser:3000", timeout=10000)
         for error in (RuntimeError("navigation failed"), asyncio.CancelledError()):
             context.close.reset_mock()
             browser.close.reset_mock()
             page.goto.side_effect = error
             try:
-                await renderer.render(page.url, "article")
+                await renderer.browser_render(page.url, "article")
             except (RuntimeError, asyncio.CancelledError):
                 pass
             else:
@@ -488,12 +502,12 @@ async def check_cleanup():
         page.goto.side_effect = None
         context.close.side_effect = RuntimeError("context close failed")
         browser.close.reset_mock()
-        await renderer.render(page.url, "article")
+        await renderer.browser_render(page.url, "article")
         browser.close.assert_awaited_once()
         context.close.side_effect = asyncio.CancelledError()
         browser.close.reset_mock()
         try:
-            await renderer.render(page.url, "article")
+            await renderer.browser_render(page.url, "article")
         except asyncio.CancelledError:
             pass
         else:
@@ -504,7 +518,7 @@ async def check_cleanup():
                 ('https://www.bbc.co.uk/news/articles/story', 'https://www.bbc.com/news/articles/story'),
                 ('https://tools.cdc.gov/download.asp?id=1', 'https://www.cdc.gov/mmwr/report.htm')):
             page.url = final
-            result = await renderer.render(original, 'article')
+            result = await renderer.browser_render(original, 'article')
             assert result['url'] == final
         for original, final in (
                 ('https://source.example/news/model', 'https://elsewhere.example/news/model'),
@@ -512,14 +526,14 @@ async def check_cleanup():
                 ('https://www.bbc.co.uk/news/articles/story', 'https://www.bbc.com.attacker.example/story')):
             page.url = final
             try:
-                await renderer.render(original, 'article')
+                await renderer.browser_render(original, 'article')
             except ValueError:
                 pass
             else:
                 raise AssertionError('Unapproved cross-host redirect accepted')
         page.url = "http://127.0.0.1/model"
         try:
-            await renderer.render("https://source.example/news/model", "article")
+            await renderer.browser_render("https://source.example/news/model", "article")
         except ValueError:
             pass
         else:

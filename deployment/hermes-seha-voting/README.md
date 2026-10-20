@@ -255,6 +255,43 @@ Authenticated API, using the existing `EPINEWS_TELEGRAM_FEEDBACK_TOKEN`:
   `failed`, `retired`, `publishing`, `uncertain`, `blocked` or `published`.
   A public link is required only for `published`; other results have null links.
 
+### Acquisition contract v1
+
+The updated plugin adds `acquisition_version=1` to both intake POST and
+message-scoped status GET. The backend must return the original strict shape
+without that opt-in, so either rollout order remains compatible. An older backend
+may ignore the query and return the original shape, which the new plugin accepts.
+Only these optional extra fields are accepted:
+
+- `phase`: `acquisition`, `acquisition_retry`, `acquisition_failed`, `generation`,
+  `publishing`, `published` (when present, not null).
+- `failure_code`: null or `access_restricted`, `browser_session`, `no_article`,
+  `report_not_ready`, `timeout`, `network`, `unsupported`, `exhausted`.
+- `retry_at`: null or a timezone-bearing ISO-8601 string; never rendered verbatim.
+- `acquisition_attempts`: a nonnegative integer, excluding Boolean values.
+
+Acquisition replies distinguish restricted access, browser sessions, missing text,
+incomplete reports, timeouts, network failures, unsupported sources and exhausted
+attempts using fixed Arabic text. Retry messages explicitly say that Arabic
+generation has not started. Terminal acquisition failures say that automatic
+attempts have stopped and operator review is needed. Generation/publishing phases
+also have fixed Arabic messages; only confirmed `status=published` with a validated
+public link announces success. Raw backend errors never enter these messages.
+The existing SQLite `phase` reply key stores acquisition phase plus failure code;
+changes to attempts or retry time do not create repeat notifications. No SQLite
+schema or send-barrier reset is required.
+
+**Operator recovery observation limit:** acquisition failures, retired and blocked
+rows stop local polling, including across reconnects. Backend operator recovery
+alone does not resume their Telegram notifications. After confirming the same
+saved identity was recovered, an operator may explicitly re-arm only its matching
+`source_intake` row (`state='accepted', retry_at=0`), preserving `result`, identity,
+and all `source_replies` barriers; subsequent polling is GET-only. A new human
+message with the URL also observes the existing backend job under a new message
+identity. Neither procedure is an automatic retry or permission to recreate a
+publication; never clear uncertain reply barriers. Regression checks are in
+`tests/newsletter/test_seha_bot.py`, alongside `test_hermes_voting.py`.
+
 Result/acceptance sends commit `sending` before Telegram. Known success becomes
 `sent`; a crash/cancellation or ambiguous failure becomes `uncertain` and is
 **never resent automatically**. Definite BadRequest/Forbidden/RetryAfter failures

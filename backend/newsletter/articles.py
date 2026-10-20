@@ -13,6 +13,19 @@ from newsletter.services import ServiceError, cd_request
 from newsletter.images import MAX_IMAGE_BYTES, image_type
 
 
+ACQUISITION_RETRYABLE = {"access_restricted": False, "browser_session": True,
+                         "no_article": False, "report_not_ready": True,
+                         "timeout": True, "network": True, "unsupported": False}
+
+
+class AcquisitionError(ServiceError):
+    def __init__(self, failure_code):
+        self.failure_code = (failure_code if isinstance(failure_code, str)
+                             and failure_code in ACQUISITION_RETRYABLE else "unsupported")
+        self.retryable = ACQUISITION_RETRYABLE[self.failure_code]
+        super().__init__("Article acquisition failed: " + self.failure_code)
+
+
 def article_url(value):
     if not isinstance(value, str) or any(ord(c) <= 32 for c in value):
         raise ValueError
@@ -31,14 +44,31 @@ def render_page(client, url, mode):
         response = client.post(base + "/api/v1/epinews/render",
                                headers={"x-api-key": os.getenv("CHANGEDETECTION_API_KEY", "")},
                                json={"url": url, "mode": mode}, timeout=90)
+        if response.is_error and mode == "article":
+            try:
+                failure = response.json()
+                code = failure.get("failure_code") if isinstance(failure, dict) else None
+                if (not isinstance(code, str) or code not in ACQUISITION_RETRYABLE
+                        or type(failure.get("retryable")) is not bool
+                        or failure["retryable"] != ACQUISITION_RETRYABLE[code]):
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise AcquisitionError("network") from None
+            raise AcquisitionError(code)
         response.raise_for_status()
         page = response.json()
         if (not isinstance(page, dict) or not isinstance(page.get("title"), str)
                 or not isinstance(page.get("text"), str) or not isinstance(page.get("links"), list)):
             raise ValueError
         article_url(page["url"])
-        if mode == "article" and (len(page["text"].strip()) < 200 or page["links"]):
-            raise ValueError
+        if mode == "article":
+            # Older renderers only used the browser and omitted provenance.
+            page.setdefault("acquisition_method", "browser")
+            if (not page["title"].strip() or len(page["title"]) > 500
+                    or not 200 <= len(page["text"].strip()) <= 80000 or page["links"]
+                    or not isinstance(page.get("acquisition_method"), str)
+                    or page["acquisition_method"] not in {"browser", "http"}):
+                raise ValueError
         published = page.get("source_published_at")
         if published is not None:
             if not isinstance(published, str):
@@ -72,7 +102,13 @@ def render_page(client, url, mode):
                 image = mime = image_url = None
         page.update(source_image=image, source_image_mime=mime, source_image_url=image_url)
         return page
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+    except httpx.TimeoutException:
+        if mode == "article":
+            raise AcquisitionError("timeout") from None
+        raise ServiceError("Rendered page unavailable or invalid; check ChangeDetection and retry") from None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError) as error:
+        if mode == "article":
+            raise AcquisitionError("network" if isinstance(error, httpx.HTTPError) else "unsupported") from None
         raise ServiceError("Rendered page unavailable or invalid; check ChangeDetection and retry") from None
 
 

@@ -227,10 +227,117 @@ smoke run --rm --no-deps --pull never -v "$PWD/backend/newsletter:/app/newslette
 smoke run --rm --no-deps --pull never -v "$PWD/tests/newsletter:/checks:ro" changedetection python /checks/check_article_render.py
 ```
 
-## Telegram source fast-track — source-only 2026-10-17
+## Telegram acquisition recovery — source-only 2026-10-20
 
-This manual lane is implemented in the shared fast-track worktree, not deployed.
-Production actions require a separate user request; acceptance and closure status
+`telegram-acquisition-v1` is prospective: only newly created manual Telegram URL
+jobs receive it. Existing URL identities retain their saved policy, attempts,
+captures and delivery markers, including NULL-policy legacy jobs. Reposting a URL
+does not migrate or reset its job. Historical production jobs **1021/1022 are not
+eligible or migrated**; deployment does not authorize their recovery.
+
+Acquisition has **three attempts total**, with **30 seconds then 120 seconds**
+before the second/third attempts. A fresh isolated browser context may be retried
+once within an acquisition attempt; bounded anonymous HTTP fallback is permitted
+only for eligible failures. Access restrictions/unsupported content are terminal;
+there is no paywall, authentication or report-API bypass. Acquisition failures and
+expired acquisition leases spend no generation attempts. After durable article
+capture, generation retains **two attempts total**, with one retry after
+30 seconds, reusing saved evidence. Publication retries remain independent.
+
+The scoped Telegram GET and POST retain their old response shape by default.
+Both negotiate extended status using **`?acquisition_version=1`** (GET appends
+`&bot_id=...&telegram_chat_id=...&message_id=...`). This adds:
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | `acquisition`, `acquisition_retry`, `acquisition_failed`, `generation`, `publishing`, `published` |
+| `failure_code` | Allowlisted acquisition reason or null; never raw provider/browser diagnostics |
+| `retry_at` | ISO retry timestamp during acquisition backoff, otherwise null |
+| `acquisition_attempts` | Cumulative attempts, including operator-authorized cycles |
+
+Deploy the backend/status contract before the matching native profile plugin.
+The plugin requests version 1 and reports acquisition separately from generation;
+legacy responses remain accepted. Only confirmed publication returns success.
+
+### Authenticated acquisition-only recovery
+
+Inspect the job, events and status first. Recovery requires a retired
+`telegram-acquisition-v1` job with recorded terminal acquisition evidence, no
+capture, no generation history, no story or delivery identity, and zero generation
+attempts. Generic `generation-retry` cannot bypass acquisition delay/exhaustion.
+Use the operator **`APP_TOKEN`**, never the scoped Telegram token. An unset
+`APP_TOKEN` disables this recovery route even if ordinary API auth is disabled.
+
+```text
+POST /api/jobs/JOB_ID/acquisition/retry
+Authorization: Bearer <APP_TOKEN>
+Content-Type: application/json
+
+{"request_id":"<UUID>"}
+```
+
+Equivalent existing operator CLI (with private `APP_TOKEN` and the intended
+`EPINEWS_OPERATOR_URL` configured):
+
+```sh
+python -m newsletter.operator acquisition-retry JOB_ID --request-id UUID
+```
+
+A fresh request UUID authorizes one new bounded acquisition cycle; cumulative
+attempts and prior failure evidence remain. The immutable
+`newsletter_acquisition_recoveries` row records request/job/attempt/failure and
+operator provenance. Replaying the same UUID for the same job returns current
+state without starting another cycle; reusing it for another job conflicts.
+No capture, generation, Ghost or uncertain-write barrier is cleared.
+
+**Notification gap:** terminal plugin `source_intake` rows remain `done` after
+backend-only recovery, including plugin reconnect. No automatic re-arm exists.
+After confirming the saved backend identity was recovered, separately authorize
+re-arming only its exact bot/chat/message/URL row to
+`state='accepted', retry_at=0`, preserving `result` and every `source_replies`
+barrier. Subsequent polling is GET-only. Alternatively a new human message can
+observe the same job under its new message identity. Neither resets publication.
+Do not describe backend recovery alone as end-to-end notification recovery.
+
+### Diagnosis and acceptance scope
+
+The coordinated diagnosis found SABA returning actual HTTP **200** with an
+`h5` heading and bare article-body text: extraction root selection was the
+reproduced defect and is fixed. Final built-image live browser rendering returned
+title length **53**, text length **918**, publication date **null**. BeaconBio returned an HTTP **200 hydrated shell**,
+but the exact requested public report API returned **402**. It is
+`access_restricted`; no report adapter is enabled. These observations do not
+correlate historical production failures: the historical browser-session root
+cause remains unresolved, with no production correlation established.
+
+`tests/newsletter/check_acquisition_real.py` provides `fixture`, `verify`,
+`persistence-save` and `persistence-check` modes. Verification uses synthetic
+model/Telegram transport, real guarded article rendering, native plugin SQLite,
+PostgreSQL and one real smoke Ghost publication. `verify` passed, including
+repeated URLs/concurrent delivery and the terminal-notification gap/scoped GET-only
+re-arm. Exact `persistence-check` passed after coordinator recreation of
+PostgreSQL/MySQL/Ghost/ChangeDetection/backend/UI and held-worker refresh,
+preserving acquisition/recovery fields, events, Ghost and all plugin SQLite tables.
+
+Final built-backend suite: **598 tests in 137.501s, 3 skipped**, all new checks
+passed; **nine pre-existing date failure assertions across seven methods** also
+reproduced on unchanged main source mounted at `/app/newsletter` in isolated
+smoke. The full suite remains non-green. Renderer hard-deadline follow-up and
+ChangeDetection rebuild completed; real subprocess TERM/KILL/reap,
+cancellation-guard and Unicode checks passed. No new live human Telegram receipt
+or actual Hermes doctor check was run.
+
+Evidence: `epinews-smoke-acquisition-20261020`, worker **Created/held**;
+coordinator will stop all smoke services at completion. Reproducible four-file
+Compose commands (including checked-in `tests/newsletter/compose.acquisition.yml`
+for ports 19081/19501 and inherited `env_file` resets) are in
+`deployment/FAYAALINK.md`. Coordinator owns service lifecycle; no production
+rollout or recovery is implied.
+
+## Telegram source fast-track — historical source checkpoint 2026-10-17
+
+This checkpoint preceded the separately recorded authorized production deployment.
+New production actions require a separate user request; acceptance and closure status
 remain in Beads. The automatic freshness/draft requirements below still govern automatic
 jobs. Plugin protocol details live in `deployment/hermes-seha-voting/README.md`.
 

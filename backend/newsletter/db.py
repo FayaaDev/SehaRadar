@@ -10,6 +10,10 @@ from psycopg.types.json import Jsonb
 
 
 MAX_GENERATION_ATTEMPTS = 2
+ACQUISITION_POLICY = "telegram-acquisition-v1"
+MAX_ACQUISITION_ATTEMPTS = 3
+ACQUISITION_FAILURES = frozenset(("access_restricted", "browser_session", "no_article",
+                                 "report_not_ready", "timeout", "network", "unsupported"))
 
 Event = Literal[
     "capture_saved", "generation_started", "llm_started", "generation_completed", "generation_failed",
@@ -18,11 +22,12 @@ Event = Literal[
     "publication_failed", "publication_blocked", "publication_recovered",
     "publication_retry_requested", "story_edited", "story_approved", "story_rejected",
     "relevance_skipped", "duplicate_flagged",
+    "acquisition_started", "acquisition_failed", "acquisition_retired", "acquisition_recovery_requested",
 ]
 EVENTS = frozenset(Event.__args__)
 EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
                            "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable",
-                           "assessment_inconclusive", "source_freshness"))
+                           "assessment_inconclusive", "source_freshness")) | ACQUISITION_FAILURES
 
 
 # Public-health topics seeded once on a fresh database; editors own them afterwards.
@@ -202,6 +207,47 @@ def initialize():
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_image_mime text;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS source_image_url text;
             ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS image_policy text;
+            -- NULL policy preserves every historical job's existing retry semantics.
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_policy text
+                CHECK (acquisition_policy='telegram-acquisition-v1');
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_attempts integer NOT NULL DEFAULT 0
+                CHECK (acquisition_attempts>=0);
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_cycle_attempts integer NOT NULL DEFAULT 0
+                CHECK (acquisition_cycle_attempts BETWEEN 0 AND 3);
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_failure_code text
+                CHECK (acquisition_failure_code IN ('access_restricted','browser_session','no_article',
+                    'report_not_ready','timeout','network','unsupported'));
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_method text
+                CHECK (acquisition_method IN ('browser','http'));
+            ALTER TABLE newsletter_jobs ADD COLUMN IF NOT EXISTS acquisition_phase text
+                CHECK (acquisition_phase IN ('acquisition','generation'));
+            CREATE OR REPLACE FUNCTION newsletter_acquisition_policy_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF NEW.acquisition_policy IS DISTINCT FROM OLD.acquisition_policy THEN
+                    RAISE EXCEPTION 'Acquisition policy is immutable';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_acquisition_policy_frozen ON newsletter_jobs;
+            CREATE TRIGGER newsletter_acquisition_policy_frozen BEFORE UPDATE OF acquisition_policy
+                ON newsletter_jobs FOR EACH ROW EXECUTE FUNCTION newsletter_acquisition_policy_frozen();
+            CREATE TABLE IF NOT EXISTS newsletter_acquisition_recoveries (
+                request_id uuid PRIMARY KEY,
+                job_id bigint NOT NULL REFERENCES newsletter_jobs(id),
+                acquisition_attempts integer NOT NULL CHECK (acquisition_attempts>0),
+                failure_code text NOT NULL CHECK (failure_code IN ('access_restricted','browser_session','no_article',
+                    'report_not_ready','timeout','network','unsupported')),
+                requested_by text NOT NULL DEFAULT 'operator' CHECK (requested_by='operator'),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                UNIQUE(job_id,acquisition_attempts)
+            );
+            CREATE OR REPLACE FUNCTION newsletter_acquisition_recovery_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                RAISE EXCEPTION 'Acquisition recovery provenance is append-only';
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_acquisition_recovery_frozen ON newsletter_acquisition_recoveries;
+            CREATE TRIGGER newsletter_acquisition_recovery_frozen BEFORE UPDATE OR DELETE
+                ON newsletter_acquisition_recoveries FOR EACH ROW EXECUTE FUNCTION newsletter_acquisition_recovery_frozen();
             ALTER TABLE newsletter_jobs ALTER COLUMN source_id DROP NOT NULL;
             CREATE TABLE IF NOT EXISTS newsletter_fast_track (
                 id bigserial PRIMARY KEY,

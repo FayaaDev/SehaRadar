@@ -78,6 +78,10 @@ def parser():
         assessment = commands.add_parser(name)
         assessment.add_argument("id", type=positive_id)
         assessment.add_argument("--request-id", type=UUID, help="Stable UUID for an explicit new assessment; reuse on retry")
+    acquisition = commands.add_parser("acquisition-retry")
+    acquisition.add_argument("id", type=positive_id)
+    acquisition.add_argument("--request-id", type=UUID, required=True,
+                             help="Stable UUID for an explicit acquisition recovery; reuse on retry")
     feedback = commands.add_parser("feedback")
     feedback.add_argument("id", type=positive_id)
     feedback.add_argument("label", choices=("like", "ignore", "clear"))
@@ -135,6 +139,8 @@ def execute(args):
             payload = {"name": args.name, "description": args.description}
     elif name == "generation-retry":
         method, path = "POST", f"jobs/{args.id}/retry"
+    elif name == "acquisition-retry":
+        method, path, payload = "POST", f"jobs/{args.id}/acquisition/retry", {"request_id": str(args.request_id)}
     elif name in ("assessment-retry", "publication-retry", "feedback"):
         method = "POST"
         suffix = {"assessment-retry": "assessment/retry", "publication-retry": "publication/retry", "feedback": "feedback"}[name]

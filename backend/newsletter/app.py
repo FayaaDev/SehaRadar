@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
 
-from newsletter.db import MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
+from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
@@ -571,6 +571,8 @@ def prepare_digest():
 def jobs():
     with connect() as db:
         return db.execute("""SELECT j.id,j.source_title,j.source_url,j.status,j.attempts,j.error,j.created_at,j.relevance,
+            j.acquisition_policy,j.acquisition_phase,j.acquisition_attempts,j.acquisition_cycle_attempts,
+            j.acquisition_failure_code,j.acquisition_method,j.available_at,
             j.assessment_policy,a.id AS source_assessment_id,a.status AS source_assessment_status,
             a.reason_code AS source_assessment_reason,a.result->>'outcome' AS source_assessment_outcome,
             (j.source_id IS NOT NULL AND j.assessment_policy IS NULL AND EXISTS (SELECT 1
@@ -637,11 +639,57 @@ def retry_source_assessment(job_id: Annotated[int, Path(gt=0, le=922337203685477
                 "requested_request_id": original["request_id"]}
 
 
+def require_acquisition_token():
+    if not os.getenv("APP_TOKEN", "").strip():
+        raise HTTPException(503, "Acquisition recovery authentication unavailable")
+
+
+@api.post("/jobs/{job_id}/acquisition/retry", dependencies=[Depends(require_acquisition_token)])
+def retry_acquisition(job_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+                      payload: AssessmentRetryInput):
+    with connect() as db, db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(710301)")
+        job = require(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        original = db.execute("SELECT * FROM newsletter_acquisition_recoveries WHERE request_id=%s",
+                              (payload.request_id,)).fetchone()
+        if original:
+            if original["job_id"] != job_id:
+                raise HTTPException(409, "Acquisition recovery request identity already used")
+            return {"job_id": job_id, "request_id": payload.request_id, "status": job["status"],
+                    "acquisition_attempts": job["acquisition_attempts"]}
+        eligible = (job["acquisition_policy"] == ACQUISITION_POLICY and job["status"] == "retired"
+                    and job["acquisition_phase"] == "acquisition" and job["attempts"] == 0
+                    and job["article_captured_at"] is None and job["captured_at"] is None
+                    and not job["raw_content"] and job["acquisition_failure_code"] in ACQUISITION_FAILURES
+                    and job["source_id"] is None and job["acquisition_method"] is None)
+        if (not eligible or not db.execute("""SELECT 1 FROM newsletter_fast_track WHERE job_id=%s
+                AND policy='telegram-source-v1'""", (job_id,)).fetchone()
+                or db.execute("SELECT 1 FROM newsletter_stories WHERE job_id=%s", (job_id,)).fetchone()
+                or db.execute("""SELECT 1 FROM newsletter_events WHERE job_id=%s
+                    AND event IN ('generation_started','llm_started','generation_completed','publication_queued',
+                        'publication_write_started','publication_published')""", (job_id,)).fetchone()
+                or not db.execute("""SELECT 1 FROM newsletter_events WHERE job_id=%s
+                    AND event='acquisition_retired' AND attempt=%s AND detail=%s""",
+                    (job_id, job["acquisition_attempts"], job["acquisition_failure_code"])).fetchone()):
+            raise HTTPException(409, "Only recorded acquisition failures without capture or generation history can be recovered")
+        db.execute("""INSERT INTO newsletter_acquisition_recoveries
+            (request_id,job_id,acquisition_attempts,failure_code) VALUES (%s,%s,%s,%s)""",
+            (payload.request_id, job_id, job["acquisition_attempts"], job["acquisition_failure_code"]))
+        db.execute("""UPDATE newsletter_jobs SET status='pending',acquisition_cycle_attempts=0,
+            available_at=clock_timestamp(),claim_token=NULL,lease_until=NULL WHERE id=%s""", (job_id,))
+        record_event(db, job_id, "acquisition_recovery_requested", attempt=job["acquisition_attempts"],
+                     detail=job["acquisition_failure_code"])
+        return {"job_id": job_id, "request_id": payload.request_id, "status": "pending",
+                "acquisition_attempts": job["acquisition_attempts"]}
+
+
 @api.post("/jobs/{job_id}/retry")
 def retry(job_id: int):
     with connect() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(710301)")
-        job = require(db.execute("SELECT status,lease_until,attempts,source_id,assessment_policy FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        job = require(db.execute("SELECT status,lease_until,attempts,source_id,assessment_policy,acquisition_policy,article_captured_at FROM newsletter_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone())
+        if job["acquisition_policy"] == ACQUISITION_POLICY and job["article_captured_at"] is None:
+            raise HTTPException(409, "Acquisition retries use their own bounded cycle and acquisition recovery endpoint")
         if job["source_id"] is not None and job["assessment_policy"] is None and db.execute("""SELECT 1
                 FROM newsletter_state WHERE id=1 AND source_assessment_activated_at IS NOT NULL""").fetchone():
             raise HTTPException(409, "Legacy automatic jobs are held after source-policy cutover; retry cannot migrate them")
