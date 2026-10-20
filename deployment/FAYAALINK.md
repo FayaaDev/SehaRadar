@@ -1,5 +1,59 @@
 # EpiNews on FayaaLink
 
+## Telegram acquisition — deployed 2026-10-20 (SehaRadar-cus)
+
+User authorized merge, commit, push and deployment of `SehaRadar-ten`.
+`79fd4d1` was fast-forwarded into `main`, pushed and pulled on canonical production
+source. Only backend, worker and ChangeDetection were rebuilt/recreated; Ghost
+was stopped/started with its original container for the coordinated backup.
+The installed native `seha-voting` plugin matches source. Worker and bot resumed
+with their original configuration. No production job recovery or test publication
+was performed; **1021/1022 remain retired with NULL acquisition policy**.
+
+- Verified coordinated backup: `/srv/backups/epinews-acquisition-20261020-0952`.
+  It contains PostgreSQL custom dump, MySQL SQL, Ghost/CD content, source and
+  deployed configuration, complete held bot profile/SQLite, checksums and runtime
+  evidence. All **27 existing PostgreSQL tables**, Ghost content/settings, voting
+  SQLite tables and configuration fingerprints matched before writers resumed.
+  New acquisition policy/recovery inventory started empty; no legacy relabeling.
+- Backend/worker image: `sha256:ec4ce3b9df4d59f6fb28e825dec80803f26ca5ff429a619a62362fd827e75a2b`.
+  ChangeDetection image: `sha256:b48a1283d391f4aec6e4ccb5ed7ddd2b255e2114a5bcf77ceb2a545335f74901`.
+  Canonical/runtime module and installed plugin hashes match. Affected services
+  have zero restarts; all eight production services are running, healthy where
+  health checks exist. Worker startup has no traceback.
+- Native Hermes currently multiplexes **default/idirs/seha-bot** in gateway PID
+  **1694995**. Used parked marker plus native `unserve-profile`/`serve-profile`
+  control-socket operations for seha-bot, then acknowledged profile-scoped plugin
+  reload (`adapters_rewired=2`). Shared gateway PID and all **46 unrelated running
+  container IDs/start times** stayed unchanged. The seha-only dashboard was held
+  for full-profile backup and restored. Do not use a shared-gateway restart for
+  future seha-only operations. The CLI lifecycle helper incorrectly classified
+  the shared PID as a standalone profile PID; direct native socket control avoided
+  that fallback. Serving was confirmed from gateway state after a pending reply.
+- Offline native validation passed using recorded Python **3.14.7**, PTB **22.8**:
+  doctor, profile inference, scoped tool, real PluginManager/factory, `/stats` and
+  source text/caption routing, SQLite intake, supervised reconnect and unload.
+  The historical fixture was adapted in memory for the existing `/stats` handler
+  and synthetic credential; network was blocked and storage temporary. Evidence:
+  `native-validation.{json,log}`. No Hermes wrapper preparation/update was invoked.
+- Read-only live checks passed old/v1 negotiated status for five existing items,
+  operator/bot credential separation, wrong-group denial and additive schema.
+  At least **six** announcement polls returned 200 after scoped reload.
+  Public health/news/weekly/Ghost returned 200; anonymous jobs 401, RSS/sitemap/
+  Content API 404, retired staff workspace 410. Live human receipt/provider quality
+  remains untested. The terminal-notification re-arm limitation below still applies.
+
+Backup preparation encountered missing old CD image-layer metadata and restricted
+datastore file permissions. No incomplete archive was accepted: completed backup
+uses privileged read-only tar streams and archive/dump validation. Prior backend
+image is tagged `epinews-backend:before-acquisition-20261020`; the old CD image
+could not be tagged or committed, so rollback must rebuild it from backed-up source
+and Dockerfile. `renderer-before.py` separately preserves its actual runtime module.
+Partial preflight directories `...-0939`, `...-0944`, `...-0948` are not completed
+backups. Preserve current delivery/recovery barriers on rollback; leave additive
+schema intact. Detailed held/final evidence is in `verification-{held,final}.json`.
+Mac smoke and normal local stacks remain stopped.
+
 ## Telegram acquisition — source/smoke acceptance, 2026-10-20 (SehaRadar-ten.7)
 
 This is not a deployment or production recovery authorization. Shared source:

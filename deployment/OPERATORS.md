@@ -1,5 +1,15 @@
 # SehaRadar operators
 
+## Telegram acquisition — deployed 2026-10-20
+
+`79fd4d1` is deployed on Fayaalink: prospective acquisition retries, bounded
+renderer recovery, negotiated Telegram status and acquisition-only operator
+recovery. Worker/bot resumed with original configuration. Historical **1021/1022
+remain retired/NULL-policy**, and deployment did not recover any job. The known
+terminal Telegram polling re-arm requirement remains. Backup, native multiplexed
+profile controls, verification and rollback caveat:
+[deployment record](FAYAALINK.md#telegram-acquisition--deployed-2026-10-20-seharadar-cus).
+
 ## Public news title hierarchy — deployed 2026-10-19
 
 News-only titles are 24px/700 (21px on ≤575px screens), line-height 1.5;
