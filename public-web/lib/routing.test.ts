@@ -1,0 +1,87 @@
+import { describe, expect, test } from "bun:test"
+import { handleRequest } from "./routing"
+import { readerPath } from "./paths"
+
+const env = { GHOST_CONTENT_API_ORIGIN: "https://origin.seharadar.com", ASSETS: { fetch: async () => new Response("asset") } }
+const request = (path: string, init?: RequestInit) => new Request(`https://seharadar.com${path}`, init)
+describe("readerPath", () => {
+  test("decodes once and maps RSC transport to its trailing-slash page", () => {
+    for (const [input, path, isRsc] of [["/news.rsc", "/news/", true], ["/news/page/2.rsc", "/news/page/2/", true], ["/missing.rsc", "/missing/", true], ["/news%2ersc", "/news/", true], ["/%D8%AE%D8%A8%D8%B1.rsc", "/خبر/", true], ["/news", "/news", false], ["/news/", "/news/", false], ["/", "/", false]] as const) {
+      expect(readerPath(input)).toEqual({ path, isRsc })
+    }
+  })
+  test("rejects malformed escapes, double encoding, backslashes and dot segments", () => {
+    for (const path of ["/%", "/%GG.rsc", "/%FF.rsc", "/news%252ersc", "/news%5c.rsc", "/news\\x.rsc", "/a/../news.rsc", "/a/%2e/news.rsc", "/%2e%2e.rsc", "/..rsc"]) {
+      expect(readerPath(path)).toBeNull()
+    }
+  })
+})
+describe("Worker boundary", () => {
+  test("redirects and retired/private routes retain status without rendering", async () => {
+    for (const [path, code] of [["/", 301], ["/admin/foo", 308], ["/ghost/staff-data/", 410], ["/api/staff/weekly", 410], ["/rss/", 404], ["/members/", 404], ["/tag/private/", 404]] as const) {
+      const r = await handleRequest(request(path), env, async () => { throw Error("unexpected render") })
+      expect(r.status).toBe(code)
+      expect(r.headers.get("cache-control")).toContain("no-store")
+    }
+  })
+  test("uncached HTML and framework navigation, failures remain distinct from missing", async () => {
+    for (const path of ["/news/", "/news.rsc", "/news/page/2.rsc", "/missing.rsc"]) for (const status of [200, 404, 500]) {
+      const r = await handleRequest(request(`${path}?_rsc=1`, { headers: { RSC: "1" } }), env, async () => new Response("body", { status, headers: { "Cache-Control": "public, max-age=86400" } }))
+      expect(r.status).toBe(status === 500 ? 503 : status)
+      expect(r.headers.get("cloudflare-cdn-cache-control")).toBe("no-store")
+    }
+  })
+  test("RSC reserved paths never reach rendering, assets or the origin", async () => {
+    const unexpected = async () => { throw Error("unexpected dispatch") }
+    for (const [path, code] of [["/rss.rsc", 404], ["/search.rsc", 404], ["/ghost.rsc", 404], ["/api.rsc", 404], ["/admin.rsc", 404], ["/tag/other.rsc", 404], ["/ghost/staff-data.rsc", 410], ["/api/staff/weekly.rsc", 410], ["/rss%2ersc", 404]] as const) {
+      const r = await handleRequest(request(path), { ...env, ASSETS: { fetch: unexpected } }, unexpected, unexpected)
+      expect(r.status).toBe(code)
+      expect(r.headers.get("cache-control")).toContain("no-store")
+    }
+  })
+  test("RSC public paths reach the renderer with the original request", async () => {
+    for (const path of ["/news.rsc", "/news/page/2.rsc", "/missing.rsc", "/tag/weekly-newsletter.rsc"]) {
+      const input = request(`${path}?_rsc=1`)
+      let rendered = false
+      const r = await handleRequest(input, env, async req => {
+        rendered = true
+        expect(req).toBe(input)
+        return new Response("virtual render")
+      })
+      expect(rendered).toBe(true)
+      expect(await r.text()).toBe("virtual render")
+    }
+  })
+  test("origin proxy preserves method, cookies, query, upload bytes and manual redirects", async () => {
+    const r = await handleRequest(request("/ghost/api/admin/images/upload/?source=x", { method: "POST", headers: { Cookie: "session=abc", "Content-Type": "application/octet-stream", "X-Forwarded-Host": "evil.test" }, body: "image-bytes" }), env, async () => new Response(), async input => {
+      const req = input as Request
+      expect(req.url).toBe("https://origin.seharadar.com/ghost/api/admin/images/upload/?source=x")
+      expect(req.redirect).toBe("manual")
+      expect(req.headers.get("cookie")).toBe("session=abc")
+      expect(req.headers.get("x-forwarded-host")).toBe("seharadar.com")
+      expect(await req.text()).toBe("image-bytes")
+      return new Response(null, { status: 302, headers: { Location: "https://origin.seharadar.com/ghost/", "Set-Cookie": "session=abc; Secure" } })
+    })
+    expect(r.status).toBe(302)
+    expect(r.headers.get("location")).toBe("https://seharadar.com/ghost/")
+    expect(r.headers.get("set-cookie")).toContain("session=abc")
+  })
+  test("public content versions and asset namespaces go to intended owner", async () => {
+    for (const path of ["/ghost/api/content/posts/", "/ghost/api/v5/content/posts/", "/assets/ghost.js", "/public/ghost.css", "/content/images/a.png", "/api/sources", "/health", "/changedetection/socket.io/"]) {
+      const r = await handleRequest(request(path), env, async () => { throw Error("unexpected render") }, async () => new Response("origin"))
+      expect(await r.text()).toBe("origin")
+    }
+    expect(await (await handleRequest(request("/reader/edition.css"), env, async () => new Response("render"))).text()).toBe("asset")
+  })
+  test("proxy preserves encoded paths and queries rather than the classification path", async () => {
+    const input = request("/ghost/api/content/posts/%D8%AE%D8%A8%D8%B1/?key=a%2Fb&limit=2")
+    const r = await handleRequest(input, env, async () => { throw Error("unexpected render") }, async req => {
+      expect(req.url).toBe("https://origin.seharadar.com/ghost/api/content/posts/%D8%AE%D8%A8%D8%B1/?key=a%2Fb&limit=2")
+      return new Response("origin")
+    })
+    expect(await r.text()).toBe("origin")
+  })
+  test("recursive origins fail unavailable", async () => {
+    expect((await handleRequest(request("/ghost/"), { ...env, GHOST_CONTENT_API_ORIGIN: "https://seharadar.com" }, async () => new Response())).status).toBe(503)
+  })
+})

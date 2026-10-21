@@ -1,4 +1,4 @@
-"""Read-only public-news/internal-tag privacy checks on retained Ghost-only smoke.
+"""Read-only public-news boundaries and Content API checks on retained smoke.
 
 Run in the smoke backend with /checks mounted, existing smoke_state, and the
 isolated GHOST_CONTENT_API_KEY in environment. Never prints either API key.
@@ -94,7 +94,7 @@ def check():
             text = html.unescape(response.text)
             assert 'jev-original-snapshot-' not in text, path
             # Uploaded image filenames historically contain the delivery identity;
-            # public media is allowed, while tag labels/classes/metadata remain private.
+            # public media is allowed; this theme omits tag labels/classes/metadata.
             tag_text = re.sub(r'/content/images/[^\s"\'<>]+', '', text)
             assert all(t['slug'] not in tag_text and t['name'] not in tag_text for t in internal), path
             metadata = re.findall(r'<meta\b[^>]*>', response.text)
@@ -150,33 +150,40 @@ def check():
             assert client.get(UI + '/tag/weekly-newsletter/').status_code == 404
             print('PASS: genuine empty latest weekly page and legitimate HTTP 404 weekly archive; metadata/JSON-LD/shared CSS omit internal tags', flush=True)
 
-        routes = ['posts/' + post['id'] + '/?include=tags', 'posts/?include=tags',
-                  'tags/', 'tags/?filter=visibility:internal']
-        routes += ['tags/slug/' + t['slug'] + '/' for t in internal]
-        routes += ['posts/?filter=tag:' + t['slug'] for t in internal]
-        roots = ['/ghost/api/content', '/ghost/api/content/', '/GHOST/API/CONTENT/',
-                 '/%67host/%61pi/%63ontent/', '/ghost%2fapi%2fcontent/',
-                 '/ghost/api/content%2F', '/ghost/api/content//',
-                 '//ghost//api//content//', '/ghost/api/./content/',
-                 '/ghost/api/admin/../content/', '/ghost/api/%2e/content/',
-                 '/ghost/api/admin/%2e%2e/content/', '/ghost/api/%2563ontent/']
-        roots += ['/ghost/api/' + version + '/content' + suffix
-                  for version in ('v2', 'v3', 'v4', 'canary') for suffix in ('', '/')]
-        roots += ['/ghost/api/%76%32/%63ontent/', '/GHOST/API/V3/CONTENT/',
-                  '/ghost/api/v4%2Fcontent/', '/ghost/api/canary/admin/%2e%2e/content/']
+        # Internal tags may be returned by native Ghost; they are not private.
+        roots = ['/ghost/api/content/'] + ['/ghost/api/' + version + '/content/'
+                 for version in ('v2', 'v3', 'v4', 'canary')]
+        nonpublic = publication.request(client, 'GET', '', params={'filter': 'status:[draft,scheduled]+type:post',
+            'limit': 'all'})
         checked = 0
-        for method in ('GET', 'HEAD', 'POST', 'OPTIONS'):
-            for root in roots:
-                variants = [root] if not root.endswith('/') else [root + r for r in routes]
-                for path in variants:
-                    separator = '&' if '?' in path else '?'
-                    # raw_path preserves dot segments and percent escapes on the wire.
-                    url = httpx.URL(UI).copy_with(raw_path=(path + separator + 'key=' + key).encode())
-                    response = client.request(method, url)
-                    assert response.status_code == 404, (method, path, response.status_code)
-                    assert 'jev-original-snapshot-' not in response.text, path
+        for root in roots:
+            for hidden in nonpublic:
+                response = client.get(UI + root + 'posts/slug/' + hidden['slug'] + '/', params={'key': key})
+                assert response.status_code == 404, ('Nonpublic Content API lookup', hidden['status'], response.status_code)
+            response = client.get(UI + root + 'posts/slug/epinews-missing-content-api-fixture/', params={'key': key})
+            assert response.status_code == 404, 'Missing/deleted identities are not fabricated'
+            for tail in ['posts/' + post['id'] + '/', 'posts/slug/' + post['slug'] + '/']:
+                response = client.get(UI + root + tail, params={'key': key, 'include': 'tags,authors'})
+                assert response.status_code == 200, ('Content API lookup', root, response.status_code)
+                assert response.json()['posts'][0]['id'] == post['id']
+                checked += 1
+            for tag_filter, expected in [('tag:weekly-newsletter', issues), ('tag:-weekly-newsletter', individuals)]:
+                page, found = 1, set()
+                while page:
+                    response = client.get(UI + root + 'posts/', params={'key': key, 'include': 'tags',
+                        'filter': tag_filter, 'limit': 2, 'page': page, 'order': 'published_at desc'})
+                    assert response.status_code == 200, ('Content API listing', root, response.status_code)
+                    data = response.json()
+                    ids = {p['id'] for p in data['posts']}
+                    assert not found & ids, 'Pagination repeats identities'
+                    found.update(ids)
+                    page = data['meta']['pagination']['next']
                     checked += 1
-        print(f'PASS: {checked} Content API includes/listings/slug/filter, encoded/case/slash/dot requests; GET/HEAD/POST/OPTIONS denied', flush=True)
+                    assert checked < 10000, 'Pagination must terminate'
+                assert found == {p['id'] for p in expected}, 'Only currently published posts match the weekly filter'
+            assert client.get(UI + root + 'posts/').status_code in (401, 403)
+            assert client.post(UI + root + 'posts/', params={'key': key}, json={'posts': []}).status_code >= 400
+        print(f'PASS: {checked} native Content API published lookups, weekly filters and pagination; missing keys and mutations rejected', flush=True)
 
         _, admin_key, origin = publication.configuration()
         response = client.get(UI + '/ghost/api/admin/posts/' + post['id'] + '/',

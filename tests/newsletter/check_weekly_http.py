@@ -1,4 +1,4 @@
-"""Read-only route checks against the normal stack; no content or session writes."""
+"""Read-only route checks against isolated smoke; no content or session writes."""
 import os
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -9,7 +9,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-origin = os.getenv("EPINEWS_TEST_ORIGIN", "http://localhost:8080")
+origin = os.getenv("EPINEWS_TEST_ORIGIN", "http://localhost:19080")
 client = build_opener(NoRedirect)
 
 
@@ -37,11 +37,11 @@ assert '<h1 class="single-title">اخبار</h1>' in body
 assert 'private, no-store' in headers['Cache-Control']
 for route in ["/rss/", "/sitemap.xml", "/sitemap-posts.xml", "/llms.txt", "/llms-full.txt",
               "/p/preview-token/", "/tag/health/", "/author/editor/", "/page/2/",
-              "/not-a-published-issue/", "/members/api/site/",
-              "/ghost/api/content/posts/", "/ghost/api/v2/content/posts/",
-              "/ghost/api/v3/content/posts/", "/ghost/api/v4/content/posts/",
-              "/ghost/api/canary/content/posts/", "/GHOST/API/v3/CONTENT/posts/"]:
+              "/not-a-published-issue/", "/members/api/site/"]:
     assert read(route)[0] == 404, route
+for root in ["/ghost/api/content/", "/ghost/api/v2/content/", "/ghost/api/v3/content/",
+             "/ghost/api/v4/content/", "/ghost/api/canary/content/"]:
+    assert read(root + "posts/")[0] in (401, 403), 'Native Content API requires a reader key'
 for route in ["/ghost/staff-weekly/", "/ghost/staff-data/", "/ghost/staff-preview/article/",
               "/ghost/staff-weekly/data?page=1", "/api/staff/weekly"]:
     for cookie in [None, "ghost-admin-api-session=forged; ghost-admin-toolbar=forged"]:
@@ -52,4 +52,4 @@ for route in ["/admin", "/admin/", "/admin/deep/link", "/admin/assets/main.js"]:
 assert read("/ghost/")[0] == 200
 assert read("/health")[0] == 200
 assert read("/assets/built/screen.css")[0] == 200
-print("Live anonymous routing: permanent root redirect to news, three public tabs, news feed, latest-only weekly page, retired staff/preview, blocked discovery/content APIs, admin redirects, shared assets and health passed")
+print("Live anonymous routing: permanent root redirect to news, three public tabs, news feed, latest-only weekly page, retired staff/preview, blocked discovery, native Content API key validation, admin redirects, shared assets and health passed")

@@ -81,6 +81,8 @@ services:
       - .env.local
     environment:
       NODE_ENV: production
+      # Native Ghost info request logs include Content API query keys.
+      logging__level: warn
       url: ${GHOST_PUBLIC_URL:-http://localhost:8080}
       database__client: mysql
       database__connection__host: ghost-db

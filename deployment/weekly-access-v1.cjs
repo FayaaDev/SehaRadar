@@ -22,13 +22,24 @@ function createAccess({Post}) {
             res.set('X-Robots-Tag', 'noindex, nofollow');
             return res.sendStatus(410);
         }
-        // Never expose content through API versions, RSS, sitemap, search, member
-        // endpoints, preview tokens, short URLs, AMP, or arbitrary theme listings.
-        if (/^\/ghost\/api\/(?:v\d+\/|canary\/)?content(?:\/|$)/.test(route)) return res.sendStatus(404);
+        if (/^\/ghost\/api\/(?:v\d+\/|canary\/)?content(?:\/|$)/.test(route)) {
+            // Express 4 has parsed req.query already; keep it for native auth/filtering.
+            // Ghost's request-error serializer logs both URL strings verbatim.
+            for (const field of ['url', 'originalUrl']) {
+                req[field] = req[field].replace(/([?&])([^=&#]+)=[^&#]*/g, (match, separator, name) => {
+                    try {
+                        if (decodeURIComponent(name).toLowerCase() === 'key') return `${separator}${name}=[REDACTED]`;
+                    } catch {}
+                    return match;
+                });
+            }
+        }
+        // Ghost owns Content API published reads and native Admin authentication.
         if (/^\/ghost(?:\/|$)/.test(route)) return next();
         if (/^\/(?:assets|public|content\/images|content\/media|content\/files)(?:\/|$)/.test(route) || route === '/favicon.ico') return next();
         noStore(res);
         if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404);
+        // Keep feeds, discovery, membership and preview routes unavailable.
         if (/^\/(?:rss|sitemap[^/]*|llms[^/]*|robots\.txt|p|r|members|email|unsubscribe|search)(?:\/|$)/.test(route)) return res.sendStatus(404);
         if (route === '/') return res.redirect(301, '/news/');
         if (route === '/weekly-newsletter/' || /^\/news\/(?:page\/[1-9]\d*\/)?$/.test(route) || /^\/tag\/weekly-newsletter\/(?:page\/[1-9]\d*\/)?$/.test(route)) return next();

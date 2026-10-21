@@ -1,16 +1,91 @@
 # Cloudflare frontend migration plan
 
-Status: production deployed 2026-10-22 (2026-10-21 UTC), `SehaRadar-8siq.6`.
-The user explicitly approved production and skipped further staging. Existing
-`public-web/` implementation was reused from `.worktrees/cloudflare-reader`;
-the only new reader-source change was its production Worker route.
-Worker `seharadar-reader` version `0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd` serves
-`seharadar.com/*`, with `/kanban` and `/kanban/*` excluded to preserve Hermes.
-Origin is `https://origin.seharadar.com`; Ghost's canonical URL is unchanged.
-Live route/content/media/authentication checks passed. The original capacity
-failure and deferred visual checks remain recorded, not passing acceptance.
-See `deployment/FAYAALINK.md` for the deployed state and route-only rollback.
-The sections below retain the original migration plan.
+## Production update — 2026-10-22 (2026-10-21 UTC)
+
+User explicitly approved production and skipped further staging (`SehaRadar-8siq.6`).
+The existing reader is live on `seharadar.com/*`, excluding `/kanban` and
+`/kanban/*`. Worker `seharadar-reader` version
+`0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd` reads `https://origin.seharadar.com`.
+Only its production route was added to reader source; existing origin API/logging
+changes were deployed. Live route/content/media/authentication checks passed.
+The prior capacity failure and deferred visual checks remain unresolved; the
+historical release-blocked notes below precede this explicit production approval.
+All local smoke services are stopped, worker Created. See `deployment/FAYAALINK.md`.
+
+Final cleanup: the reader/failure-reader, smoke UI, Ghost and MySQL services
+started for this work are stopped with their data retained. The pre-existing
+smoke backend/PostgreSQL services were left running; the smoke worker remains
+Created. The staging tunnel is stopped. Bead `SehaRadar-8siq` remains blocked
+on release acceptance; the implementation and verified tooling are retained.
+
+Status: independent reader implemented; approved isolated edge staging exercised,
+2026-10-21. **Capacity gate failed; production cutover remains blocked.**
+
+## Current evidence and handoff — 2026-10-21
+
+The independent `public-web/` reader uses uncached dynamic vinext rendering,
+request-scoped Ghost reads and a static `ASSETS` fast path. Ghost-edited content,
+SEO/social metadata, images and captions are preserved. See
+[reader operations](public-web/README.md) for the actual standalone smoke Compose
+and Docker checks. Evidence below is retained locally in ignored
+`public-web/evidence/`; it is not committed acceptance material.
+
+- Latest approved staging: `https://seharadar-reader-staging.drfayaa.workers.dev`,
+  version `8ac0fd08-8db5-4b4b-982b-1f86ab00c38a`. The temporary smoke tunnel is
+  stopped intentionally; fresh edge requests return **uncached 503**. Source staging
+  origin is reset to empty. `origin.seharadar.com` is the user-confirmed eventual
+  production origin; no production DNS, origin configuration or routing changed.
+- `lifecycle.json` and `edge-lifecycle.json`: all **16 lifecycle checks** passed
+  locally and at edge, with **202 created/deleted fixtures per run**, no cleanup
+  errors and unchanged existing posts. `edge-revision-final.json` adds **14** latest-
+  revision metadata/caption/status checks and same-version outage/recovery checks
+  for six cases per stage. Final missing HTML/RSC responses are 404 after framework
+  redirects; outages remain 503. Real published Arabic-slug handling is unverified:
+  Ghost transliterates Admin-created slugs and rejects tested Arabic Content API
+  paths with 422; percent-encoded saved ASCII slugs work.
+- `persistence-routes-logredaction.json`: recreation preserved all **99 MySQL
+  tables' schemas, checksums and row counts**, settings and **104 media files**;
+  **20/20 route checks** passed. Nginx counts verified one Content API call per
+  page. Initial invalid-key logging failure in that report was subsequently fixed;
+  latest edge probes found neither key in Ghost/UI logs, and Worker telemetry
+  confirmed query-string redaction. `outage-log-privacy.json` separately verifies
+  200 → 502 → 200 origin recovery with no query/key leakage; its global unchanged-
+  container assertion **did not pass** because an independent non-target
+  `newsroom-smoke-ui-1` start was observed.
+- `capacity-final.json`: local five-minute run completed **29,935** requests,
+  **99.775 RPS**, zero errors, p95 **147.479 ms**, p99 **296.634 ms**; **65 skipped
+  arrival slots mean strict 100 RPS failed**. The separate 30-second media mix
+  also missed the rate gate; 68-byte image fixtures do not establish media capacity.
+- `edge-final.json`: original five-minute edge run had **30,170/30,265 errors
+  (99.686%)**, predominantly transport timeouts, p95 **10,002 ms**; only **399**
+  Worker invocations were observed. Most offered requests never reached the Worker;
+  observed Worker wall times also show slow edge-to-origin/return transport.
+  Exact bottleneck remains unresolved. Latest revision's bounded 1/5/20-RPS probes
+  each returned **20/20 successful pages**, one origin read each, but the 20-RPS
+  probe's p95 was **4,221 ms**. These are diagnostics, not sustained gate passes.
+- Final production-like Docker build passed at **2026-10-21T17:21Z**: strict
+  TypeScript, **39 Bun tests passed / 772 assertions**, and Vite SSR build. Docker
+  config image ID:
+  `sha256:39d5536ed9d23c5ca98d4c2c3e7ee8f4d22fcda3e8ff990e3a58e4a21c5f15fe`.
+  This includes the full reader source with SEO, thumbnails, captions and the RSC
+  path-decode fix. Existing staging version/metadata above remain unchanged;
+  subsequent changes were test-only. Only affected boundaries and reader-focused
+  checks ran; **the full application backend suite was not rerun**.
+- Initial screenshots exposed a navigation issue subsequently fixed in source,
+  without final visual verification. After the Ego session disappeared, the user
+  explicitly chose **“Leave visual check pending”**. Final **1440/390px thumbnail,
+  navigation and caption inspection is user-deferred**, not a browser pass.
+- Workers Paid account plan confirmed by read-only inspection. Successful sustained
+  workload CPU/cost and production-origin capacity remain unverified.
+  Proxy unit coverage and the 20 routes do not verify live-edge native login,
+  actual 50 MiB upload, Telegram, or ChangeDetection WebSocket round trips. Effective
+  nginx `50m` and the edge plan's 100 MB request limit were confirmed.
+
+Parent `SehaRadar-8siq` remains pending capacity; this is not a completion claim.
+Production handoff remains conditional on the gates below and explicit approval.
+Persist logging configuration and versioned mounts in the production overlay;
+independently verify separate-origin Tunnel/Caddy routing and trusted host/protocol
+forwarding before cutover. No production operation is authorized by this record.
 
 ## Agreed direction
 
@@ -24,8 +99,9 @@ Fayaalink. Use Ghost's public, read-only Content API as the publication source.
 - New requests read current published Ghost content. Publishing, editing,
   unpublishing and deletion must be reflected within two minutes under healthy
   upstream conditions; already-open tabs need not refresh automatically.
-- Target 100 public page requests/second, verified by load testing rather than
-  assumed from Cloudflare hosting.
+- Confirmed 2026-10-21: 100 public page requests/second for 5 minutes, with
+  p95 ≤ 2 seconds, p99 ≤ 5 seconds and errors ≤ 0.1%, verified by staging load
+  testing rather than assumed from Cloudflare hosting. No passing run is claimed.
 - Internal Ghost tags are not private, per the user's clarification. Opening the
   public Content API is intentional; the reader may omit tags it does not display.
 - Preserve the current public design, canonical domain and article URLs.
@@ -73,8 +149,9 @@ never confused with an Admin key or backend operator token.
 ### Origin routing
 
 Establish a separate origin hostname through the existing Tunnel/Caddy path,
-proposed `origin.seharadar.com`, that reaches Fayaalink without routing back into
-the frontend Worker. Confirm the final hostname before configuring DNS.
+`origin.seharadar.com`, confirmed by the user on 2026-10-21, that reaches Fayaalink
+without routing back into the frontend Worker. Production DNS configuration and
+cutover still require explicit approval; hostname confirmation does not authorize them.
 
 Keep Ghost's canonical public origin `https://seharadar.com`. Configure trusted
 host/protocol forwarding explicitly and verify that Ghost does not redirect
@@ -175,14 +252,16 @@ Acceptance coverage:
 
 ### 4. Capacity and cost gate
 
-Run a controlled 100 page requests/second staging test with no application
-caching, using a representative mix of listing pages, popular/repeated articles,
-distinct articles and weekly issues. Include a separate media-inclusive scenario.
-Check whether client navigation produces additional server requests.
+Confirmed by the user on 2026-10-21: run a controlled 100 page requests/second
+staging test for 5 minutes with p95 ≤ 2 seconds, p99 ≤ 5 seconds and errors
+≤ 0.1%. Use no application caching and a representative mix of listing pages,
+popular/repeated articles, distinct articles and weekly issues. Include a separate
+media-inclusive scenario. Check whether client navigation produces additional
+server requests. These are confirmed thresholds, not evidence of a passing run.
 
 Record sustained duration, p50/p95/p99 latency, errors, Worker CPU and request
-counts, Ghost/API calls, origin CPU/memory/database load and bandwidth. Agree
-latency/error acceptance thresholds before the run. Measure rather than assume
+counts, Ghost/API calls, origin CPU/memory/database load and bandwidth. Use the
+confirmed latency/error acceptance thresholds above. Measure rather than assume
 that 100 browser visits equal 100 Worker invocations or 100 origin reads.
 
 Uncached rendering keeps Fayaalink in the reader request path. Origin outages

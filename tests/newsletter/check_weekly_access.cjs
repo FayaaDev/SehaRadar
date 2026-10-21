@@ -30,7 +30,7 @@ const Post = {
 const access = createAccess({Post, authenticate(req, res, next) {if (active) req.user = {}; next();},
     verified: async () => verified, workspace: 'workspace'});
 async function request(route, method = 'GET', query = {}) {
-    const req = {path: route, url: route, method, query};
+    const req = {path: route.split('?')[0], url: route, originalUrl: route, method, query};
     const res = {code: 200, headers: {}, set(k, v) {this.headers[k] = v; return this;},
         setHeader(k, v) {this.headers[k] = v;}, status(code) {this.code = code; return this;},
         sendStatus(code) {this.code = code;}, send(body) {this.body = body;},
@@ -43,7 +43,35 @@ async function request(route, method = 'GET', query = {}) {
     for (const route of ['/rss/', '/sitemap.xml', '/sitemap-posts.xml', '/llms.txt', '/llms-full.txt', '/p/token/', '/article/amp/', '/tag/health/', '/author/editor/', '/page/2/', '/members/api/site/', '/r/short/', '/article/edit/', '/article/?preview=1', '/%2e%2e/article/', '/article%252f/', '/%zz/']) {
         assert.equal((await request(route)).res.code, 404, route);
     }
-    for (const route of ['/ghost/api/content/posts/', '/GHOST/API/v5/CONTENT/posts/', '/ghost/api/canary/content/posts/']) assert.equal((await request(route)).res.code, 404);
+    const beforeContent = queries;
+    for (const root of ['/ghost/api/content/', '/ghost/api/v2/content/', '/ghost/api/v3/content/', '/ghost/api/v4/content/', '/GHOST/API/v5/CONTENT/', '/ghost/api/canary/content/', '/%67host/%61pi/%63ontent/']) {
+        for (const tail of ['posts/', 'posts/slug/article/', 'tags/']) {
+            for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+                assert((await request(root + tail, method, {key: 'reader-key', include: 'tags'})).res.next,
+                    'Content API methods reach native Ghost routing/authentication');
+            }
+        }
+    }
+    assert.equal(queries, beforeContent, 'Content API bypasses frontend post classification');
+    for (const root of ['/ghost/api/content/', '/ghost/api/v2/content/', '/ghost/api/v3/content/', '/ghost/api/v4/content/', '/GHOST/API/v5/CONTENT/', '/ghost/api/canary/content/', '/%67host/%61pi/%63ontent/']) {
+        const query = {key: ['reader-key', 'duplicate-key'], include: 'tags', filter: 'tag:news'};
+        const route = root + 'posts/?key=reader-key&include=tags&%6b%65%79=duplicate-key&KEY=upper-key&%4B%45%59=encoded-upper&filter=tag%3Anews&monkey=keep';
+        const {req, res} = await request(route, 'GET', query);
+        assert(res.next);
+        assert.strictEqual(req.query, query, 'native auth/filtering keep the already-parsed query');
+        assert.deepEqual(req.query.key, ['reader-key', 'duplicate-key']);
+        const redacted = root + 'posts/?key=[REDACTED]&include=tags&%6b%65%79=[REDACTED]&KEY=[REDACTED]&%4B%45%59=[REDACTED]&filter=tag%3Anews&monkey=keep';
+        assert.equal(req.url, redacted);
+        assert.equal(req.originalUrl, redacted);
+        const single = await request(root + 'posts/?key=reader-key', 'GET', {key: 'reader-key'});
+        assert.equal(single.req.query.key, 'reader-key', 'native single-key authentication retains its credential');
+    }
+    for (const route of ['/ghost/api/admin/posts/?key=admin-key', '/ghost/?key=admin-key']) {
+        const {req, res} = await request(route);
+        assert(res.next);
+        assert.equal(req.url, route, 'Admin URLs are unchanged');
+        assert.equal(req.originalUrl, route);
+    }
     for (const route of ['/ghost/', '/ghost/api/admin/posts/', '/assets/built/screen.css', '/content/images/logo.png', '/content/media/video.mp4']) assert((await request(route)).res.next, route);
     for (const route of ['/ghost/staff-weekly/', '/ghost/staff-data/', '/ghost/staff-preview/article/']) {
         assert.equal((await request(route)).res.code, 410);

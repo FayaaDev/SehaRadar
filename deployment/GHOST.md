@@ -140,8 +140,24 @@ The sample loopback SMTP host intentionally provides no delivery service. For is
 
 ## Routes and trusted origin
 
-The table records the current contract. Local public-news acceptance is recorded
-above; full admin-retirement acceptance remains pending.
+**Reader staging/logging update — 2026-10-21:** Content API access and the independent
+reader have been exercised in isolated smoke/approved edge staging, not production.
+See [`../CF.MD`](../CF.MD) for exact results and blocked capacity acceptance; the
+phase-1 source-only wording below describes the earlier checkpoint.
+Ghost uses `logging__level=warn` plus versioned middleware that redacts query-key
+values in logged request URLs while preserving `req.query` for native validation.
+Nginx uses a server-scoped query-free access logger; Content API locations alone
+disable native error logging because upstream diagnostics expose full URLs.
+Status diagnostics remain in redacted access logs; other error logs remain active.
+Workers observability uses `redact_query_string: true`. Any approved production
+overlay must persist these settings and middleware/config mounts, plus separately
+verified origin Tunnel/Caddy routing and trusted canonical host/protocol forwarding.
+Do not infer live-edge login or actual 50 MiB upload acceptance from proxy tests or
+the confirmed nginx `50m` / edge-plan 100 MB limits.
+
+The table records the source contract. **Content API phase 1 is source-only,
+not deployed (2026-10-21, `SehaRadar-8siq`, `CF.MD`).** Local public-news
+acceptance is recorded above; full admin-retirement acceptance remains pending.
 
 | Path | Target |
 | --- | --- |
@@ -151,7 +167,7 @@ above; full admin-retirement acceptance remains pending.
 | `/ghost/…` | Ghost dashboard/Admin API; Ghost staff/integration authentication |
 | `/ghost/staff-weekly/`, its data paths, `/ghost/staff-data/`, `/ghost/staff-preview/{slug}/`, `/api/staff/weekly` | Retired unconditionally with 410; no active workspace mounting |
 | `/ghost/epinews-feedback/{postid}/` | GET/POST; native verified staff session and native post-edit authorization; saved managed drafts only; strict same-origin small JSON writes; private/no-store |
-| `/ghost/api/content`, `/ghost/api/content/…`, `/ghost/api/vN/content/…`, `/ghost/api/canary/content/…` | 404 at nginx, including normalized/encoded paths and case variants |
+| `/ghost/api/content/…` and supported `/ghost/api/vN/content/…`, `/ghost/api/canary/content/…` equivalents | Public read-only Content API forwarded to native Ghost; reader-key validation and published-content semantics (source-only, not deployed) |
 | `/` | Ghost latest published `weekly-newsletter` issue by `published_at desc`; empty/error states |
 | `/news/` | First public tab «اخبار»: newest published Ghost posts excluding `weekly-newsletter`, by publication date then most recent Ghost update on that date |
 | `/weekly-newsletter/` | 302 to `/`; no Ghost landing Page required |
@@ -164,7 +180,7 @@ above; full admin-retirement acceptance remains pending.
 
 Nginx derives forwarded host and protocol from validated `GHOST_PUBLIC_URL`, never incoming forwarding headers. Include the public port for local testing. A TLS edge must restrict accepted hostnames, redirect HTTP to HTTPS, and proxy to the loopback UI listener. Ghost upload limit is 50 MiB; EpiNews requests remain 128 KiB. Admin CSP is not imposed on Ghost's inline scripts, Admin application or search assets. Do not add a server-wide restrictive CSP without checking Ghost.
 
-Internal Ghost tags are **not a Content API privacy boundary**: includes, tag listings and filters can expose their values or membership. Both managed themes replace `post_class` and tag-bearing `body_class` rendering with public-tag-only partials preserving the existing layout, route and font classes. The public nginx boundary denies the entire Content API subtree; staff dashboard and authenticated Admin API remain available. Public themes render server-side without Content API access. Ghost's bundled search may request Content API and receives 404 at this boundary; do not reopen it to restore that client feature. Keep Ghost's port private on the Docker network, with no alternate public proxy or port bypassing nginx. Admin API intentionally retains the native internal tags for staff and integration reconciliation. Rebuild/recreate Ghost and UI to apply both halves of this boundary to existing volumes; never edit the installed volume theme.
+Internal Ghost tags are **no longer considered private**, as approved in `CF.MD`: Content API includes, tag listings and filters may expose values or membership. Existing managed themes omit these tags for presentation; the reader may likewise omit undisplayed tags. Source nginx and Ghost middleware now forward Content API requests to native Ghost rather than denying them. Native key validation and published-content semantics remain authoritative; drafts, scheduled, unpublished and deleted posts remain unavailable publicly. Admin authentication, retired staff routes and the existing feeds/search/sitemap/member/preview restrictions remain. Opening Content API does not enable Ghost search UI. Keep Ghost's port private on the Docker network. This policy supersedes historical tag-privacy and Content API denial records; **source-only, not deployed**. Deployment still requires separate approval and rebuilding/recreating affected Ghost/UI services from versioned sources, never editing installed volume themes.
 
 Existing installations may still activate the legacy `manfath-newsroom` Edition derivative. `deployment/legacy-privacy-v1.cjs` is an idempotent startup compatibility overlay for that persisted theme only: it replaces native post/body class helper uses and adds two namespaced public-safe partials sourced from bundled Edition. It retains the installed theme, custom edits, CSS, fonts, provenance and active-theme setting; it does not copy SehaRadar over Manfath. Unsupported helper arguments or conflicting partials fail startup instead of silently retaining a leak or overwriting custom content. Back up the original theme ZIP/hash manifest before rollout. Recreating Ghost reapplies the versioned overlay to the existing volume; rolling back only the image does not restore modified templates, so recover the original theme from the coherent content backup if a full rollback is authorized.
 
@@ -174,8 +190,8 @@ root/post templates and fixed two-tab navigation into `edition-epinews-ea97608`,
 `epinews` and `manfath-newsroom`. The locally deployed update adds `/news/`, public
 published-news URLs and three-tab navigation, preserving active-theme selection
 and identity.
-The Ghost middleware runs before API/frontend routers; nginx separately blocks
-Content API and proxies staff data. Both layers are needed. Update versioned sources
+The Ghost middleware runs before API/frontend routers; nginx proxies Ghost APIs
+and staff data. Both layers retain their other boundaries. Update versioned sources
 and rebuild/recreate Ghost/UI; do not patch installed themes or Ghost code manually.
 
 `deployment/legacy-branding-v1.cjs` replaces the legacy theme's visible footer with EpiWeeks, removes its former TikTok link, and supplies the approved circular logo for missing-image/logo fallbacks. Startup reapplies this overlay without replacing the layout or Ghost's uploaded publication logo. Unknown template anchors fail before template writes. Back up the installed theme before rollout; restoring the old image alone does not undo persisted template edits. Check replacement, idempotency and conflict protection using the smoke Ghost image with `docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml run --rm --no-deps --entrypoint node -v "$PWD/tests/newsletter:/checks:ro" ghost /checks/check_legacy_branding.cjs`.

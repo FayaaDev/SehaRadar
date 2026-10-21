@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.vinext/
+.next/
+next-env.d.ts
+.dev.vars*
+worker-configuration.d.ts
+evidence/
