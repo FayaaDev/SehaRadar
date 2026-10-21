@@ -5,7 +5,8 @@
 User explicitly approved production and skipped further staging (`SehaRadar-8siq.6`).
 The existing reader is live on `seharadar.com/*`, excluding `/kanban` and
 `/kanban/*`. Worker `seharadar-reader` version
-`0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd` reads `https://origin.seharadar.com`.
+`2338c7d5-5d34-4e6d-a9c6-367d49d567e5` reads `https://origin.seharadar.com`.
+Reader source is merged/pushed on `main` at `1eb0c19` and redeployed from that commit.
 Only its production route was added to reader source; existing origin API/logging
 changes were deployed. Live route/content/media/authentication checks passed.
 The prior capacity failure and deferred visual checks remain unresolved; the

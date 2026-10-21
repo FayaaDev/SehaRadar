@@ -1,5 +1,23 @@
 # EpiNews on FayaaLink
 
+## Cloudflare reader merged and redeployed — 2026-10-22 (SehaRadar-8siq.7)
+
+Committed reader as `649f1ff`, merged/pushed `main` at `1eb0c19`, preserving
+`PhysicalChangesv2`. Production canonical checkout fast-forwarded to `1eb0c19`;
+its prior manually deployed files were retained in a named Git stash.
+Docker typecheck, 39 Bun tests/772 assertions, Ghost route-boundary check and
+production build passed. Redeployed Worker version
+`2338c7d5-5d34-4e6d-a9c6-367d49d567e5` with deployment message `1eb0c19`.
+Live public/article/media/API/auth/CD/Kanban/status/log-privacy checks passed;
+eight EpiNews services remain running, healthy where checked. No origin service
+recreation was needed. Capacity and deferred acceptance checks remain unresolved.
+Evidence: worktree `public-web/evidence/release-main-1eb0c19-verify.json`.
+
+Wrangler recreated the reader route as `3944951aeb934781824e0d4adf2ce0cb`.
+For rollback, always look up the current route matching **`seharadar.com/*` and
+script `seharadar-reader`**, then delete only that route. Keep both unassigned
+Kanban exclusions. Route IDs from earlier deployments below are historical.
+
 ## Cloudflare public reader — deployed 2026-10-22 (SehaRadar-8siq.6)
 
 User explicitly authorized production and skipping further staging. Reused the

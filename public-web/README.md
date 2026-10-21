@@ -1,7 +1,7 @@
 # Public reader
 
 **Production deployed 2026-10-22:** `seharadar-reader` version
-`0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd` serves `seharadar.com/*` using
+`2338c7d5-5d34-4e6d-a9c6-367d49d567e5` (merged source `1eb0c19`) serves `seharadar.com/*` using
 `https://origin.seharadar.com`. Keep the unassigned `/kanban` and `/kanban/*`
 Worker route exclusions. User approved production and skipped further staging;
 the historical capacity failure and deferred checks below remain unresolved.
