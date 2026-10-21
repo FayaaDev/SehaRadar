@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seharadar-reader-local",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-21",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_first": false, "not_found_handling": "none" },
+  "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": true } },
+  "secrets": { "required": ["GHOST_CONTENT_API_KEY"] },
+  "vars": { "GHOST_CONTENT_API_ORIGIN": "http://ui:8080", "GHOST_ALLOW_LOCAL_ORIGIN": "true" },
+  "env": {
+    "staging": {
+      "name": "seharadar-reader-staging",
+      "workers_dev": true,
+      "vars": { "GHOST_CONTENT_API_ORIGIN": "", "GHOST_ALLOW_LOCAL_ORIGIN": "false" }
+    },
+    "production": {
+      "name": "seharadar-reader",
+      "workers_dev": false,
+      "routes": [{ "pattern": "seharadar.com/*", "zone_name": "seharadar.com" }],
+      "vars": { "GHOST_CONTENT_API_ORIGIN": "https://origin.seharadar.com", "GHOST_ALLOW_LOCAL_ORIGIN": "false" }
+    }
+  }
+}

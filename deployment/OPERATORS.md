@@ -1279,3 +1279,29 @@ Blocked/changed stories do not prevent processing other selected IDs. Resume mak
 one attempt per ID and can return pending/failed/blocked outcomes; command success
 does not mean all handoffs completed. Assessment deferral and retry backoff may
 require a later resume. These commands do not authorize rollout.
+
+## Cloudflare reader Content API policy — source-only, not deployed
+
+**2026-10-21 staging supersession:** the reader and Content API changes are now
+verified in isolated smoke/approved edge staging, with production unchanged.
+Capacity remains blocked; final browser/build/test results remain pending the main
+agent's report. See [`../CF.MD`](../CF.MD) and
+[`../public-web/README.md`](../public-web/README.md) for evidence and standalone
+Docker commands. Persist Ghost `logging__level=warn` and query-key redaction
+middleware, nginx's server-scoped query-free access logger and Content-API-only
+native error-log suppression, and Worker `redact_query_string: true` in any approved
+rollout. Redacted access logs retain failure status diagnostics. Production overlay
+mounts and separate-origin Tunnel/Caddy/trusted-host forwarding require explicit
+verification; this is a handoff, not deployment instructions. Live-edge native
+login, 50 MiB upload, Telegram and ChangeDetection WebSocket round trips remain
+unverified. Earlier source-only checkpoint follows.
+
+2026-10-21 (`SehaRadar-8siq`, `CF.MD`): source nginx and Ghost middleware allow
+public read-only `/ghost/api/content/*` and supported versioned equivalents.
+Ghost validates the Content API reader key and exposes currently published content;
+drafts, scheduled, unpublished and deleted posts remain unavailable publicly.
+Internal tags are no longer considered private; a reader may omit undisplayed tags.
+Admin API/staff authentication, operator Bearer authentication, retired staff 410s,
+and feeds/search/sitemap/member/preview restrictions remain. A Content API key is
+not an Admin API key or operator credential. This source change is not a rollout;
+production deployment and smoke service recreation require separate coordination.

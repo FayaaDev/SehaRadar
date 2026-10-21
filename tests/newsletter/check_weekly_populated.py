@@ -223,10 +223,7 @@ def run():
 
         denied = ['/rss/', '/sitemap.xml', '/sitemap-posts.xml', '/sitemap-pages.xml',
                   '/sitemap-tags.xml', '/sitemap-authors.xml', '/robots.txt', '/llms.txt', '/llms-full.txt',
-                  '/tag/health/', '/page/2/', '/members/api/site/', '/ghost/api/content/posts/',
-                  '/ghost/api/v2/content/posts/', '/ghost/api/v3/content/posts/',
-                  '/ghost/api/v4/content/posts/', '/ghost/api/canary/content/posts/',
-                  '/GHOST/API/v3/CONTENT/posts/', '/ghost/api/content/posts/?key=smoke&include=tags,authors']
+                  '/tag/health/', '/page/2/', '/members/api/site/']
         for post in articles:
             denied += ['/p/' + post['uuid'] + '/',
                        '/' + post['slug'] + '/amp/', '/r/' + post['id'] + '/']
@@ -243,7 +240,10 @@ def run():
         for route in private:
             for cookie in ['', 'ghost-admin-api-session=forged; ghost-admin-toolbar=forged']:
                 assert anon.get(base + route, headers={'Cookie': cookie}).status_code == 410, route
-        print(f'PASS: anonymous privacy with {len(articles)} published articles; token/AMP/short URLs, tags/authors, feeds/sitemaps, Content APIs and exports denied; staff workspace retired', flush=True)
+        for root in ['/ghost/api/content/', '/ghost/api/v2/content/', '/ghost/api/v3/content/',
+                     '/ghost/api/v4/content/', '/ghost/api/canary/content/']:
+            assert anon.get(base + root + 'posts/').status_code in (401, 403), 'Native reader-key validation'
+        print(f'PASS: anonymous privacy with {len(articles)} published articles; token/AMP/short URLs, tags/authors, feeds/sitemaps and exports denied; native Content API key validation; staff workspace retired', flush=True)
 
         # Known disposable credentials belong only to the guarded existing smoke-owner fixture.
         password = re.search(r"password.hash\('([^']+)'\)", Path('/checks/ghost_owner_fixture.cjs').read_text())[1]

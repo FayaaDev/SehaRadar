@@ -1,0 +1,35 @@
+{
+  "name": "seharadar-public-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.0",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "vite build",
+    "build:staging": "CLOUDFLARE_ENV=staging vite build",
+    "build:production": "CLOUDFLARE_ENV=production vite build",
+    "start": "wrangler dev --local --config dist/server/wrangler.json --ip 0.0.0.0 --port 3000",
+    "test": "bun test lib",
+    "typecheck": "tsc --noEmit",
+    "dry-run": "wrangler deploy --dry-run --config dist/server/wrangler.json"
+  },
+  "dependencies": {
+    "next": "16.3.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "sanitize-html": "2.18.1",
+    "vinext": "1.2.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.0.0",
+    "@types/bun": "^1.4.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/sanitize-html": "^2.16.2",
+    "@vitejs/plugin-rsc": "latest",
+    "typescript": "^5.0.0",
+    "vite": "^8.0.0",
+    "wrangler": "^4.151.1"
+  }
+}

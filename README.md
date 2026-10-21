@@ -1,5 +1,10 @@
 # EpiNews
 
+**Cloudflare public reader — isolated staging, capacity blocked (2026-10-21):**
+the independent uncached Ghost reader is in [`public-web/`](public-web/README.md).
+See [`CF.MD`](CF.MD) for verified evidence, unresolved capacity/browser gates and
+the conditional production cutover/rollback handoff. Production routing is unchanged.
+
 **SoloeJev — source-only, 2026-10-19:** new automatic jobs use prospective
 `source-editorial-v1`: saved source/freshness → one direct Jev request asking about
 public health and editorial preferences → Arabic generation only when eligible →

@@ -1,0 +1,51 @@
+/* Read contract: reproduce the branded production Edition reader, not a redesign.
+   Exact Edition CSS + RTL + production brand overlays own typography and composition.
+   Native anchors read fresh pages. Empty latest/news, missing 404 and upstream errors
+   remain distinct. Finish: desktop/mobile rendered review belongs to runtime acceptance. */
+.reader .reader-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.reader .site { min-height: 100dvh; display: flex; flex-direction: column; }
+.reader .site-content { flex: 1; min-width: 0; }
+.reader .gh-head-inner { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
+.reader #gh-head .gh-head-menu { visibility: visible; opacity: 1; }
+.reader #gh-head .gh-head-menu .nav > li { opacity: 1; }
+.reader .gh-head-menu .nav { flex-wrap: wrap; }
+.reader .gh-head-menu .nav a { white-space: normal; }
+.reader .feed-wrapper { min-width: 0; }
+.reader .feed-title { white-space: normal; }
+.reader .feed-icon .icon { width: 20px; height: 20px; }
+.reader .post-feed.news-feed .feed { align-items: flex-start; gap: 24px; padding-block: 24px; }
+.reader .post-feed.news-feed .news-thumbnail { display: block; flex: 0 0 160px; width: 160px; height: auto; align-self: stretch; aspect-ratio: 4 / 3; object-fit: cover; }
+.reader .post-feed.news-feed .feed-wrapper { flex-direction: column; min-width: 0; }
+.reader .post-feed.news-feed .feed-title { padding: 0; font-size: 24px; font-weight: 700 !important; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.reader .post-feed.news-feed .feed-right { margin: 12px 0 0; gap: 8px; }
+.reader .post-feed.news-feed .feed-date { display: block; }
+.reader .post-feed.news-feed .news-excerpt { margin: 12px 0 0; font-size: 16px; font-weight: 400 !important; line-height: 1.65; white-space: normal; overflow-wrap: anywhere; }
+.reader .single-title, .reader .single-excerpt { overflow-wrap: anywhere; }
+.reader .single-media img { width: 100%; height: auto; }
+.reader .single-media figcaption { overflow-wrap: anywhere; }
+.reader .gh-content { min-width: 0; }
+.reader .gh-content > * { min-width: 0; max-width: 100%; }
+.reader .gh-content :is(img, video, iframe) { max-width: 100%; }
+.reader .gh-content iframe { width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; }
+.reader .gh-content :is(pre, table) { max-width: 100%; overflow-x: auto; }
+.reader .gh-content table { display: block; }
+.reader .gh-content :is(p, li, blockquote, figcaption) { overflow-wrap: anywhere; }
+.reader .gh-content blockquote { border-left: 0; border-inline-start: 1px solid var(--seharadar-sweep); padding-inline-start: 2rem; }
+.reader .newsletter-archive-links a { display: block; padding-block: 1rem; }
+.reader .newsroom-pagination .button { min-width: 44px; min-height: 44px; }
+.reader .reader-state { padding-block: 64px; }
+.reader .reader-state > * + * { margin-top: 24px; }
+.reader .reader-state a { color: var(--seharadar-radar); text-decoration: underline; }
+@media (max-width: 767px) {
+  .reader #gh-head { height: auto; position: static; }
+  .reader #gh-head .gh-head-inner { display: flex; height: auto; flex-direction: column; gap: 0; padding-bottom: 12px; }
+  .reader #gh-head .gh-head-brand { display: flex; justify-content: center; }
+  .reader #gh-head .gh-head-menu { display: block; width: 100%; position: static; transform: none; text-align: center; }
+  .reader #gh-head .nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; align-items: center; }
+  .reader #gh-head .nav a { font-size: 1.6rem; line-height: 1.6; }
+}
+@media (max-width: 575px) {
+  .reader .post-feed.news-feed .feed { gap: 16px; padding-block: 20px; }
+  .reader .post-feed.news-feed .news-thumbnail { flex-basis: 96px; width: 96px; }
+  .reader .post-feed.news-feed .feed-title { font-size: 21px; }
+}

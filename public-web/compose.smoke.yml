@@ -1,0 +1,64 @@
+# Standalone overlay for retained smoke Ghost data. Never use against normal epinews.
+name: epinews-smoke
+services:
+  ghost-db:
+    image: mysql:8.4.8
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: smoke-mysql
+      MYSQL_ROOT_PASSWORD: smoke-mysql-root
+    volumes:
+      - ghost_mysql:/var/lib/mysql
+  ghost:
+    image: epinews-smoke-ghost:local
+    entrypoint: [/bin/sh, /opt/smoke-branding/entrypoint.sh]
+    command: [node, current/index.js]
+    environment:
+      NODE_ENV: production
+      logging__level: warn
+      APP_TOKEN: smoke-token
+      url: http://localhost:19080
+      database__client: mysql
+      database__connection__host: ghost-db
+      database__connection__user: ghost
+      database__connection__password: smoke-mysql
+      database__connection__database: ghost
+      security__staffDeviceVerification: "false"
+    volumes:
+      - ghost_content:/var/lib/ghost/content
+      - ../deployment/smoke-branding:/opt/smoke-branding:ro
+      - ../docs/brand:/opt/smoke-brand-assets:ro
+      - ../deployment/weekly-access-v1.cjs:/opt/weekly-access-v1.cjs:ro
+      - ../deployment/feedback-bridge-v1.cjs:/opt/epinews-feedback-bridge-v1.cjs:ro
+      - ../deployment/epinews-feedback-v1.js:/opt/epinews-feedback-v1.js:ro
+      - ../deployment/epinews-feedback-v1.css:/opt/epinews-feedback-v1.css:ro
+  ui:
+    image: epinews-smoke-ui:latest
+    environment:
+      GHOST_PUBLIC_URL: http://localhost:19080
+    ports: ["127.0.0.1:19080:8080"]
+    volumes:
+      - ../deployment/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+  public-web:
+    image: epinews-smoke-public-web:local
+    build: .
+    ports: ["127.0.0.1:19300:3000"]
+    environment:
+      GHOST_CONTENT_API_KEY: ${GHOST_CONTENT_API_KEY:?provide smoke Content API key}
+  public-web-failure:
+    image: epinews-smoke-public-web:local
+    ports: ["127.0.0.1:19301:3000"]
+    environment:
+      GHOST_CONTENT_API_KEY: ""
+volumes:
+  ghost_mysql:
+    external: true
+    name: ${SMOKE_VOLUME_PREFIX:?provide verified smoke volume prefix}_ghost_mysql
+  ghost_content:
+    external: true
+    name: ${SMOKE_VOLUME_PREFIX:?provide verified smoke volume prefix}_ghost_content
+networks:
+  default:
+    external: true
+    name: epinews-smoke_default
