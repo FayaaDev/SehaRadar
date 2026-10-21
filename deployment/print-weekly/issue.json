@@ -1,0 +1,1984 @@
+{
+  "title": "نشرة رادار صحة | الأسبوع الوبائي 41 لعام 2026",
+  "date_label": "11 – 17 أكتوبر 2026",
+  "week": {
+    "number": 41,
+    "year": 2026,
+    "system": "MMWR",
+    "start": "2026-10-11",
+    "end": "2026-10-17"
+  },
+  "opening": {
+    "date_block": {
+      "tag": "p",
+      "text": "الأسبوع الوبائي 41 لعام 2026 · 11 – 17 أكتوبر 2026 ترقيم MMWR المعتمد لدى مراكز CDC (من الأحد إلى السبت)",
+      "html": "<p><strong>الأسبوع الوبائي 41 لعام 2026</strong> · 11 – 17 أكتوبر 2026<br><small>ترقيم MMWR المعتمد لدى مراكز CDC (من الأحد إلى السبت)</small></p>",
+      "links": []
+    },
+    "paragraphs": [
+      "تصدّرت الفاشيات الواسعة للحصبة والكوليرا وفيروس غرب النيل المشهد، مع تسجيل أرقام مرتفعة في بنسلفانيا واليمن والاتحاد الأوروبي. كما برزت قضايا تعزيز التحصين وتمويل الصحة والاستعداد للأمراض المعدية في إقليم شرق المتوسط."
+    ],
+    "blocks": [
+      {
+        "tag": "p",
+        "text": "تصدّرت الفاشيات الواسعة للحصبة والكوليرا وفيروس غرب النيل المشهد، مع تسجيل أرقام مرتفعة في بنسلفانيا واليمن والاتحاد الأوروبي. كما برزت قضايا تعزيز التحصين وتمويل الصحة والاستعداد للأمراض المعدية في إقليم شرق المتوسط.",
+        "html": "<p>تصدّرت الفاشيات الواسعة للحصبة والكوليرا وفيروس غرب النيل المشهد، مع تسجيل أرقام مرتفعة في بنسلفانيا واليمن والاتحاد الأوروبي. كما برزت قضايا تعزيز التحصين وتمويل الصحة والاستعداد للأمراض المعدية في إقليم شرق المتوسط.</p>",
+        "links": []
+      }
+    ],
+    "highlights_title": "أبرز أخبار الأسبوع",
+    "highlights": [
+      {
+        "text": "CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+        "title": "CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+        "paragraphs": [
+          "أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة."
+        ],
+        "links": [
+          {
+            "text": "CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+            "url": "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com"
+          }
+        ],
+        "html": "<li><strong><a href=\"https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com\">CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا</a></strong><br>أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.</li>"
+      },
+      {
+        "text": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200 000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.",
+        "title": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع",
+        "paragraphs": [
+          "أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200 000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن."
+        ],
+        "links": [
+          {
+            "text": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع",
+            "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+          }
+        ],
+        "html": "<li><strong><a href=\"https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com\">اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع</a></strong><br>أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200 000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.</li>"
+      },
+      {
+        "text": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1715 حالة أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.",
+        "title": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1715 حالة",
+        "paragraphs": [
+          "أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق."
+        ],
+        "links": [
+          {
+            "text": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1715 حالة",
+            "url": "https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com"
+          }
+        ],
+        "html": "<li><strong><a href=\"https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com\">الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1715 حالة</a></strong><br>أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.</li>"
+      },
+      {
+        "text": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.",
+        "title": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط",
+        "paragraphs": [
+          "قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين."
+        ],
+        "links": [
+          {
+            "text": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط",
+            "url": "https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com"
+          }
+        ],
+        "html": "<li><strong><a href=\"https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com\">منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط</a></strong><br>قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.</li>"
+      },
+      {
+        "text": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.",
+        "title": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال",
+        "paragraphs": [
+          "جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن."
+        ],
+        "links": [
+          {
+            "text": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال",
+            "url": "https://www.emro.who.int/media/news/eastern-mediterranean-region-renews-its-commitment-to-a-polio-free-world.html?ref=seharadar.com"
+          }
+        ],
+        "html": "<li><strong><a href=\"https://www.emro.who.int/media/news/eastern-mediterranean-region-renews-its-commitment-to-a-polio-free-world.html?ref=seharadar.com\">إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال</a></strong><br>جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.</li>"
+      }
+    ]
+  },
+  "supporting_sections": [
+    {
+      "title": "رصد الأوبئة",
+      "blocks": [
+        {
+          "tag": "table",
+          "text": "المرض المكان الأرقام المعلنة الحصبة بنسلفانيا، الولايات المتحدة 1,222 إصابة فيروس غرب النيل دول الاتحاد الأوروبي 1715 إصابة بشرية محلية الكوليرا اليمن 8034 حالات مشتبه بها و27 وفاة الحصبة اليمن 22 800 حالة حصبة مشتبه بها و128 وفاة الإسهال المائي الحاد أوبوك، جيبوتي 44 حالة إسهال مائي حاد ووفاة واحدة",
+          "html": "<table><thead><tr><th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th></tr></thead><tbody><tr><td><a href=\"https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com\">الحصبة</a></td><td>بنسلفانيا، الولايات المتحدة</td><td>1,222 إصابة</td></tr><tr><td><a href=\"https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com\">فيروس غرب النيل</a></td><td>دول الاتحاد الأوروبي</td><td>1715 إصابة بشرية محلية</td></tr><tr><td><a href=\"https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com\">الكوليرا</a></td><td>اليمن</td><td>8034 حالات مشتبه بها و27 وفاة</td></tr><tr><td><a href=\"https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com\">الحصبة</a></td><td>اليمن</td><td>22 800 حالة حصبة مشتبه بها و128 وفاة</td></tr><tr><td><a href=\"https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com\">الإسهال المائي الحاد</a></td><td>أوبوك، جيبوتي</td><td>44 حالة إسهال مائي حاد ووفاة واحدة</td></tr></tbody></table>",
+          "links": [
+            {
+              "text": "الحصبة",
+              "url": "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com"
+            },
+            {
+              "text": "فيروس غرب النيل",
+              "url": "https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com"
+            },
+            {
+              "text": "الكوليرا",
+              "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+            },
+            {
+              "text": "الحصبة",
+              "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+            },
+            {
+              "text": "الإسهال المائي الحاد",
+              "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "text": "المرض",
+                "links": []
+              },
+              {
+                "text": "المكان",
+                "links": []
+              },
+              {
+                "text": "الأرقام المعلنة",
+                "links": []
+              }
+            ],
+            [
+              {
+                "text": "الحصبة",
+                "links": [
+                  {
+                    "text": "الحصبة",
+                    "url": "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com"
+                  }
+                ]
+              },
+              {
+                "text": "بنسلفانيا، الولايات المتحدة",
+                "links": []
+              },
+              {
+                "text": "1,222 إصابة",
+                "links": []
+              }
+            ],
+            [
+              {
+                "text": "فيروس غرب النيل",
+                "links": [
+                  {
+                    "text": "فيروس غرب النيل",
+                    "url": "https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com"
+                  }
+                ]
+              },
+              {
+                "text": "دول الاتحاد الأوروبي",
+                "links": []
+              },
+              {
+                "text": "1715 إصابة بشرية محلية",
+                "links": []
+              }
+            ],
+            [
+              {
+                "text": "الكوليرا",
+                "links": [
+                  {
+                    "text": "الكوليرا",
+                    "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+                  }
+                ]
+              },
+              {
+                "text": "اليمن",
+                "links": []
+              },
+              {
+                "text": "8034 حالات مشتبه بها و27 وفاة",
+                "links": []
+              }
+            ],
+            [
+              {
+                "text": "الحصبة",
+                "links": [
+                  {
+                    "text": "الحصبة",
+                    "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+                  }
+                ]
+              },
+              {
+                "text": "اليمن",
+                "links": []
+              },
+              {
+                "text": "22 800 حالة حصبة مشتبه بها و128 وفاة",
+                "links": []
+              }
+            ],
+            [
+              {
+                "text": "الإسهال المائي الحاد",
+                "links": [
+                  {
+                    "text": "الإسهال المائي الحاد",
+                    "url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com"
+                  }
+                ]
+              },
+              {
+                "text": "أوبوك، جيبوتي",
+                "links": []
+              },
+              {
+                "text": "44 حالة إسهال مائي حاد ووفاة واحدة",
+                "links": []
+              }
+            ]
+          ]
+        }
+      ],
+      "paragraphs": []
+    },
+    {
+      "title": "رقم الأسبوع",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أكثر من 2.8 مليون حياة سنوياً — هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط.",
+          "html": "<p><strong>أكثر من 2.8 مليون حياة سنوياً</strong> — <a href=\"https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com\">هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط.</a></p>",
+          "links": [
+            {
+              "text": "هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط.",
+              "url": "https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com"
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        "أكثر من 2.8 مليون حياة سنوياً — هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط."
+      ]
+    },
+    {
+      "title": "دراسة الأسبوع مبسّطة",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات.",
+          "html": "<p><a href=\"https://www.bbc.com/news/articles/cw5yn83m8gypo?at_medium=RSS&amp;at_campaign=rss&amp;ref=seharadar.com\">أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات.</a></p>",
+          "links": [
+            {
+              "text": "أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات.",
+              "url": "https://www.bbc.com/news/articles/cw5yn83m8gypo?at_medium=RSS&at_campaign=rss&ref=seharadar.com"
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        "أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات."
+      ]
+    },
+    {
+      "title": "معلومة طبية",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "الحصبة مرض شديد العدوى، والوقاية الأكثر فاعلية منه هي التطعيم. توصي منظمة الصحة العالمية بجرعتين من لقاح الحصبة لضمان المناعة والحد من الفاشيات؛ لا تكفي الجرعة الأولى لتوليد المناعة لدى الجميع. المصدر: منظمة الصحة العالمية",
+          "html": "<p>الحصبة مرض شديد العدوى، والوقاية الأكثر فاعلية منه هي التطعيم. توصي منظمة الصحة العالمية بجرعتين من لقاح الحصبة لضمان المناعة والحد من الفاشيات؛ لا تكفي الجرعة الأولى لتوليد المناعة لدى الجميع. المصدر: <a href=\"https://www.who.int/ar/news-room/fact-sheets/detail/measles?ref=seharadar.com\">منظمة الصحة العالمية</a></p>",
+          "links": [
+            {
+              "text": "منظمة الصحة العالمية",
+              "url": "https://www.who.int/ar/news-room/fact-sheets/detail/measles?ref=seharadar.com"
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        "الحصبة مرض شديد العدوى، والوقاية الأكثر فاعلية منه هي التطعيم. توصي منظمة الصحة العالمية بجرعتين من لقاح الحصبة لضمان المناعة والحد من الفاشيات؛ لا تكفي الجرعة الأولى لتوليد المناعة لدى الجميع. المصدر: منظمة الصحة العالمية"
+      ]
+    },
+    {
+      "title": "نصيحة موسمية",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "مع بدء موسم العدوى التنفسية، احجز لقاح الإنفلونزا الموسمية، خصوصاً للحامل، ومن تجاوزوا 50 عاماً، والأطفال من 6 أشهر إلى 5 سنوات، وذوي الأمراض المزمنة أو ضعف المناعة، والعاملين الصحيين. تساعد التهوية الجيدة وغسل اليدين والبقاء في المنزل عند المرض على تقليل انتقال العدوى. المصدر: وزارة الصحة السعودية ومنظمة الصحة العالمية",
+          "html": "<p>مع بدء موسم العدوى التنفسية، احجز لقاح الإنفلونزا الموسمية، خصوصاً للحامل، ومن تجاوزوا 50 عاماً، والأطفال من 6 أشهر إلى 5 سنوات، وذوي الأمراض المزمنة أو ضعف المناعة، والعاملين الصحيين. تساعد التهوية الجيدة وغسل اليدين والبقاء في المنزل عند المرض على تقليل انتقال العدوى. المصدر: <a href=\"https://www.moh.gov.sa/flu/pages/qa.aspx?ref=seharadar.com\">وزارة الصحة السعودية</a> و<a href=\"https://www.who.int/news-room/questions-and-answers/item/how-can-i-avoid-getting-the-flu?ref=seharadar.com\">منظمة الصحة العالمية</a></p>",
+          "links": [
+            {
+              "text": "وزارة الصحة السعودية",
+              "url": "https://www.moh.gov.sa/flu/pages/qa.aspx?ref=seharadar.com"
+            },
+            {
+              "text": "منظمة الصحة العالمية",
+              "url": "https://www.who.int/news-room/questions-and-answers/item/how-can-i-avoid-getting-the-flu?ref=seharadar.com"
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        "مع بدء موسم العدوى التنفسية، احجز لقاح الإنفلونزا الموسمية، خصوصاً للحامل، ومن تجاوزوا 50 عاماً، والأطفال من 6 أشهر إلى 5 سنوات، وذوي الأمراض المزمنة أو ضعف المناعة، والعاملين الصحيين. تساعد التهوية الجيدة وغسل اليدين والبقاء في المنزل عند المرض على تقليل انتقال العدوى. المصدر: وزارة الصحة السعودية ومنظمة الصحة العالمية"
+      ]
+    },
+    {
+      "title": "في مثل هذا الأسبوع",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "في 15 أكتوبر من كل عام يُحتفل باليوم العالمي لغسل اليدين. غسل اليدين بالماء والصابون، خاصة قبل إعداد الطعام أو تناوله وبعد استخدام دورة المياه، إجراء بسيط يساعد على الحد من انتقال العدوى. المصدر: منظمة الصحة العالمية واليونيسف",
+          "html": "<p>في 15 أكتوبر من كل عام يُحتفل باليوم العالمي لغسل اليدين. غسل اليدين بالماء والصابون، خاصة قبل إعداد الطعام أو تناوله وبعد استخدام دورة المياه، إجراء بسيط يساعد على الحد من انتقال العدوى. المصدر: <a href=\"https://www.who.int/news-room/events/detail/2026/10/15/default-calendar/public-consultation--hand-hygiene-guidelines-implementation-toolkit?ref=seharadar.com\">منظمة الصحة العالمية واليونيسف</a></p>",
+          "links": [
+            {
+              "text": "منظمة الصحة العالمية واليونيسف",
+              "url": "https://www.who.int/news-room/events/detail/2026/10/15/default-calendar/public-consultation--hand-hygiene-guidelines-implementation-toolkit?ref=seharadar.com"
+            }
+          ]
+        }
+      ],
+      "paragraphs": [
+        "في 15 أكتوبر من كل عام يُحتفل باليوم العالمي لغسل اليدين. غسل اليدين بالماء والصابون، خاصة قبل إعداد الطعام أو تناوله وبعد استخدام دورة المياه، إجراء بسيط يساعد على الحد من انتقال العدوى. المصدر: منظمة الصحة العالمية واليونيسف"
+      ]
+    }
+  ],
+  "disclaimer": {
+    "tag": "p",
+    "text": "هذه النشرة للتوعية العامة ولا تُغني عن استشارة الطبيب أو الجهات الصحية المختصة.",
+    "html": "<p><em>هذه النشرة للتوعية العامة ولا تُغني عن استشارة الطبيب أو الجهات الصحية المختصة.</em></p>",
+    "links": []
+  },
+  "section_order": [
+    "أبرز أخبار الأسبوع",
+    "رصد الأوبئة",
+    "رقم الأسبوع",
+    "دراسة الأسبوع مبسّطة",
+    "جميع أخبار الأسبوع",
+    "معلومة طبية",
+    "نصيحة موسمية",
+    "في مثل هذا الأسبوع"
+  ],
+  "absent_sections": [],
+  "article_inventory": [
+    {
+      "id": "article-01",
+      "issue_order": 1,
+      "title": "إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+      "source_url": "https://www.theguardian.com/society/2026/oct/18/yvette-cooper-140m-boost-urgent-care-nhs-tough-winter?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.",
+          "html": "<p>أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "بلغ عدد مراجعي أقسام الطوارئ A&E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.",
+          "html": "<p>بلغ عدد مراجعي أقسام الطوارئ A&amp;E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17",
+          "html": "<p>Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "The Guardian",
+      "source_credit_line": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17",
+      "source_domain": "www.theguardian.com",
+      "body_paragraphs": [
+        "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.",
+        "بلغ عدد مراجعي أقسام الطوارئ A&E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين."
+      ],
+      "fit": {
+        "characters": 675,
+        "whitespace_words": 110,
+        "paragraphs": 2,
+        "title_characters": 70
+      },
+      "selection_rank_sha256": "cf5969936e9f95e0b1520b3660bb6f6f01ec3bc4cf6f088c4b19b97e05edcd24",
+      "public_url": "https://seharadar.com/njltr-tkhss-140-mlywn-jnyh-strlyny-lt-zyz-lr-y-l-jl-qbl-lsht/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء"
+      },
+      "public_snapshot": "assets/article-01.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad413cbec136b00016772b0.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad413cbec136b00016772b0.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad413cbec136b00016772b0.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad413cbec136b00016772b0.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-01.png",
+      "image": {
+        "path": "assets/article-01.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "sha256": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter"
+    },
+    {
+      "id": "article-02",
+      "issue_order": 2,
+      "title": "CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+      "source_url": "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+          "html": "<p>أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.",
+          "html": "<p>تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17",
+          "html": "<p>CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "The Guardian",
+      "source_credit_line": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17",
+      "source_domain": "www.theguardian.com",
+      "body_paragraphs": [
+        "أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+        "تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية."
+      ],
+      "fit": {
+        "characters": 360,
+        "whitespace_words": 61,
+        "paragraphs": 2,
+        "title_characters": 52
+      },
+      "selection_rank_sha256": "679ab0862452cbb13fc5e40407d09224f764bca841fb089c8c4c91beaab8ff69",
+      "public_url": "https://seharadar.com/mrkz-mkfh-lmrd-trsl-khbyran-ld-m-htw-tfshy-lhsb-fy-bnslfny/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا"
+      },
+      "public_snapshot": "assets/article-02.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-02.png",
+      "image": {
+        "path": "assets/article-02.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "sha256": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak"
+    },
+    {
+      "id": "article-03",
+      "issue_order": 3,
+      "title": "حجر صحي وتتبع مخالطين بعد وفاة موظفة بمعهد أبحاث الطاعون في سيبيريا",
+      "source_url": "https://ua.news/en/world/u-sibiru-pomerla-pratsivnitsia-institutu-chumi-the-hindu?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "فرضت السلطات الروسية حجرا صحيا في مستشفى وبدأت تتبع مخالطي موظفة في معهد لأبحاث الطاعون بسيبيريا أصيبت بالتهاب رئوي مجهول المنشأ. وذكرت قناة تلفزيونية حكومية محلية أن الموظفة توفيت الأسبوع الماضي.",
+          "html": "<p>فرضت السلطات الروسية حجرا صحيا في مستشفى وبدأت تتبع مخالطي موظفة في معهد لأبحاث الطاعون بسيبيريا أصيبت بالتهاب رئوي مجهول المنشأ. وذكرت قناة تلفزيونية حكومية محلية أن الموظفة توفيت الأسبوع الماضي.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "وقالت السلطات الروسية إنها لم تجد دليلا على أن مرض الموظفة نجم عن أي من مسببات الأمراض التي كانت تعمل عليها. وأثارت تقارير إعلامية غير مؤكدة مخاوف من احتمال أن تكون الوفاة ناجمة عن الطاعون الرئوي، وهو شكل أقل شيوعا وشديد من الطاعون يمكن أن ينتقل بين الأشخاص وقد يكون قاتلا من دون علاج مبكر.",
+          "html": "<p>وقالت السلطات الروسية إنها لم تجد دليلا على أن مرض الموظفة نجم عن أي من مسببات الأمراض التي كانت تعمل عليها. وأثارت تقارير إعلامية غير مؤكدة مخاوف من احتمال أن تكون الوفاة ناجمة عن الطاعون الرئوي، وهو شكل أقل شيوعا وشديد من الطاعون يمكن أن ينتقل بين الأشخاص وقد يكون قاتلا من دون علاج مبكر.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Plague institute employee dies in Siberia — The Hindu · تاريخ النشر في المصدر: 2026-10-16",
+          "html": "<p>Plague institute employee dies in Siberia — The Hindu · تاريخ النشر في المصدر: 2026-10-16</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "UA.News",
+      "source_credit_line": "Plague institute employee dies in Siberia — The Hindu · تاريخ النشر في المصدر: 2026-10-16",
+      "source_domain": "ua.news",
+      "body_paragraphs": [
+        "فرضت السلطات الروسية حجرا صحيا في مستشفى وبدأت تتبع مخالطي موظفة في معهد لأبحاث الطاعون بسيبيريا أصيبت بالتهاب رئوي مجهول المنشأ. وذكرت قناة تلفزيونية حكومية محلية أن الموظفة توفيت الأسبوع الماضي.",
+        "وقالت السلطات الروسية إنها لم تجد دليلا على أن مرض الموظفة نجم عن أي من مسببات الأمراض التي كانت تعمل عليها. وأثارت تقارير إعلامية غير مؤكدة مخاوف من احتمال أن تكون الوفاة ناجمة عن الطاعون الرئوي، وهو شكل أقل شيوعا وشديد من الطاعون يمكن أن ينتقل بين الأشخاص وقد يكون قاتلا من دون علاج مبكر."
+      ],
+      "fit": {
+        "characters": 487,
+        "whitespace_words": 86,
+        "paragraphs": 2,
+        "title_characters": 67
+      },
+      "selection_rank_sha256": "ea9f736ad2513b5bed240936b23c365022a5eec3422907157e6f2cb0e8c3a2c3",
+      "public_url": "https://seharadar.com/hjr-shy-wttb-mkhltyn-b-d-wf-mwzf-bm-hd-bhth-lt-wn-fy-sybyry/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad2bcd5407555000197d9d7.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: حجر صحي وتتبع مخالطين بعد وفاة موظفة بمعهد أبحاث الطاعون في سيبيريا"
+      },
+      "source_title": "Plague institute employee dies in Siberia — The Hindu"
+    },
+    {
+      "id": "article-04",
+      "issue_order": 4,
+      "title": "اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+      "source_url": "https://www.bbc.com/news/articles/cw5yn83m8gypo?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.",
+          "html": "<p>أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال.",
+          "html": "<p>رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00",
+          "html": "<p>Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "BBC News",
+      "source_credit_line": "Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00",
+      "source_domain": "www.bbc.com",
+      "body_paragraphs": [
+        "أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.",
+        "رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال."
+      ],
+      "fit": {
+        "characters": 608,
+        "whitespace_words": 102,
+        "paragraphs": 2,
+        "title_characters": 63
+      },
+      "selection_rank_sha256": "7e7ad126cf3bdc33c13c661c51f777bd364a6b2dfd7ab117d016f4a873a43a7a",
+      "public_url": "https://seharadar.com/khtbr-mytjynwmy-sry-ykshf-dw-khfy-ld-tfl-l-ny-lmrkz/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة"
+      },
+      "public_snapshot": "assets/article-04.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-04.png",
+      "image": {
+        "path": "assets/article-04.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "sha256": "f578f74c00ba23da2a8ff519e3133abf1a4a9db4993c8bec5475e827aa40514b",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Same-day test helps doctors detect hidden infections in critically ill children"
+    },
+    {
+      "id": "article-05",
+      "issue_order": 5,
+      "title": "تحديث إرشادات CDC للقاح كوفيد-19 يغيّر عرض المنافع والمخاطر",
+      "source_url": "https://www.cidrap.umn.edu/state-us-vaccine-policy/vaccine-injury-initiative-contested-hepatitis-b-trial-and-edited-cdc-covid?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "حدّثت وزارة الصحة والخدمات الإنسانية الأميركية في 23 سبتمبر 2026 إرشادات CDC السريرية لاستخدام لقاحات كوفيد-19. وحذفت الإرشادات من أقسام رئيسية عبارات تفيد بأن منافع التطعيم تفوق مخاطره، وأضافت لغة من النشرات الدوائية عن مخاطر «غير معروفة» وقائمة بأحداث ضارة خطيرة. لكنها ما زالت توصي بلقاح موسم 2026-2027 لجميع البالغين بعمر 18 عاماً فأكثر.",
+          "html": "<p>حدّثت وزارة الصحة والخدمات الإنسانية الأميركية في 23 سبتمبر 2026 إرشادات CDC السريرية لاستخدام لقاحات كوفيد-19. وحذفت الإرشادات من أقسام رئيسية عبارات تفيد بأن منافع التطعيم تفوق مخاطره، وأضافت لغة من النشرات الدوائية عن مخاطر «غير معروفة» وقائمة بأحداث ضارة خطيرة. لكنها ما زالت توصي بلقاح موسم 2026-2027 لجميع البالغين بعمر 18 عاماً فأكثر.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "أفادت مراجعة مستقلة لمشروع نزاهة اللقاحات في CIDRAP، نُشرت في JAMA في 2 سبتمبر وشملت 155 دراسة جديدة، بأنها لم تجد مخاوف جديدة بشأن السلامة. كما وسمت الإرشادات بعض الاستخدامات بأنها خارج نطاق النشرة المعتمدة، إذ اعتمدت FDA لقاحات هذا الموسم للبالغين بعمر 65 عاماً فأكثر ولمن هم دون 65 عاماً ولديهم عامل خطر واحد على الأقل.",
+          "html": "<p>أفادت مراجعة مستقلة لمشروع نزاهة اللقاحات في CIDRAP، نُشرت في JAMA في 2 سبتمبر وشملت 155 دراسة جديدة، بأنها لم تجد مخاوف جديدة بشأن السلامة. كما وسمت الإرشادات بعض الاستخدامات بأنها خارج نطاق النشرة المعتمدة، إذ اعتمدت FDA لقاحات هذا الموسم للبالغين بعمر 65 عاماً فأكثر ولمن هم دون 65 عاماً ولديهم عامل خطر واحد على الأقل.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "A vaccine injury initiative, a contested hepatitis B trial, and edited CDC COVID-19 Vaccine Guidance: The State of U.S. Vaccine Policy · تاريخ النشر في المصدر: 2026-10-15",
+          "html": "<p>A vaccine injury initiative, a contested hepatitis B trial, and edited CDC COVID-19 Vaccine Guidance: The State of U.S. Vaccine Policy · تاريخ النشر في المصدر: 2026-10-15</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "CIDRAP",
+      "source_credit_line": "A vaccine injury initiative, a contested hepatitis B trial, and edited CDC COVID-19 Vaccine Guidance: The State of U.S. Vaccine Policy · تاريخ النشر في المصدر: 2026-10-15",
+      "source_domain": "www.cidrap.umn.edu",
+      "body_paragraphs": [
+        "حدّثت وزارة الصحة والخدمات الإنسانية الأميركية في 23 سبتمبر 2026 إرشادات CDC السريرية لاستخدام لقاحات كوفيد-19. وحذفت الإرشادات من أقسام رئيسية عبارات تفيد بأن منافع التطعيم تفوق مخاطره، وأضافت لغة من النشرات الدوائية عن مخاطر «غير معروفة» وقائمة بأحداث ضارة خطيرة. لكنها ما زالت توصي بلقاح موسم 2026-2027 لجميع البالغين بعمر 18 عاماً فأكثر.",
+        "أفادت مراجعة مستقلة لمشروع نزاهة اللقاحات في CIDRAP، نُشرت في JAMA في 2 سبتمبر وشملت 155 دراسة جديدة، بأنها لم تجد مخاوف جديدة بشأن السلامة. كما وسمت الإرشادات بعض الاستخدامات بأنها خارج نطاق النشرة المعتمدة، إذ اعتمدت FDA لقاحات هذا الموسم للبالغين بعمر 65 عاماً فأكثر ولمن هم دون 65 عاماً ولديهم عامل خطر واحد على الأقل."
+      ],
+      "fit": {
+        "characters": 664,
+        "whitespace_words": 111,
+        "paragraphs": 2,
+        "title_characters": 59
+      },
+      "selection_rank_sha256": "dd98ee01bd73ec6f4d098f041efedfe4c66f74f01066357f9fa04ab6c031ddb4",
+      "public_url": "https://seharadar.com/thdyth-rshdt-cdc-llqh-kwfyd-19-ygywr-rd-lmnf-wlmkhtr/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "A vaccine injury initiative, a contested hepatitis B trial, and edited CDC COVID-19 Vaccine Guidance: The State of U.S. Vaccine Policy"
+    },
+    {
+      "id": "article-06",
+      "issue_order": 6,
+      "title": "ميرك وموديرنا تستعدان لطلب اعتماد لقاح mRNA شخصي للميلانوما",
+      "source_url": "https://www.statnews.com/2026/10/15/moderna-merck-keytruda-mrna-cancer-vaccine-strategy/?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "تستعد شركتا ميرك وموديرنا لتقديم طلب اعتماد لقاحهما الشخصي للسرطان بتقنية mRNA، بعد إعلانها في أغسطس أن اللقاح أخّر بدرجة ملحوظة عودة السرطان وظهور المرض النقيلي لدى مرضى الميلانوما في تجربة سريرية كبيرة من المرحلة الثالثة.",
+          "html": "<p>تستعد شركتا ميرك وموديرنا لتقديم طلب اعتماد لقاحهما الشخصي للسرطان بتقنية mRNA، بعد إعلانها في أغسطس أن اللقاح أخّر بدرجة ملحوظة عودة السرطان وظهور المرض النقيلي لدى مرضى الميلانوما في تجربة سريرية كبيرة من المرحلة الثالثة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "شارك غاري كيبليش، وهو مدرس شُخّصت إصابته بالميلانوما عام 2019 واستُؤصل ورمه جراحيا، في تجربة اللقاح بعد إحالة أطبائه له بسبب احتمال عودة الميلانوما بقوة لدى بعض المرضى بعد الجراحة. وقال إنه لا يزال يعمل بالتدريس حاليا.",
+          "html": "<p>شارك غاري كيبليش، وهو مدرس شُخّصت إصابته بالميلانوما عام 2019 واستُؤصل ورمه جراحيا، في تجربة اللقاح بعد إحالة أطبائه له بسبب احتمال عودة الميلانوما بقوة لدى بعض المرضى بعد الجراحة. وقال إنه لا يزال يعمل بالتدريس حاليا.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Merck and Moderna have ‘lot of exploring to do’ after initial cancer vaccine success · تاريخ النشر في المصدر: 2026-10-15",
+          "html": "<p>Merck and Moderna have ‘lot of exploring to do’ after initial cancer vaccine success · تاريخ النشر في المصدر: 2026-10-15</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "STAT",
+      "source_credit_line": "Merck and Moderna have ‘lot of exploring to do’ after initial cancer vaccine success · تاريخ النشر في المصدر: 2026-10-15",
+      "source_domain": "www.statnews.com",
+      "body_paragraphs": [
+        "تستعد شركتا ميرك وموديرنا لتقديم طلب اعتماد لقاحهما الشخصي للسرطان بتقنية mRNA، بعد إعلانها في أغسطس أن اللقاح أخّر بدرجة ملحوظة عودة السرطان وظهور المرض النقيلي لدى مرضى الميلانوما في تجربة سريرية كبيرة من المرحلة الثالثة.",
+        "شارك غاري كيبليش، وهو مدرس شُخّصت إصابته بالميلانوما عام 2019 واستُؤصل ورمه جراحيا، في تجربة اللقاح بعد إحالة أطبائه له بسبب احتمال عودة الميلانوما بقوة لدى بعض المرضى بعد الجراحة. وقال إنه لا يزال يعمل بالتدريس حاليا."
+      ],
+      "fit": {
+        "characters": 442,
+        "whitespace_words": 73,
+        "paragraphs": 2,
+        "title_characters": 59
+      },
+      "selection_rank_sha256": "ac22f4d9e382e9f5a79c912edc605e916f609eda4413e85d9509a8d09bb0281a",
+      "public_url": "https://seharadar.com/myrk-wmwdyrn-tst-dn-ltlb-tmd-lqh-mrna-shkhsy-llmylnwm/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Merck and Moderna have ‘lot of exploring to do’ after initial cancer vaccine success"
+    },
+    {
+      "id": "article-07",
+      "issue_order": 7,
+      "title": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال",
+      "source_url": "https://www.emro.who.int/media/news/eastern-mediterranean-region-renews-its-commitment-to-a-polio-free-world.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.",
+          "html": "<p>جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "تكتسب هذه الالتزامات أهمية للصحة العامة لأن وقف انتقال الفيروس يتطلب ترصداً أقوى وحملات تطعيم عالية الجودة ووصولاً إلى الأطفال في البيئات الصعبة والسكان المتنقلين. وأكدت المنظمة ضرورة حماية برامج شلل الأطفال والتحصين رغم خفض ميزانيتها بنسبة 14% وتراجع التمويل الإنساني.",
+          "html": "<p>تكتسب هذه الالتزامات أهمية للصحة العامة لأن وقف انتقال الفيروس يتطلب ترصداً أقوى وحملات تطعيم عالية الجودة ووصولاً إلى الأطفال في البيئات الصعبة والسكان المتنقلين. وأكدت المنظمة ضرورة حماية برامج شلل الأطفال والتحصين رغم خفض ميزانيتها بنسبة 14% وتراجع التمويل الإنساني.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Eastern Mediterranean Region renews its commitment to a polio-free world · وقت الالتقاط: 2026-10-15T13:05:12.797455+00:00",
+          "html": "<p>Eastern Mediterranean Region renews its commitment to a polio-free world · وقت الالتقاط: 2026-10-15T13:05:12.797455+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "Eastern Mediterranean Region renews its commitment to a polio-free world · وقت الالتقاط: 2026-10-15T13:05:12.797455+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.",
+        "تكتسب هذه الالتزامات أهمية للصحة العامة لأن وقف انتقال الفيروس يتطلب ترصداً أقوى وحملات تطعيم عالية الجودة ووصولاً إلى الأطفال في البيئات الصعبة والسكان المتنقلين. وأكدت المنظمة ضرورة حماية برامج شلل الأطفال والتحصين رغم خفض ميزانيتها بنسبة 14% وتراجع التمويل الإنساني."
+      ],
+      "fit": {
+        "characters": 617,
+        "whitespace_words": 92,
+        "paragraphs": 2,
+        "title_characters": 55
+      },
+      "selection_rank_sha256": "56464092ee13ba224532f24796b12041ea4e60a3a1809b26326d6c1e5ca7ff0e",
+      "public_url": "https://seharadar.com/qlym-shrq-lmtwst-yjdwd-ltzmh-blqd-l-shll-ltfl/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": null,
+      "source_title": "Eastern Mediterranean Region renews its commitment to a polio-free world"
+    },
+    {
+      "id": "article-08",
+      "issue_order": 8,
+      "title": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1715 حالة",
+      "source_url": "https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.",
+          "html": "<p>أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "رُصد الفيروس لدى البشر والحيوانات في بلجيكا وهولندا، ما يشير إلى انتقاله شمالاً؛ وسجلت هولندا 59 حالة وبلجيكا 15 حالة، هي أول إصابات بشرية محلية فيها. ودعا المركز إلى الترصد المستدام ومكافحة البعوض ونهج «صحة واحدة» بين قطاعات الصحة البشرية والبيطرية والبيئية، مع الحماية من لدغات البعوض، خصوصاً لكبار السن وضعيفي المناعة.",
+          "html": "<p>رُصد الفيروس لدى البشر والحيوانات في بلجيكا وهولندا، ما يشير إلى انتقاله شمالاً؛ وسجلت هولندا 59 حالة وبلجيكا 15 حالة، هي أول إصابات بشرية محلية فيها. ودعا المركز إلى الترصد المستدام ومكافحة البعوض ونهج «صحة واحدة» بين قطاعات الصحة البشرية والبيطرية والبيئية، مع الحماية من لدغات البعوض، خصوصاً لكبار السن وضعيفي المناعة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Record-high West Nile virus infections reported amid spread to new parts of Europe · تاريخ النشر في المصدر: 2026-10-15",
+          "html": "<p>Record-high West Nile virus infections reported amid spread to new parts of Europe · تاريخ النشر في المصدر: 2026-10-15</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "ECDC",
+      "source_credit_line": "Record-high West Nile virus infections reported amid spread to new parts of Europe · تاريخ النشر في المصدر: 2026-10-15",
+      "source_domain": "www.ecdc.europa.eu",
+      "body_paragraphs": [
+        "أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.",
+        "رُصد الفيروس لدى البشر والحيوانات في بلجيكا وهولندا، ما يشير إلى انتقاله شمالاً؛ وسجلت هولندا 59 حالة وبلجيكا 15 حالة، هي أول إصابات بشرية محلية فيها. ودعا المركز إلى الترصد المستدام ومكافحة البعوض ونهج «صحة واحدة» بين قطاعات الصحة البشرية والبيطرية والبيئية، مع الحماية من لدغات البعوض، خصوصاً لكبار السن وضعيفي المناعة."
+      ],
+      "fit": {
+        "characters": 637,
+        "whitespace_words": 104,
+        "paragraphs": 2,
+        "title_characters": 67
+      },
+      "selection_rank_sha256": "f0feaec41df49a0bd0556960ca12c9a3971ab7b5c4607e101047f92c79f2ce69",
+      "public_url": "https://seharadar.com/lthd-lwrwby-ysjl-l-hsyl-lsbt-fyrws-grb-lnyl-1715-hl/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Record-high West Nile virus infections reported amid spread to new parts of Europe"
+    },
+    {
+      "id": "article-09",
+      "issue_order": 9,
+      "title": "تقرير برلماني: الانتباذ البطاني الرحمي (Endometriosis) يفاقم خسائر العمل والدخل",
+      "source_url": "https://www.bbc.com/news/articles/c65ynq37jxz1o?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أفاد تقرير صادر عن المجموعة البرلمانية متعددة الأحزاب المعنية بالانتباذ البطاني الرحمي، بدعم Endometriosis UK، بأن المرض يفرض أعباء مهنية ومالية كبيرة. وقالت 47% من المصابات إن الأعراض خفّضت دخلهن، و28% إنهن تركن العمل، فيما واجهت 39% ضائقة مالية ورفضت 40% فرصاً مهنية لنقص الدعم في أماكن العمل.",
+          "html": "<p>أفاد تقرير صادر عن المجموعة البرلمانية متعددة الأحزاب المعنية بالانتباذ البطاني الرحمي، بدعم Endometriosis UK، بأن المرض يفرض أعباء مهنية ومالية كبيرة. وقالت 47% من المصابات إن الأعراض خفّضت دخلهن، و28% إنهن تركن العمل، فيما واجهت 39% ضائقة مالية ورفضت 40% فرصاً مهنية لنقص الدعم في أماكن العمل.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "ويصيب الانتباذ البطاني الرحمي نحو امرأة واحدة من كل 10، وقد يسبب ألماً شديداً وإرهاقاً ونزفاً غزيراً ومشكلات خصوبة، بينما قد يطول التشخيص. ووجد التحقيق أن أقل من نصف الموظفات تلقين ترتيبات عمل ملائمة، وأن 94% يعتقدن أن أصحاب العمل لا يفهمون الحالة جيداً. وقالت وزارة الصحة والرعاية الاجتماعية إن الاستراتيجية المتجددة لصحة المرأة تعدّه أولوية.",
+          "html": "<p>ويصيب الانتباذ البطاني الرحمي نحو امرأة واحدة من كل 10، وقد يسبب ألماً شديداً وإرهاقاً ونزفاً غزيراً ومشكلات خصوبة، بينما قد يطول التشخيص. ووجد التحقيق أن أقل من نصف الموظفات تلقين ترتيبات عمل ملائمة، وأن 94% يعتقدن أن أصحاب العمل لا يفهمون الحالة جيداً. وقالت وزارة الصحة والرعاية الاجتماعية إن الاستراتيجية المتجددة لصحة المرأة تعدّه أولوية.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "'Some think endometriosis is just a bad period, but it's so much worse' · وقت الالتقاط: 2026-10-15T12:03:40.361304+00:00",
+          "html": "<p>'Some think endometriosis is just a bad period, but it's so much worse' · وقت الالتقاط: 2026-10-15T12:03:40.361304+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "BBC News",
+      "source_credit_line": "'Some think endometriosis is just a bad period, but it's so much worse' · وقت الالتقاط: 2026-10-15T12:03:40.361304+00:00",
+      "source_domain": "www.bbc.com",
+      "body_paragraphs": [
+        "أفاد تقرير صادر عن المجموعة البرلمانية متعددة الأحزاب المعنية بالانتباذ البطاني الرحمي، بدعم Endometriosis UK، بأن المرض يفرض أعباء مهنية ومالية كبيرة. وقالت 47% من المصابات إن الأعراض خفّضت دخلهن، و28% إنهن تركن العمل، فيما واجهت 39% ضائقة مالية ورفضت 40% فرصاً مهنية لنقص الدعم في أماكن العمل.",
+        "ويصيب الانتباذ البطاني الرحمي نحو امرأة واحدة من كل 10، وقد يسبب ألماً شديداً وإرهاقاً ونزفاً غزيراً ومشكلات خصوبة، بينما قد يطول التشخيص. ووجد التحقيق أن أقل من نصف الموظفات تلقين ترتيبات عمل ملائمة، وأن 94% يعتقدن أن أصحاب العمل لا يفهمون الحالة جيداً. وقالت وزارة الصحة والرعاية الاجتماعية إن الاستراتيجية المتجددة لصحة المرأة تعدّه أولوية."
+      ],
+      "fit": {
+        "characters": 639,
+        "whitespace_words": 104,
+        "paragraphs": 2,
+        "title_characters": 79
+      },
+      "selection_rank_sha256": "6cfedf9a65b5cc0af6f8aa87c2b5f97af964b516516533db6bbe98ab7f9db3b4",
+      "public_url": "https://seharadar.com/tqryr-brlmny-lntbdh-lbtny-lrhmy-endometriosis-yfqm-khsyr-l-ml-wldkhl/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": null,
+      "source_title": "'Some think endometriosis is just a bad period, but it's so much worse'"
+    },
+    {
+      "id": "article-10",
+      "issue_order": 10,
+      "title": "705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+      "source_url": "https://www.bbc.com/news/articles/c69wzpw0x9jeo?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.",
+          "html": "<p>أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.",
+          "html": "<p>يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00",
+          "html": "<p>Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "BBC News",
+      "source_credit_line": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00",
+      "source_domain": "www.bbc.com",
+      "body_paragraphs": [
+        "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.",
+        "يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة."
+      ],
+      "fit": {
+        "characters": 588,
+        "whitespace_words": 97,
+        "paragraphs": 2,
+        "title_characters": 57
+      },
+      "selection_rank_sha256": "8bdbbe688e7bb456e23ed1cf931c0ad3ad7dadadc2365b5359b51237256dadbc",
+      "public_url": "https://seharadar.com/705-mrd-fqt-tlqw-hqn-nqs-lwzn-br-nhs-fy-sktlnd/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا"
+      },
+      "public_snapshot": "assets/article-10.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-10.png",
+      "image": {
+        "path": "assets/article-10.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "sha256": "26b0adec0c52b98a8268928bea7ba83cd71d2df281b7b820f35ac0a563a8d80c",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds"
+    },
+    {
+      "id": "article-11",
+      "issue_order": 11,
+      "title": "منظمة الصحة العالمية تدعو إلى حوكمة مسؤولة للذكاء الاصطناعي الصحي",
+      "source_url": "https://www.emro.who.int/media/news/who-highlights-responsible-ai-governance-as-a-public-health-priority-at-rc73.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "عقدت منظمة الصحة العالمية في القاهرة، 15 أكتوبر 2026، حواراً تقنياً رفيع المستوى حول الذكاء الاصطناعي من أجل الصحة خلال اليوم الختامي للدورة الثالثة والسبعين للجنة الإقليمية لشرق المتوسط. وركز اللقاء على الحوكمة والسياسات والاستثمار، والبنية التحتية للبيانات، واستخدام الذكاء الاصطناعي في نقاط الرعاية وسير العمل السريري.",
+          "html": "<p>عقدت منظمة الصحة العالمية في القاهرة، 15 أكتوبر 2026، حواراً تقنياً رفيع المستوى حول الذكاء الاصطناعي من أجل الصحة خلال اليوم الختامي للدورة الثالثة والسبعين للجنة الإقليمية لشرق المتوسط. وركز اللقاء على الحوكمة والسياسات والاستثمار، والبنية التحتية للبيانات، واستخدام الذكاء الاصطناعي في نقاط الرعاية وسير العمل السريري.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "استهدف الحدث بناء توافق بشأن الأطر التنظيمية والسياساتية، وتحديد المتطلبات الدنيا للدول الأعضاء لحوكمة الذكاء الاصطناعي الصحي، وإنشاء مجموعة استشارية تقنية إقليمية. وشدد المشاركون على الشفافية والمساءلة والإشراف البشري القوي، وعلى الاستثمار في قابلية التشغيل البيني والبيانات قبل توسيع الأنظمة، لضمان استخدام آمن وموثوق يعزز أهداف الصحة للجميع.",
+          "html": "<p>استهدف الحدث بناء توافق بشأن الأطر التنظيمية والسياساتية، وتحديد المتطلبات الدنيا للدول الأعضاء لحوكمة الذكاء الاصطناعي الصحي، وإنشاء مجموعة استشارية تقنية إقليمية. وشدد المشاركون على الشفافية والمساءلة والإشراف البشري القوي، وعلى الاستثمار في قابلية التشغيل البيني والبيانات قبل توسيع الأنظمة، لضمان استخدام آمن وموثوق يعزز أهداف الصحة للجميع.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "WHO highlights responsible AI governance as a public health priority at RC73 · وقت الالتقاط: 2026-10-15T12:02:19.472849+00:00",
+          "html": "<p>WHO highlights responsible AI governance as a public health priority at RC73 · وقت الالتقاط: 2026-10-15T12:02:19.472849+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "WHO highlights responsible AI governance as a public health priority at RC73 · وقت الالتقاط: 2026-10-15T12:02:19.472849+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "عقدت منظمة الصحة العالمية في القاهرة، 15 أكتوبر 2026، حواراً تقنياً رفيع المستوى حول الذكاء الاصطناعي من أجل الصحة خلال اليوم الختامي للدورة الثالثة والسبعين للجنة الإقليمية لشرق المتوسط. وركز اللقاء على الحوكمة والسياسات والاستثمار، والبنية التحتية للبيانات، واستخدام الذكاء الاصطناعي في نقاط الرعاية وسير العمل السريري.",
+        "استهدف الحدث بناء توافق بشأن الأطر التنظيمية والسياساتية، وتحديد المتطلبات الدنيا للدول الأعضاء لحوكمة الذكاء الاصطناعي الصحي، وإنشاء مجموعة استشارية تقنية إقليمية. وشدد المشاركون على الشفافية والمساءلة والإشراف البشري القوي، وعلى الاستثمار في قابلية التشغيل البيني والبيانات قبل توسيع الأنظمة، لضمان استخدام آمن وموثوق يعزز أهداف الصحة للجميع."
+      ],
+      "fit": {
+        "characters": 666,
+        "whitespace_words": 95,
+        "paragraphs": 2,
+        "title_characters": 65
+      },
+      "selection_rank_sha256": "7ac270081bd6db77af0f3f3f66a0c7f5ad6e837b8705efee44b6de6ef75c6e78",
+      "public_url": "https://seharadar.com/mnzm-lsh-l-lmy-td-w-l-hwkm-mswwl-lldhk-lstn-y-lshy/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "WHO highlights responsible AI governance as a public health priority at RC73"
+    },
+    {
+      "id": "article-12",
+      "issue_order": 12,
+      "title": "الصحة العالمية تكثف الاستعداد لمرض فيروس بونديبوغيو في شرق المتوسط",
+      "source_url": "https://www.emro.who.int/media/news/who-scales-up-bundibugyo-virus-disease-preparedness-in-the-eastern-mediterranean-region-amid-conflict-and-displacement.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت منظمة الصحة العالمية في 15 أكتوبر 2026 تكثيف الاستعداد لمرض فيروس بونديبوغيو في إقليم شرق المتوسط، مع دعم مركز لجيبوتي والصومال والسودان بعد فاشيات في جمهورية الكونغو الديمقراطية وأوغندا وتأكيد حالة مستوردة في نيروبي، كينيا. ولم تُؤكَّد أي حالات في الإقليم حتى الآن.",
+          "html": "<p>أعلنت منظمة الصحة العالمية في 15 أكتوبر 2026 تكثيف الاستعداد لمرض فيروس بونديبوغيو في إقليم شرق المتوسط، مع دعم مركز لجيبوتي والصومال والسودان بعد فاشيات في جمهورية الكونغو الديمقراطية وأوغندا وتأكيد حالة مستوردة في نيروبي، كينيا. ولم تُؤكَّد أي حالات في الإقليم حتى الآن.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "بين يوليو وسبتمبر 2026، قيّمت المنظمة الجاهزية وعززت التدريب والإمدادات والمحاكاة. في الصومال دُرّب أكثر من 150 عاملاً صحياً، وفي السودان 50 من العاملين في الخطوط الأمامية، لكن النزاع والنزوح وضعف المختبرات ونقص معدات الوقاية قد تعوق الكشف المبكر والاستجابة.",
+          "html": "<p>بين يوليو وسبتمبر 2026، قيّمت المنظمة الجاهزية وعززت التدريب والإمدادات والمحاكاة. في الصومال دُرّب أكثر من 150 عاملاً صحياً، وفي السودان 50 من العاملين في الخطوط الأمامية، لكن النزاع والنزوح وضعف المختبرات ونقص معدات الوقاية قد تعوق الكشف المبكر والاستجابة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "WHO scales up Bundibugyo virus disease readiness in the Eastern Mediterranean Region amid conflict and displacement · وقت الالتقاط: 2026-10-15T12:01:37.975909+00:00",
+          "html": "<p>WHO scales up Bundibugyo virus disease readiness in the Eastern Mediterranean Region amid conflict and displacement · وقت الالتقاط: 2026-10-15T12:01:37.975909+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "WHO scales up Bundibugyo virus disease readiness in the Eastern Mediterranean Region amid conflict and displacement · وقت الالتقاط: 2026-10-15T12:01:37.975909+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "أعلنت منظمة الصحة العالمية في 15 أكتوبر 2026 تكثيف الاستعداد لمرض فيروس بونديبوغيو في إقليم شرق المتوسط، مع دعم مركز لجيبوتي والصومال والسودان بعد فاشيات في جمهورية الكونغو الديمقراطية وأوغندا وتأكيد حالة مستوردة في نيروبي، كينيا. ولم تُؤكَّد أي حالات في الإقليم حتى الآن.",
+        "بين يوليو وسبتمبر 2026، قيّمت المنظمة الجاهزية وعززت التدريب والإمدادات والمحاكاة. في الصومال دُرّب أكثر من 150 عاملاً صحياً، وفي السودان 50 من العاملين في الخطوط الأمامية، لكن النزاع والنزوح وضعف المختبرات ونقص معدات الوقاية قد تعوق الكشف المبكر والاستجابة."
+      ],
+      "fit": {
+        "characters": 531,
+        "whitespace_words": 84,
+        "paragraphs": 2,
+        "title_characters": 66
+      },
+      "selection_rank_sha256": "0e9597c8b9f17e3b6cf2a1f630491a9ceee7d2bf68a17b1f656581f47ec21343",
+      "public_url": "https://seharadar.com/lsh-l-lmy-tkthf-lst-dd-lmrd-fyrws-bwndybwgyw-fy-shrq-lmtwst/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": null,
+      "source_title": "WHO scales up Bundibugyo virus disease readiness in the Eastern Mediterranean Region amid conflict and displacement"
+    },
+    {
+      "id": "article-13",
+      "issue_order": 13,
+      "title": "بيانات تجربة تفسر إخفاق لقاح ExPEC9V ضد الإشريكية القولونية الغازية (Invasive E. coli)",
+      "source_url": "https://www.cidrap.umn.edu/adult-non-flu-vaccines/trial-data-explain-failure-invasive-e-coli-vaccine?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهرت بيانات منشورة في The Lancet Infectious Diseases أن لقاح ExPEC9V لم يوفر حماية سريرية من مرض الإشريكية القولونية الغازية لدى كبار السن. وشملت تجربة E.mbrace من المرحلة الثالثة، التي بدأت في 2021، أكثر من 17,000 بالغ بعمر 60 عاماً فأكثر في 20 بلداً؛ وسُجلت 11 حالة في مجموعة اللقاح و13 في مجموعة الغفل، بفعالية بلغت 14.6%.",
+          "html": "<p>أظهرت بيانات منشورة في The Lancet Infectious Diseases أن لقاح ExPEC9V لم يوفر حماية سريرية من مرض الإشريكية القولونية الغازية لدى كبار السن. وشملت تجربة E.mbrace من المرحلة الثالثة، التي بدأت في 2021، أكثر من 17,000 بالغ بعمر 60 عاماً فأكثر في 20 بلداً؛ وسُجلت 11 حالة في مجموعة اللقاح و13 في مجموعة الغفل، بفعالية بلغت 14.6%.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "أثار اللقاح استجابة أجسام مضادة قوية ومستمرة لعام واحد من دون مخاوف تتعلق بالسلامة، لكن ذلك لم يترجم إلى فعالية وقائية. وأعلنت Johnson & Johnson في 13 فبراير 2025 وقف التجربة لعدم توقع بلوغ نقطتها النهائية الأساسية. ويبرز ذلك الحاجة إلى فهم مؤشرات الحماية من عدوى الإشريكية القولونية الغازية، التي قد تشمل تجرثم الدم ومواقع معقمة أخرى.",
+          "html": "<p>أثار اللقاح استجابة أجسام مضادة قوية ومستمرة لعام واحد من دون مخاوف تتعلق بالسلامة، لكن ذلك لم يترجم إلى فعالية وقائية. وأعلنت Johnson &amp; Johnson في 13 فبراير 2025 وقف التجربة لعدم توقع بلوغ نقطتها النهائية الأساسية. ويبرز ذلك الحاجة إلى فهم مؤشرات الحماية من عدوى الإشريكية القولونية الغازية، التي قد تشمل تجرثم الدم ومواقع معقمة أخرى.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Trial data explain failure of invasive E coli vaccine · تاريخ النشر في المصدر: 2026-10-14",
+          "html": "<p>Trial data explain failure of invasive E coli vaccine · تاريخ النشر في المصدر: 2026-10-14</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "CIDRAP",
+      "source_credit_line": "Trial data explain failure of invasive E coli vaccine · تاريخ النشر في المصدر: 2026-10-14",
+      "source_domain": "www.cidrap.umn.edu",
+      "body_paragraphs": [
+        "أظهرت بيانات منشورة في The Lancet Infectious Diseases أن لقاح ExPEC9V لم يوفر حماية سريرية من مرض الإشريكية القولونية الغازية لدى كبار السن. وشملت تجربة E.mbrace من المرحلة الثالثة، التي بدأت في 2021، أكثر من 17,000 بالغ بعمر 60 عاماً فأكثر في 20 بلداً؛ وسُجلت 11 حالة في مجموعة اللقاح و13 في مجموعة الغفل، بفعالية بلغت 14.6%.",
+        "أثار اللقاح استجابة أجسام مضادة قوية ومستمرة لعام واحد من دون مخاوف تتعلق بالسلامة، لكن ذلك لم يترجم إلى فعالية وقائية. وأعلنت Johnson & Johnson في 13 فبراير 2025 وقف التجربة لعدم توقع بلوغ نقطتها النهائية الأساسية. ويبرز ذلك الحاجة إلى فهم مؤشرات الحماية من عدوى الإشريكية القولونية الغازية، التي قد تشمل تجرثم الدم ومواقع معقمة أخرى."
+      ],
+      "fit": {
+        "characters": 662,
+        "whitespace_words": 114,
+        "paragraphs": 2,
+        "title_characters": 86
+      },
+      "selection_rank_sha256": "cf9bc08e688101374cc0884bb93a878be114968f523209b0a0eb6f79a8c25dd3",
+      "public_url": "https://seharadar.com/bynt-tjrb-tfsr-khfq-lqh-expec9v-dd-lshryky-lqwlwny-lgzy-invasive-e-coli/",
+      "listing_snapshot": "assets/source-news-05.html",
+      "listing_image": null,
+      "source_title": "Trial data explain failure of invasive E coli vaccine"
+    },
+    {
+      "id": "article-14",
+      "issue_order": 14,
+      "title": "مسح لـCDC: نحو 40% من طلاب الثانوي أبلغوا عن الأكل بنهم",
+      "source_url": "https://www.statnews.com/2026/10/15/teenage-binge-eating-cdc-survey-finds-alarming-rate/?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أفاد مسح حكومي جديد للمراكز الأميركية لمكافحة الأمراض والوقاية منها (CDC) بأن نحو 40% من طلاب المرحلة الثانوية في الولايات المتحدة أبلغوا عن الأكل بنهم خلال الشهر الماضي. وشمل المسح قرابة 7,000 طالب، وقال 17% إنهم مارسوا هذا السلوك خلال الأيام الثلاثة الأخيرة.",
+          "html": "<p>أفاد مسح حكومي جديد للمراكز الأميركية لمكافحة الأمراض والوقاية منها (CDC) بأن نحو 40% من طلاب المرحلة الثانوية في الولايات المتحدة أبلغوا عن الأكل بنهم خلال الشهر الماضي. وشمل المسح قرابة 7,000 طالب، وقال 17% إنهم مارسوا هذا السلوك خلال الأيام الثلاثة الأخيرة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يمثل ذلك أول إدراج لسؤال عن الأكل بنهم في المسح الذي يُجرى كل عامين، وأول بيانات عن اضطرابات الأكل يجمعها «مسح سلوكيات المخاطر لدى الشباب» منذ عقد. وكان الانتشار أعلى لدى الطالبات مقارنة بالطلاب (19% مقابل 16%)، ولدى السود (19%) والهسبان ومتعددي الأعراق (20% لكل منهما)، مقابل 15% للبيض و10% لذوي أصول شرق أوسطية أو شمال أفريقية.",
+          "html": "<p>يمثل ذلك أول إدراج لسؤال عن الأكل بنهم في المسح الذي يُجرى كل عامين، وأول بيانات عن اضطرابات الأكل يجمعها «مسح سلوكيات المخاطر لدى الشباب» منذ عقد. وكان الانتشار أعلى لدى الطالبات مقارنة بالطلاب (19% مقابل 16%)، ولدى السود (19%) والهسبان ومتعددي الأعراق (20% لكل منهما)، مقابل 15% للبيض و10% لذوي أصول شرق أوسطية أو شمال أفريقية.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Forty percent of high school students report binge eating in new CDC survey · تاريخ النشر في المصدر: 2026-10-15",
+          "html": "<p>Forty percent of high school students report binge eating in new CDC survey · تاريخ النشر في المصدر: 2026-10-15</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "STAT",
+      "source_credit_line": "Forty percent of high school students report binge eating in new CDC survey · تاريخ النشر في المصدر: 2026-10-15",
+      "source_domain": "www.statnews.com",
+      "body_paragraphs": [
+        "أفاد مسح حكومي جديد للمراكز الأميركية لمكافحة الأمراض والوقاية منها (CDC) بأن نحو 40% من طلاب المرحلة الثانوية في الولايات المتحدة أبلغوا عن الأكل بنهم خلال الشهر الماضي. وشمل المسح قرابة 7,000 طالب، وقال 17% إنهم مارسوا هذا السلوك خلال الأيام الثلاثة الأخيرة.",
+        "يمثل ذلك أول إدراج لسؤال عن الأكل بنهم في المسح الذي يُجرى كل عامين، وأول بيانات عن اضطرابات الأكل يجمعها «مسح سلوكيات المخاطر لدى الشباب» منذ عقد. وكان الانتشار أعلى لدى الطالبات مقارنة بالطلاب (19% مقابل 16%)، ولدى السود (19%) والهسبان ومتعددي الأعراق (20% لكل منهما)، مقابل 15% للبيض و10% لذوي أصول شرق أوسطية أو شمال أفريقية."
+      ],
+      "fit": {
+        "characters": 590,
+        "whitespace_words": 100,
+        "paragraphs": 2,
+        "title_characters": 55
+      },
+      "selection_rank_sha256": "58a89d38794fd7d96c6651e812de62b194a65c6f69116b77a5eda4438ba28a86",
+      "public_url": "https://seharadar.com/msh-lcdc-nhw-40-mn-tlb-lthnwy-blgw-n-lkl-bnhm/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Forty percent of high school students report binge eating in new CDC survey"
+    },
+    {
+      "id": "article-15",
+      "issue_order": 15,
+      "title": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط",
+      "source_url": "https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.",
+          "html": "<p>قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "وأشارت المنظمة إلى أن الإقليم يضم أكثر من 117 مليون شخص يحتاجون إلى مساعدات إنسانية، وسط تراجع حاد في المساعدة الإنمائية الرسمية للصحة وعدم كفاية التمويل الإنساني. ودعت إلى الاستثمار المستدام في الوقاية والرعاية الصحية الأولية، وتعزيز الترصد والمختبرات والاستعداد للطوارئ.",
+          "html": "<p>وأشارت المنظمة إلى أن الإقليم يضم أكثر من 117 مليون شخص يحتاجون إلى مساعدات إنسانية، وسط تراجع حاد في المساعدة الإنمائية الرسمية للصحة وعدم كفاية التمويل الإنساني. ودعت إلى الاستثمار المستدام في الوقاية والرعاية الصحية الأولية، وتعزيز الترصد والمختبرات والاستعداد للطوارئ.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "WHO Director-General's remarks at the introduction to the Annual Report of the Regional Director 2025/2026 · تاريخ النشر في المصدر: 2026-10-14",
+          "html": "<p>WHO Director-General's remarks at the introduction to the Annual Report of the Regional Director 2025/2026 · تاريخ النشر في المصدر: 2026-10-14</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "WHO Director-General's remarks at the introduction to the Annual Report of the Regional Director 2025/2026 · تاريخ النشر في المصدر: 2026-10-14",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.",
+        "وأشارت المنظمة إلى أن الإقليم يضم أكثر من 117 مليون شخص يحتاجون إلى مساعدات إنسانية، وسط تراجع حاد في المساعدة الإنمائية الرسمية للصحة وعدم كفاية التمويل الإنساني. ودعت إلى الاستثمار المستدام في الوقاية والرعاية الصحية الأولية، وتعزيز الترصد والمختبرات والاستعداد للطوارئ."
+      ],
+      "fit": {
+        "characters": 559,
+        "whitespace_words": 90,
+        "paragraphs": 2,
+        "title_characters": 70
+      },
+      "selection_rank_sha256": "e80f23769649228286e64a545197b92b4155c392cae40622a79f5b52688b4d17",
+      "public_url": "https://seharadar.com/mnzm-lsh-l-lmy-lmrd-gyr-lsry-tsbwb-thlthy-wfyt-shrq-lmtwst/",
+      "listing_snapshot": "assets/source-news-05.html",
+      "listing_image": null,
+      "source_title": "WHO Director-General's remarks at the introduction to the Annual Report of the Regional Director 2025/2026"
+    },
+    {
+      "id": "article-16",
+      "issue_order": 16,
+      "title": "إقرار قرار لتعزيز تمويل الصحة والحماية المالية بشرق المتوسط",
+      "source_url": "https://www.emro.who.int/media/news/rc73-takes-action-to-strengthen-health-financing-across-the-region.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أقرت الدول الأعضاء في الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط، المنعقدة في القاهرة بتاريخ 14 أكتوبر 2026، مشروع قرار لتعزيز تمويل الصحة. ويدعو القرار إلى إصلاحات مؤسسية وسياسات قائمة على الأدلة وتوسيع أساليب التمويل المبتكرة، مع طلب تفعيل فرقة العمل الإقليمية لتمويل الصحة.",
+          "html": "<p>أقرت الدول الأعضاء في الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط، المنعقدة في القاهرة بتاريخ 14 أكتوبر 2026، مشروع قرار لتعزيز تمويل الصحة. ويدعو القرار إلى إصلاحات مؤسسية وسياسات قائمة على الأدلة وتوسيع أساليب التمويل المبتكرة، مع طلب تفعيل فرقة العمل الإقليمية لتمويل الصحة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يأتي ذلك فيما يقترب الإنفاق المباشر من الجيب من 80% من الإنفاق الصحي الجاري في بعض البلدان. ويواجه شخص واحد من كل أربعة في الإقليم ضائقة مالية عند دفع تكاليف الرعاية، فيما يضطر واحد من كل خمسة إلى التخلي عن احتياجات أساسية كالغذاء أو السكن أو التعليم لسداد الفواتير الطبية.",
+          "html": "<p>يأتي ذلك فيما يقترب الإنفاق المباشر من الجيب من 80% من الإنفاق الصحي الجاري في بعض البلدان. ويواجه شخص واحد من كل أربعة في الإقليم ضائقة مالية عند دفع تكاليف الرعاية، فيما يضطر واحد من كل خمسة إلى التخلي عن احتياجات أساسية كالغذاء أو السكن أو التعليم لسداد الفواتير الطبية.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "RC73 takes action to strengthen health financing across the Region · وقت الالتقاط: 2026-10-14T20:22:56.455224+00:00",
+          "html": "<p>RC73 takes action to strengthen health financing across the Region · وقت الالتقاط: 2026-10-14T20:22:56.455224+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "RC73 takes action to strengthen health financing across the Region · وقت الالتقاط: 2026-10-14T20:22:56.455224+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "أقرت الدول الأعضاء في الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط، المنعقدة في القاهرة بتاريخ 14 أكتوبر 2026، مشروع قرار لتعزيز تمويل الصحة. ويدعو القرار إلى إصلاحات مؤسسية وسياسات قائمة على الأدلة وتوسيع أساليب التمويل المبتكرة، مع طلب تفعيل فرقة العمل الإقليمية لتمويل الصحة.",
+        "يأتي ذلك فيما يقترب الإنفاق المباشر من الجيب من 80% من الإنفاق الصحي الجاري في بعض البلدان. ويواجه شخص واحد من كل أربعة في الإقليم ضائقة مالية عند دفع تكاليف الرعاية، فيما يضطر واحد من كل خمسة إلى التخلي عن احتياجات أساسية كالغذاء أو السكن أو التعليم لسداد الفواتير الطبية."
+      ],
+      "fit": {
+        "characters": 582,
+        "whitespace_words": 97,
+        "paragraphs": 2,
+        "title_characters": 59
+      },
+      "selection_rank_sha256": "e65562519f22e3c8f295ee9f2e3c94a0ba167fa7b1d585dc1a582848885d7e95",
+      "public_url": "https://seharadar.com/qrr-qrr-lt-zyz-tmwyl-lsh-wlhmy-lmly-bshrq-lmtwst/",
+      "listing_snapshot": "assets/source-news-05.html",
+      "listing_image": null,
+      "source_title": "RC73 takes action to strengthen health financing across the Region"
+    },
+    {
+      "id": "article-17",
+      "issue_order": 17,
+      "title": "مصر أول دولة تحافظ على المستوى الذهبي نحو القضاء على التهاب الكبد C",
+      "source_url": "https://www.emro.who.int/media/news/egypt-is-the-first-country-globally-to-maintain-gold-tier-status-on-the-path-to-hepatitis-c-elimination.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "اعتمدت منظمة الصحة العالمية في 14 أكتوبر 2026 استمرار مصر في «المستوى الذهبي» على مسار القضاء على التهاب الكبد C، لتصبح أول دولة تحقق هذا الاعتراف. واستند الاعتماد إلى تقييم الفترة 2023-2025 وإقرار لجنة التحقق الإقليمية في يوليو 2026.",
+          "html": "<p>اعتمدت منظمة الصحة العالمية في 14 أكتوبر 2026 استمرار مصر في «المستوى الذهبي» على مسار القضاء على التهاب الكبد C، لتصبح أول دولة تحقق هذا الاعتراف. واستند الاعتماد إلى تقييم الفترة 2023-2025 وإقرار لجنة التحقق الإقليمية في يوليو 2026.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "انخفض انتشار التهاب الكبد C في مصر من نحو 10% إلى أقل من 0.38% خلال ما يزيد قليلاً على عقد. وفحصت حملة «100 مليون صحة» أكثر من 60 مليون شخص، وقدمت العلاج لأكثر من 4.5 مليون مصاب، مع دمج خدمات الكشف والعلاج والترصد في الرعاية الأولية والتأمين الصحي الشامل.",
+          "html": "<p>انخفض انتشار التهاب الكبد C في مصر من نحو 10% إلى أقل من 0.38% خلال ما يزيد قليلاً على عقد. وفحصت حملة «100 مليون صحة» أكثر من 60 مليون شخص، وقدمت العلاج لأكثر من 4.5 مليون مصاب، مع دمج خدمات الكشف والعلاج والترصد في الرعاية الأولية والتأمين الصحي الشامل.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Egypt is the first country globally to maintain Gold Tier status on the path to hepatitis C elimination · وقت الالتقاط: 2026-10-14T20:21:20.877245+00:00",
+          "html": "<p>Egypt is the first country globally to maintain Gold Tier status on the path to hepatitis C elimination · وقت الالتقاط: 2026-10-14T20:21:20.877245+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "Egypt is the first country globally to maintain Gold Tier status on the path to hepatitis C elimination · وقت الالتقاط: 2026-10-14T20:21:20.877245+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "اعتمدت منظمة الصحة العالمية في 14 أكتوبر 2026 استمرار مصر في «المستوى الذهبي» على مسار القضاء على التهاب الكبد C، لتصبح أول دولة تحقق هذا الاعتراف. واستند الاعتماد إلى تقييم الفترة 2023-2025 وإقرار لجنة التحقق الإقليمية في يوليو 2026.",
+        "انخفض انتشار التهاب الكبد C في مصر من نحو 10% إلى أقل من 0.38% خلال ما يزيد قليلاً على عقد. وفحصت حملة «100 مليون صحة» أكثر من 60 مليون شخص، وقدمت العلاج لأكثر من 4.5 مليون مصاب، مع دمج خدمات الكشف والعلاج والترصد في الرعاية الأولية والتأمين الصحي الشامل."
+      ],
+      "fit": {
+        "characters": 490,
+        "whitespace_words": 88,
+        "paragraphs": 2,
+        "title_characters": 67
+      },
+      "selection_rank_sha256": "5bd320371cd839cb74fb572bd01e284e10758885b261d6b35814bf80a4b4ac8c",
+      "public_url": "https://seharadar.com/msr-wl-dwl-thfz-l-lmstw-ldhhby-nhw-lqd-l-lthb-lkbd-c/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Egypt is the first country globally to maintain Gold Tier status on the path to hepatitis C elimination"
+    },
+    {
+      "id": "article-18",
+      "issue_order": 18,
+      "title": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع",
+      "source_url": "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200,000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.",
+          "html": "<p>أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200,000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يزيد الاكتظاظ ونقص المياه المأمونة وتعطل الخدمات الصحية مخاطر تفشي الكوليرا والحصبة. كما أُبلغ عن أكثر من 22,800 حالة حصبة مشتبه بها و128 وفاة، فيما تُقدر تغطية كل من جرعتي اللقاح الموصى بهما بـ45%. وفي جيبوتي، سُجلت 44 حالة إسهال مائي حاد ووفاة واحدة في أوبوك حتى 8 أكتوبر.",
+          "html": "<p>يزيد الاكتظاظ ونقص المياه المأمونة وتعطل الخدمات الصحية مخاطر تفشي الكوليرا والحصبة. كما أُبلغ عن أكثر من 22,800 حالة حصبة مشتبه بها و128 وفاة، فيما تُقدر تغطية كل من جرعتي اللقاح الموصى بهما بـ45%. وفي جيبوتي، سُجلت 44 حالة إسهال مائي حاد ووفاة واحدة في أوبوك حتى 8 أكتوبر.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Cholera cases surge as conflict in Yemen displaces over 200 000 people · وقت الالتقاط: 2026-10-14T20:20:26.259690+00:00",
+          "html": "<p>Cholera cases surge as conflict in Yemen displaces over 200 000 people · وقت الالتقاط: 2026-10-14T20:20:26.259690+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "منظمة الصحة العالمية — إقليم شرق المتوسط",
+      "source_credit_line": "Cholera cases surge as conflict in Yemen displaces over 200 000 people · وقت الالتقاط: 2026-10-14T20:20:26.259690+00:00",
+      "source_domain": "www.emro.who.int",
+      "body_paragraphs": [
+        "أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200,000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.",
+        "يزيد الاكتظاظ ونقص المياه المأمونة وتعطل الخدمات الصحية مخاطر تفشي الكوليرا والحصبة. كما أُبلغ عن أكثر من 22,800 حالة حصبة مشتبه بها و128 وفاة، فيما تُقدر تغطية كل من جرعتي اللقاح الموصى بهما بـ45%. وفي جيبوتي، سُجلت 44 حالة إسهال مائي حاد ووفاة واحدة في أوبوك حتى 8 أكتوبر."
+      ],
+      "fit": {
+        "characters": 592,
+        "whitespace_words": 109,
+        "paragraphs": 2,
+        "title_characters": 66
+      },
+      "selection_rank_sha256": "392df157cb23e92243862440ac6862e7d47be3640d90e3408ef5e2e4d5438716",
+      "public_url": "https://seharadar.com/lymn-rtf-hlt-lkwlyr-lmshtbh-bh-thlth-d-f-khll-3-sby/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Cholera cases surge as conflict in Yemen displaces over 200 000 people"
+    },
+    {
+      "id": "article-19",
+      "issue_order": 19,
+      "title": "VAX-31 يحقق نتائج إيجابية في تجربة المرحلة الثالثة",
+      "source_url": "https://www.cidrap.umn.edu/pneumonia/vaxcyte-s-31-strain-pneumococcal-conjugate-vaccine-passes-phase-3-test?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت شركة Vaxcyte نتائج أولية إيجابية من تجربة المرحلة الثالثة OPUS-1 للقاحها المقترن التجريبي VAX-31، الذي يغطي 31 نمطاً مصلياً من المكورات الرئوية. شملت التجربة 3,572 بالغاً بعمر 50 عاماً فأكثر و475 بعمر 18 إلى 49 عاماً. وذكرت الشركة أن اللقاح كان جيد التحمل، دون أحداث ضارة خطيرة، وبملف سلامة مماثل لـPCV20 وPCV21.",
+          "html": "<p>أعلنت شركة Vaxcyte نتائج أولية إيجابية من تجربة المرحلة الثالثة OPUS-1 للقاحها المقترن التجريبي VAX-31، الذي يغطي 31 نمطاً مصلياً من المكورات الرئوية. شملت التجربة 3,572 بالغاً بعمر 50 عاماً فأكثر و475 بعمر 18 إلى 49 عاماً. وذكرت الشركة أن اللقاح كان جيد التحمل، دون أحداث ضارة خطيرة، وبملف سلامة مماثل لـPCV20 وPCV21.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "لدى المشاركين بعمر 50 عاماً فأكثر، حقق VAX-31 معيار عدم الدونية المحدد مسبقاً في الاستجابة المناعية للأنماط المصلية الـ28 المشتركة، ومعيار التفوق للأنماط الثلاثة الفريدة. وتخطط الشركة لإدراج النتائج ضمن طلب ترخيص بيولوجي إلى إدارة الغذاء والدواء الأميركية، مع نتائج تجربتي OPUS-2 وOPUS-3 المتوقعة العام المقبل.",
+          "html": "<p>لدى المشاركين بعمر 50 عاماً فأكثر، حقق VAX-31 معيار عدم الدونية المحدد مسبقاً في الاستجابة المناعية للأنماط المصلية الـ28 المشتركة، ومعيار التفوق للأنماط الثلاثة الفريدة. وتخطط الشركة لإدراج النتائج ضمن طلب ترخيص بيولوجي إلى إدارة الغذاء والدواء الأميركية، مع نتائج تجربتي OPUS-2 وOPUS-3 المتوقعة العام المقبل.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Vaxcyte’s 31-strain pneumococcal conjugate vaccine passes phase 3 test · وقت الالتقاط: 2026-10-14T20:18:22.326562+00:00",
+          "html": "<p>Vaxcyte’s 31-strain pneumococcal conjugate vaccine passes phase 3 test · وقت الالتقاط: 2026-10-14T20:18:22.326562+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "CIDRAP",
+      "source_credit_line": "Vaxcyte’s 31-strain pneumococcal conjugate vaccine passes phase 3 test · وقت الالتقاط: 2026-10-14T20:18:22.326562+00:00",
+      "source_domain": "www.cidrap.umn.edu",
+      "body_paragraphs": [
+        "أعلنت شركة Vaxcyte نتائج أولية إيجابية من تجربة المرحلة الثالثة OPUS-1 للقاحها المقترن التجريبي VAX-31، الذي يغطي 31 نمطاً مصلياً من المكورات الرئوية. شملت التجربة 3,572 بالغاً بعمر 50 عاماً فأكثر و475 بعمر 18 إلى 49 عاماً. وذكرت الشركة أن اللقاح كان جيد التحمل، دون أحداث ضارة خطيرة، وبملف سلامة مماثل لـPCV20 وPCV21.",
+        "لدى المشاركين بعمر 50 عاماً فأكثر، حقق VAX-31 معيار عدم الدونية المحدد مسبقاً في الاستجابة المناعية للأنماط المصلية الـ28 المشتركة، ومعيار التفوق للأنماط الثلاثة الفريدة. وتخطط الشركة لإدراج النتائج ضمن طلب ترخيص بيولوجي إلى إدارة الغذاء والدواء الأميركية، مع نتائج تجربتي OPUS-2 وOPUS-3 المتوقعة العام المقبل."
+      ],
+      "fit": {
+        "characters": 629,
+        "whitespace_words": 99,
+        "paragraphs": 2,
+        "title_characters": 50
+      },
+      "selection_rank_sha256": "c0d518893c290bfd6d5a503fde1ce52933609d409ecdeee925c966b7439d015e",
+      "public_url": "https://seharadar.com/vax-31-yhqq-ntyj-yjby-fy-tjrb-lmrhl-lthlth/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Vaxcyte’s 31-strain pneumococcal conjugate vaccine passes phase 3 test"
+    },
+    {
+      "id": "article-20",
+      "issue_order": 20,
+      "title": "لقاح موديرنا التجريبي للنوروفيروس لا يحقق معايير النجاح المبكر في المرحلة الثالثة",
+      "source_url": "https://www.cidrap.umn.edu/norovirus/no-early-success-moderna-s-norovirus-vaccine-phase-3-trial?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت شركة Moderna أن تجربة المرحلة الثالثة للقاحها التجريبي ثلاثي التكافؤ mRNA-1403 ضد النوروفيروس لم تستوفِ المعايير الإحصائية للنجاح المبكر. وستستمر التجربة، التي بدأت في سبتمبر 2024، مع بقائها معماة واستكمال تسجيل مجموعة إضافية من المشاركين.",
+          "html": "<p>أعلنت شركة Moderna أن تجربة المرحلة الثالثة للقاحها التجريبي ثلاثي التكافؤ mRNA-1403 ضد النوروفيروس لم تستوفِ المعايير الإحصائية للنجاح المبكر. وستستمر التجربة، التي بدأت في سبتمبر 2024، مع بقائها معماة واستكمال تسجيل مجموعة إضافية من المشاركين.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "تستهدف الدراسة تسجيل ما يصل إلى 20,000 مشارك بعمر 60 عاماً فأكثر و5,000 بعمر 18 إلى 59 عاماً، لتقييم الوقاية من المرض المتوسط إلى الشديد. وتحتاج الشركة إلى مشاركين إضافيين لعدم وقوع إصابات كافية لتقييم الفعالية، بعد تعليق سريري سابق مرتبط بحالة واحدة من متلازمة غيلان-باريه.",
+          "html": "<p>تستهدف الدراسة تسجيل ما يصل إلى 20,000 مشارك بعمر 60 عاماً فأكثر و5,000 بعمر 18 إلى 59 عاماً، لتقييم الوقاية من المرض المتوسط إلى الشديد. وتحتاج الشركة إلى مشاركين إضافيين لعدم وقوع إصابات كافية لتقييم الفعالية، بعد تعليق سريري سابق مرتبط بحالة واحدة من متلازمة غيلان-باريه.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "No early success for Moderna’s norovirus vaccine in phase 3 trial · وقت الالتقاط: 2026-10-14T20:17:57.301033+00:00",
+          "html": "<p>No early success for Moderna’s norovirus vaccine in phase 3 trial · وقت الالتقاط: 2026-10-14T20:17:57.301033+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "CIDRAP",
+      "source_credit_line": "No early success for Moderna’s norovirus vaccine in phase 3 trial · وقت الالتقاط: 2026-10-14T20:17:57.301033+00:00",
+      "source_domain": "www.cidrap.umn.edu",
+      "body_paragraphs": [
+        "أعلنت شركة Moderna أن تجربة المرحلة الثالثة للقاحها التجريبي ثلاثي التكافؤ mRNA-1403 ضد النوروفيروس لم تستوفِ المعايير الإحصائية للنجاح المبكر. وستستمر التجربة، التي بدأت في سبتمبر 2024، مع بقائها معماة واستكمال تسجيل مجموعة إضافية من المشاركين.",
+        "تستهدف الدراسة تسجيل ما يصل إلى 20,000 مشارك بعمر 60 عاماً فأكثر و5,000 بعمر 18 إلى 59 عاماً، لتقييم الوقاية من المرض المتوسط إلى الشديد. وتحتاج الشركة إلى مشاركين إضافيين لعدم وقوع إصابات كافية لتقييم الفعالية، بعد تعليق سريري سابق مرتبط بحالة واحدة من متلازمة غيلان-باريه."
+      ],
+      "fit": {
+        "characters": 520,
+        "whitespace_words": 82,
+        "paragraphs": 2,
+        "title_characters": 81
+      },
+      "selection_rank_sha256": "1f5208f7b54330ca458a6ebed48090d68e0583c7731208f4b922b1c6431ef3f8",
+      "public_url": "https://seharadar.com/lqh-mwdyrn-ltjryby-llnwrwfyrws-l-yhqq-m-yyr-lnjh-lmbkr-fy-lmrhl-lthlth/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "No early success for Moderna’s norovirus vaccine in phase 3 trial"
+    },
+    {
+      "id": "article-21",
+      "issue_order": 21,
+      "title": "دراسة دولية: تفضيل واسع لتلقي لقاح RSV خلال الحمل لحماية الرضع",
+      "source_url": "https://www.cidrap.umn.edu/adult-non-flu-vaccines/most-women-opt-maternal-rsv-vaccination-prefer-it-infant-immunization?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهرت دراسة منشورة في مجلة Vaccine شملت 887 امرأة في البرازيل وكندا وكولومبيا وإسبانيا وفرنسا وإيطاليا ولوكسمبورغ وسويسرا بين مارس 2024 ومارس 2025، أن 76.1% تلقين لقاح RSV أثناء الحمل، فيما سبق أن تلقته 10.8%. وقالت 69.8% إنهن يفضلن التطعيم خلال الحمل على إعطاء الرضيع نيرسيفيماب (Beyfortus).",
+          "html": "<p>أظهرت دراسة منشورة في مجلة Vaccine شملت 887 امرأة في البرازيل وكندا وكولومبيا وإسبانيا وفرنسا وإيطاليا ولوكسمبورغ وسويسرا بين مارس 2024 ومارس 2025، أن 76.1% تلقين لقاح RSV أثناء الحمل، فيما سبق أن تلقته 10.8%. وقالت 69.8% إنهن يفضلن التطعيم خلال الحمل على إعطاء الرضيع نيرسيفيماب (Beyfortus).</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يرتبط RSV بمرض تنفسي خطير لدى الرضع، بما فيه التهاب القصيبات والالتهاب الرئوي وقد يؤدي إلى الوفاة. ووجد الباحثون أن من لديهن تجربة سابقة مع وحدة العناية المركزة لحديثي الولادة، والمواظبات على اللقاحات، كن أكثر ميلا للتطعيم؛ بينما انخفض التفضيل لدى من عانين تسمم الحمل أو خفْن من مخاطره خلال الحمل.",
+          "html": "<p>يرتبط RSV بمرض تنفسي خطير لدى الرضع، بما فيه التهاب القصيبات والالتهاب الرئوي وقد يؤدي إلى الوفاة. ووجد الباحثون أن من لديهن تجربة سابقة مع وحدة العناية المركزة لحديثي الولادة، والمواظبات على اللقاحات، كن أكثر ميلا للتطعيم؛ بينما انخفض التفضيل لدى من عانين تسمم الحمل أو خفْن من مخاطره خلال الحمل.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Most women opt for maternal RSV vaccination, prefer it to infant immunization, international study finds · وقت الالتقاط: 2026-10-14T20:13:19.356623+00:00",
+          "html": "<p>Most women opt for maternal RSV vaccination, prefer it to infant immunization, international study finds · وقت الالتقاط: 2026-10-14T20:13:19.356623+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "CIDRAP",
+      "source_credit_line": "Most women opt for maternal RSV vaccination, prefer it to infant immunization, international study finds · وقت الالتقاط: 2026-10-14T20:13:19.356623+00:00",
+      "source_domain": "www.cidrap.umn.edu",
+      "body_paragraphs": [
+        "أظهرت دراسة منشورة في مجلة Vaccine شملت 887 امرأة في البرازيل وكندا وكولومبيا وإسبانيا وفرنسا وإيطاليا ولوكسمبورغ وسويسرا بين مارس 2024 ومارس 2025، أن 76.1% تلقين لقاح RSV أثناء الحمل، فيما سبق أن تلقته 10.8%. وقالت 69.8% إنهن يفضلن التطعيم خلال الحمل على إعطاء الرضيع نيرسيفيماب (Beyfortus).",
+        "يرتبط RSV بمرض تنفسي خطير لدى الرضع، بما فيه التهاب القصيبات والالتهاب الرئوي وقد يؤدي إلى الوفاة. ووجد الباحثون أن من لديهن تجربة سابقة مع وحدة العناية المركزة لحديثي الولادة، والمواظبات على اللقاحات، كن أكثر ميلا للتطعيم؛ بينما انخفض التفضيل لدى من عانين تسمم الحمل أو خفْن من مخاطره خلال الحمل."
+      ],
+      "fit": {
+        "characters": 590,
+        "whitespace_words": 98,
+        "paragraphs": 2,
+        "title_characters": 62
+      },
+      "selection_rank_sha256": "e49c13d7374c75a8c5c99ee4ef147d38a1f4c2c751d45292dce666c93cef63c0",
+      "public_url": "https://seharadar.com/drs-dwly-tfdyl-ws-ltlqy-lqh-rsv-khll-lhml-lhmy-lrd/",
+      "listing_snapshot": "assets/source-news-04.html",
+      "listing_image": null,
+      "source_title": "Most women opt for maternal RSV vaccination, prefer it to infant immunization, international study finds"
+    }
+  ],
+  "selection": {
+    "status": "proposed; content-fit review pending",
+    "seed": "physicalv2:2026:MMWR:41",
+    "count": 4,
+    "population": 21,
+    "eligible_ids": [
+      "article-01",
+      "article-02",
+      "article-03",
+      "article-04",
+      "article-10"
+    ],
+    "unfiltered_draw_ids": [
+      "article-12",
+      "article-20",
+      "article-18",
+      "article-07"
+    ],
+    "eligibility": "Existing image on exact-title-matched public news listing; checked against source-citation-matched individual page for each selected article. Initial unfiltered four-article draw had no images; image eligibility declared before the final draw. No length/subject filtering or seed changes.",
+    "algorithm": "Filter issue-order inventory by existing public article image. Sort eligible articles by lowercase hex SHA-256 of UTF-8(seed + LF + exact source_url); take first 4, ascending hash order.",
+    "selected_ids": [
+      "article-02",
+      "article-04",
+      "article-10",
+      "article-01"
+    ]
+  },
+  "selected_articles": [
+    {
+      "id": "article-02",
+      "issue_order": 2,
+      "title": "CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+      "source_url": "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+          "html": "<p>أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.",
+          "html": "<p>تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17",
+          "html": "<p>CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "The Guardian",
+      "source_credit_line": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak · تاريخ النشر في المصدر: 2026-10-17",
+      "source_domain": "www.theguardian.com",
+      "body_paragraphs": [
+        "أعلنت CDC إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+        "تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية."
+      ],
+      "fit": {
+        "characters": 360,
+        "whitespace_words": 61,
+        "paragraphs": 2,
+        "title_characters": 52
+      },
+      "selection_rank_sha256": "679ab0862452cbb13fc5e40407d09224f764bca841fb089c8c4c91beaab8ff69",
+      "public_url": "https://seharadar.com/mrkz-mkfh-lmrd-trsl-khbyran-ld-m-htw-tfshy-lhsb-fy-bnslfny/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا"
+      },
+      "public_snapshot": "assets/article-02.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-02.png",
+      "image": {
+        "path": "assets/article-02.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "sha256": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "CDC to send ‘disease detective’ to help tackle Pennsylvania measles outbreak"
+    },
+    {
+      "id": "article-04",
+      "issue_order": 4,
+      "title": "اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+      "source_url": "https://www.bbc.com/news/articles/cw5yn83m8gypo?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.",
+          "html": "<p>أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال.",
+          "html": "<p>رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00",
+          "html": "<p>Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "BBC News",
+      "source_credit_line": "Same-day test helps doctors detect hidden infections in critically ill children · وقت الالتقاط: 2026-10-16T01:07:15.246908+00:00",
+      "source_domain": "www.bbc.com",
+      "body_paragraphs": [
+        "أظهرت دراسة نُشرت في «لانسيت مايكروب» أن اختبار التسلسل الميتاجينومي في اليوم نفسه استُخدم لدى 122 طفلاً في العناية المركزة للأطفال بمستشفى غريت أورموند ستريت في لندن خلال 2024-2025، لكشف عدوى تنفسية خفية أو مقاومة للأدوية. ويحلل الاختبار كل المادة الوراثية في العينة، بدلاً من تحديد الممرض المطلوب مسبقاً.",
+        "رصد الاختبار نحو 9 من كل 10 بكتيريا وفيروسات وجميع الفطريات في العينات. وأثرت نتائجه في قرارات وصف الأدوية في ربع الحالات، بما شمل بدء مضاد حيوي أو إيقافه أو تغييره. كما كشف 50 كائناً حياً لم ترصده الفحوص الروتينية، ويجري تعميمه تدريجياً على نحو 30 وحدة عناية مركزة بالمملكة المتحدة للبالغين والأطفال."
+      ],
+      "fit": {
+        "characters": 608,
+        "whitespace_words": 102,
+        "paragraphs": 2,
+        "title_characters": 63
+      },
+      "selection_rank_sha256": "7e7ad126cf3bdc33c13c661c51f777bd364a6b2dfd7ab117d016f4a873a43a7a",
+      "public_url": "https://seharadar.com/khtbr-mytjynwmy-sry-ykshf-dw-khfy-ld-tfl-l-ny-lmrkz/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة"
+      },
+      "public_snapshot": "assets/article-04.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-04.png",
+      "image": {
+        "path": "assets/article-04.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "sha256": "f578f74c00ba23da2a8ff519e3133abf1a4a9db4993c8bec5475e827aa40514b",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Same-day test helps doctors detect hidden infections in critically ill children"
+    },
+    {
+      "id": "article-10",
+      "issue_order": 10,
+      "title": "705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+      "source_url": "https://www.bbc.com/news/articles/c69wzpw0x9jeo?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.",
+          "html": "<p>أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.",
+          "html": "<p>يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00",
+          "html": "<p>Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "BBC News",
+      "source_credit_line": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds · وقت الالتقاط: 2026-10-15T12:03:22.512553+00:00",
+      "source_domain": "www.bbc.com",
+      "body_paragraphs": [
+        "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر NHS في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.",
+        "يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن GLP-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة."
+      ],
+      "fit": {
+        "characters": 588,
+        "whitespace_words": 97,
+        "paragraphs": 2,
+        "title_characters": 57
+      },
+      "selection_rank_sha256": "8bdbbe688e7bb456e23ed1cf931c0ad3ad7dadadc2365b5359b51237256dadbc",
+      "public_url": "https://seharadar.com/705-mrd-fqt-tlqw-hqn-nqs-lwzn-br-nhs-fy-sktlnd/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا"
+      },
+      "public_snapshot": "assets/article-10.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad0c66830b64b0001e409c1.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad0c66830b64b0001e409c1.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-10.png",
+      "image": {
+        "path": "assets/article-10.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "sha256": "26b0adec0c52b98a8268928bea7ba83cd71d2df281b7b820f35ac0a563a8d80c",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Fewer than 800 Scots have received jabs for weight loss on NHS, BBC finds"
+    },
+    {
+      "id": "article-01",
+      "issue_order": 1,
+      "title": "إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+      "source_url": "https://www.theguardian.com/society/2026/oct/18/yvette-cooper-140m-boost-urgent-care-nhs-tough-winter?ref=seharadar.com",
+      "blocks": [
+        {
+          "tag": "p",
+          "text": "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.",
+          "html": "<p>أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "بلغ عدد مراجعي أقسام الطوارئ A&E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.",
+          "html": "<p>بلغ عدد مراجعي أقسام الطوارئ A&amp;E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.</p>",
+          "links": []
+        },
+        {
+          "tag": "p",
+          "text": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17",
+          "html": "<p>Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17</p>",
+          "links": []
+        }
+      ],
+      "source_credit": "The Guardian",
+      "source_credit_line": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter · تاريخ النشر في المصدر: 2026-10-17",
+      "source_domain": "www.theguardian.com",
+      "body_paragraphs": [
+        "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن NHS يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.",
+        "بلغ عدد مراجعي أقسام الطوارئ A&E نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت NHS England إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين."
+      ],
+      "fit": {
+        "characters": 675,
+        "whitespace_words": 110,
+        "paragraphs": 2,
+        "title_characters": 70
+      },
+      "selection_rank_sha256": "cf5969936e9f95e0b1520b3660bb6f6f01ec3bc4cf6f088c4b19b97e05edcd24",
+      "public_url": "https://seharadar.com/njltr-tkhss-140-mlywn-jnyh-strlyny-lt-zyz-lr-y-l-jl-qbl-lsht/",
+      "listing_snapshot": "assets/source-news-03.html",
+      "listing_image": {
+        "url": "/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء"
+      },
+      "public_snapshot": "assets/article-01.html",
+      "public_image_inventory": [
+        {
+          "url": "/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+          "srcset": "/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad413cbec136b00016772b0.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad413cbec136b00016772b0.png 1140w",
+          "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+          "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+          "figure_html": "<figure class=\"single-media kg-width-wide\">\n                    <img srcset=\"/content/images/size/w400/2026/10/newsroom-6ad413cbec136b00016772b0.png 400w,\n/content/images/size/w750/2026/10/newsroom-6ad413cbec136b00016772b0.png 750w,\n/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png 960w,\n/content/images/size/w1140/2026/10/newsroom-6ad413cbec136b00016772b0.png 1140w\" sizes=\"(min-width: 1023px) 920px, calc(90vw)\" src=\"/content/images/size/w960/2026/10/newsroom-6ad413cbec136b00016772b0.png\" alt=\"رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء\">\n                        <figcaption>رسم توضيحي مولّد بالذكاء الاصطناعي</figcaption>\n                </figure>"
+        }
+      ],
+      "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+      "image_path": "assets/article-01.png",
+      "image": {
+        "path": "assets/article-01.png",
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "sha256": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
+        "width": 1672,
+        "height": 941,
+        "format": "PNG",
+        "aspect_ratio": 1.7768,
+        "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+        "caption": "رسم توضيحي مولّد بالذكاء الاصطناعي",
+        "credit": null,
+        "ownership": "Not stated in captured public image caption; article source is not a photo ownership claim.",
+        "kind": "generated illustration (explicit public label)",
+        "max_width_mm_at_150dpi": 283.1,
+        "max_width_mm_at_300dpi": 141.6,
+        "transforms": "none; original public upload bytes, no crop or upsampling"
+      },
+      "source_title": "Yvette Cooper pledges £140m to boost urgent care as NHS faces ‘tough’ winter"
+    }
+  ],
+  "capture": {
+    "public_url": "https://seharadar.com/weekly-newsletter/",
+    "route": "agent-reach web / direct anonymous public HTTP GET",
+    "issue_snapshot": "assets/source-issue.html",
+    "resources": [
+      {
+        "url": "https://seharadar.com/weekly-newsletter/",
+        "resolved_url": "https://seharadar.com/weekly-newsletter/",
+        "path": "assets/source-issue.html",
+        "retrieved_at": "2026-10-21T16:00:47.612866+00:00",
+        "status": 200,
+        "sha256": "d9c0dde8fd4e447bfab182badb923585fd8f40e9b97c5f4cc955065ca25f1c58",
+        "bytes": 50691,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:00:47 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/news/",
+        "resolved_url": "https://seharadar.com/news/",
+        "path": "assets/source-news-01.html",
+        "retrieved_at": "2026-10-21T16:00:50.298177+00:00",
+        "status": 200,
+        "sha256": "f2e68c5e62e8318098bb0bc191114a343693b701ec1909b840b9a068802d362e",
+        "bytes": 30549,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:00:50 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/news/page/2/",
+        "resolved_url": "https://seharadar.com/news/page/2/",
+        "path": "assets/source-news-02.html",
+        "retrieved_at": "2026-10-21T16:00:58.549016+00:00",
+        "status": 200,
+        "sha256": "22a73de1566fc66753ac820229e4d5b29fb096ae81f37ffa8e8ea9157e941c18",
+        "bytes": 30131,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:00:54 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/news/page/3/",
+        "resolved_url": "https://seharadar.com/news/page/3/",
+        "path": "assets/source-news-03.html",
+        "retrieved_at": "2026-10-21T16:01:03.795275+00:00",
+        "status": 200,
+        "sha256": "705b3e06c5029e8fa0be31cd71082d21eec3dbff5693884d480418431b692838",
+        "bytes": 28456,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:03 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/news/page/4/",
+        "resolved_url": "https://seharadar.com/news/page/4/",
+        "path": "assets/source-news-04.html",
+        "retrieved_at": "2026-10-21T16:01:05.784635+00:00",
+        "status": 200,
+        "sha256": "d0bc561555c8c3c28c9fffe355ee25ff5c7770858a24101e745f6e26fccd19a0",
+        "bytes": 23328,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:06 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/news/page/5/",
+        "resolved_url": "https://seharadar.com/news/page/5/",
+        "path": "assets/source-news-05.html",
+        "retrieved_at": "2026-10-21T16:01:08.591351+00:00",
+        "status": 200,
+        "sha256": "095e8e4b1a10d949f027aed36296ebeabc311affd124a76447bd8c0b0460486b",
+        "bytes": 23292,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:08 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/mrkz-mkfh-lmrd-trsl-khbyran-ld-m-htw-tfshy-lhsb-fy-bnslfny/",
+        "resolved_url": "https://seharadar.com/mrkz-mkfh-lmrd-trsl-khbyran-ld-m-htw-tfshy-lhsb-fy-bnslfny/",
+        "path": "assets/article-02.html",
+        "retrieved_at": "2026-10-21T16:01:11.639069+00:00",
+        "status": 200,
+        "sha256": "0eb14fa4168791a445a4596f7fa36152f9876340ccd43448a98aa6a52b245063",
+        "bytes": 19743,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:11 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "resolved_url": "https://seharadar.com/content/images/2026/10/newsroom-6ad36a5de7c59400017b6e3e.png",
+        "path": "assets/article-02.png",
+        "retrieved_at": "2026-10-21T16:01:14.032377+00:00",
+        "status": 200,
+        "sha256": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
+        "bytes": 2390114,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:13 GMT",
+          "Content-Type": "image/png",
+          "Content-Length": "2390114",
+          "etag": "W/\"247862-1a155e3824f\"",
+          "last-modified": "Mon, 19 Oct 2026 20:38:55 GMT"
+        }
+      },
+      {
+        "url": "https://seharadar.com/khtbr-mytjynwmy-sry-ykshf-dw-khfy-ld-tfl-l-ny-lmrkz/",
+        "resolved_url": "https://seharadar.com/khtbr-mytjynwmy-sry-ykshf-dw-khfy-ld-tfl-l-ny-lmrkz/",
+        "path": "assets/article-04.html",
+        "retrieved_at": "2026-10-21T16:01:16.650192+00:00",
+        "status": 200,
+        "sha256": "21040072ce46a2ce06dbe5bc3405b43b39484fa1c1f34d6cfd3112e4eaf467eb",
+        "bytes": 20431,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:16 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "resolved_url": "https://seharadar.com/content/images/2026/10/newsroom-6ad178f8b39ee10001ef99f3.png",
+        "path": "assets/article-04.png",
+        "retrieved_at": "2026-10-21T16:01:19.798366+00:00",
+        "status": 200,
+        "sha256": "f578f74c00ba23da2a8ff519e3133abf1a4a9db4993c8bec5475e827aa40514b",
+        "bytes": 2526245,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:18 GMT",
+          "Content-Type": "image/png",
+          "Content-Length": "2526245",
+          "etag": "W/\"268c25-1a155e4275c\"",
+          "last-modified": "Mon, 19 Oct 2026 20:39:38 GMT"
+        }
+      },
+      {
+        "url": "https://seharadar.com/705-mrd-fqt-tlqw-hqn-nqs-lwzn-br-nhs-fy-sktlnd/",
+        "resolved_url": "https://seharadar.com/705-mrd-fqt-tlqw-hqn-nqs-lwzn-br-nhs-fy-sktlnd/",
+        "path": "assets/article-10.html",
+        "retrieved_at": "2026-10-21T16:01:22.242671+00:00",
+        "status": 200,
+        "sha256": "e2218c5ecda9dec01f36f2aab9ca06d9a66e2378b003870ec2f1d481ce5e41b5",
+        "bytes": 20059,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:22 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "resolved_url": "https://seharadar.com/content/images/2026/10/newsroom-6ad0c66830b64b0001e409c1.png",
+        "path": "assets/article-10.png",
+        "retrieved_at": "2026-10-21T16:02:21.022387+00:00",
+        "status": 200,
+        "sha256": "26b0adec0c52b98a8268928bea7ba83cd71d2df281b7b820f35ac0a563a8d80c",
+        "bytes": 2329569,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:01:24 GMT",
+          "Content-Type": "image/png",
+          "Content-Length": "2329569",
+          "etag": "W/\"238be1-1a155e543a3\"",
+          "last-modified": "Mon, 19 Oct 2026 20:40:50 GMT"
+        }
+      },
+      {
+        "url": "https://seharadar.com/njltr-tkhss-140-mlywn-jnyh-strlyny-lt-zyz-lr-y-l-jl-qbl-lsht/",
+        "resolved_url": "https://seharadar.com/njltr-tkhss-140-mlywn-jnyh-strlyny-lt-zyz-lr-y-l-jl-qbl-lsht/",
+        "path": "assets/article-01.html",
+        "retrieved_at": "2026-10-21T16:02:23.757504+00:00",
+        "status": 200,
+        "sha256": "02f2cca704c0565f7c06eb310ef572514713c006a406fdbe24f427a82ca907af",
+        "bytes": 20697,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:02:23 GMT",
+          "Content-Type": "text/html; charset=utf-8"
+        }
+      },
+      {
+        "url": "https://seharadar.com/content/images/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "resolved_url": "https://seharadar.com/content/images/2026/10/newsroom-6ad413cbec136b00016772b0.png",
+        "path": "assets/article-01.png",
+        "retrieved_at": "2026-10-21T16:02:26.080864+00:00",
+        "status": 200,
+        "sha256": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
+        "bytes": 2563752,
+        "headers": {
+          "Date": "Wed, 21 Oct 2026 16:02:25 GMT",
+          "Content-Type": "image/png",
+          "Content-Length": "2563752",
+          "etag": "W/\"271ea8-1a155e2fb50\"",
+          "last-modified": "Mon, 19 Oct 2026 20:38:21 GMT"
+        }
+      }
+    ],
+    "copy_policy": "Full source issue text; no condensation, correction, generation or editorial rewrite. Whitespace collapsed within blocks only; original markup retained.",
+    "images_note": "Issue has no embedded article images. Existing selected images come from exact-title/source-matched public individual articles; no third-party image acquisition.",
+    "reproduce": "Default script mode verifies saved HTML/assets offline. --capture in an empty output directory takes a new timestamped public capture; latest route may change, expected week/title checks reject a different issue.",
+    "source_credit_note": "Plain-text publication names derived from cited URL hostnames; exact original source title and dated credit line also retained. These are article credits, never image ownership claims."
+  },
+  "fit": {
+    "opening": {
+      "characters": 217,
+      "whitespace_words": 32,
+      "paragraphs": 1
+    },
+    "highlights": {
+      "characters": 1774,
+      "whitespace_words": 294,
+      "paragraphs": 5
+    },
+    "supporting_sections": {
+      "characters": 1383,
+      "whitespace_words": 228,
+      "paragraphs": 6
+    },
+    "selected_bodies": {
+      "characters": 2234,
+      "whitespace_words": 370,
+      "paragraphs": 8
+    },
+    "note": "Counts are copy measurements, not proof of two-page layout fit. Four articles proposed without shortening; renderer/editor must review all opening/supporting copy."
+  },
+  "schema_version": 1
+}

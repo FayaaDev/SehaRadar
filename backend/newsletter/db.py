@@ -657,6 +657,7 @@ def initialize():
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS pending_update jsonb
                 CHECK (jsonb_typeof(pending_update) = 'object');
+            ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS first_published_at timestamptz;
             -- Editors choose at approval whether Ghost receives a public post or a draft.
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_status text NOT NULL DEFAULT 'published';
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_only boolean NOT NULL DEFAULT false;

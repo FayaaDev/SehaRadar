@@ -4,7 +4,7 @@ The model only selects and summarizes supplied stories; every quoted figure must
 appear verbatim in its story. Sections that need verified outside knowledge
 (medical fact, seasonal advice, historical events) are left as editor placeholders,
 never generated.
-Ghost receives one draft per week; owned article sections refresh without replacing editorial content.
+Ghost receives one draft per week; owned article sections refresh until first confirmed publication.
 
 Epidemiological weeks follow MMWR (US CDC: Sunday-Saturday, the default) or ISO 8601
 (WHO/ECDC: Monday-Sunday). In both, week 1 is the week containing 4 January, so a week
@@ -428,18 +428,31 @@ def render_digest(stories, digest, issued, week, system="mmwr"):
     return title, "".join(parts)
 
 
+def publication_frozen(db, row, post):
+    """Remember the first observed public state, independently of delivery/revision state."""
+    if post is not None and post.get("status") == "published":
+        db.execute("""UPDATE newsletter_digests
+            SET first_published_at=clock_timestamp() WHERE id=%s AND first_published_at IS NULL""", (row["id"],))
+    # Read durable state rather than trusting a caller's potentially stale row.
+    return db.execute("SELECT first_published_at FROM newsletter_digests WHERE id=%s",
+                      (row["id"],)).fetchone()["first_published_at"] is not None
+
+
 def create_draft(db, row):
     """Create the week's Ghost draft once; ambiguous outcomes only ever reconcile."""
     mutation_attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
             post = lookup(client, row)
+            frozen = publication_frozen(db, row, post)
             if post is None and row["mutation_pending"]:
                 db.execute("""UPDATE newsletter_digests SET status='blocked',updated_at=now(),
                     error='Uncertain Ghost write: draft not found. Inspect Ghost; retry only rechecks identity.'
                     WHERE id=%s""", (row["id"],))
                 return
             if post is None:
+                if frozen:
+                    raise GhostError("Previously published newsletter identity not found; automatic creation is frozen")
                 if row["ghost_id"] or (row["selection_inputs"] or {}).get("policy_version") != SELECTION_POLICY:
                     db.execute("""UPDATE newsletter_digests SET status='blocked',updated_at=now(),
                         error=%s WHERE id=%s""", (
@@ -462,6 +475,7 @@ def create_draft(db, row):
                 if len(posts) != 1:
                     raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
                 post = validate_post(posts[0], row)
+                publication_frozen(db, row, post)
             db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_id=%s,ghost_url=%s,
                 mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""", (post["id"], post["url"], row["id"]))
     except ServiceError as exc:
@@ -472,6 +486,7 @@ def create_draft(db, row):
 
 
 def finish_update(db, row, pending, post):
+    publication_frozen(db, row, post)
     db.execute("""UPDATE newsletter_digests SET status='delivered',selection_inputs=%s,
         managed_html=%s,html=%s,story_count=%s,revision=%s,ghost_url=%s,
         pending_update=NULL,mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""",
@@ -501,7 +516,7 @@ def update_payload(post, previous, section):
 
 
 def refresh_digest(db, row):
-    """Freeze each revision before PUT; uncertain updates only reconcile, never resend."""
+    """Refresh until first publication; frozen and uncertain updates only reconcile."""
     attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
@@ -516,6 +531,9 @@ def refresh_digest(db, row):
                 raise GhostError("Ghost newsletter identity not found; inspect Ghost before explicit recovery")
             if post.get("status") not in ("draft", "scheduled", "published"):
                 raise GhostError("Ghost newsletter status is invalid; inspect Ghost before recovery")
+            frozen = publication_frozen(db, row, post)
+            if frozen and row["pending_update"] is None and not row["mutation_pending"]:
+                return
             current = managed_section(post["html"])
             pending = row["pending_update"]
             if pending and current == pending["section"]:
@@ -523,6 +541,8 @@ def refresh_digest(db, row):
                 return
             if row["mutation_pending"]:
                 raise GhostError("Uncertain Ghost update: revision not confirmed; retry only rechecks identity")
+            if frozen:
+                return
             if current != row["managed_html"]:
                 raise GhostError("Newsletter managed section was edited; inspect Ghost before explicit recovery")
             if pending is None:
@@ -551,7 +571,13 @@ def refresh_digest(db, row):
                 if len(posts) != 1:
                     raise GhostError("Ghost newsletter editor document not found; inspect Ghost before recovery")
                 document = validate_post(posts[0], row)
-                if document["id"] != post["id"] or managed_section(document["html"]) != current:
+                if document["id"] != post["id"]:
+                    raise GhostError("Ghost newsletter identity changed; inspect Ghost before recovery")
+                if publication_frozen(db, row, document):
+                    return
+                if document.get("status") not in ("draft", "scheduled"):
+                    raise GhostError("Ghost newsletter status is invalid; inspect Ghost before recovery")
+                if managed_section(document["html"]) != current:
                     raise GhostError("Newsletter managed section changed concurrently; retry after inspecting Ghost")
                 try:
                     version = datetime.fromisoformat(document["updated_at"].replace("Z", "+00:00"))
@@ -577,6 +603,8 @@ def refresh_digest(db, row):
             if len(posts) != 1:
                 raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
             updated = validate_post(posts[0], row)
+            if updated["id"] == post["id"]:
+                publication_frozen(db, row, updated)
             if updated["id"] != post["id"] or managed_section(updated["html"]) != pending["section"]:
                 raise GhostError("Ghost update revision not confirmed; retry reconciles before any further write")
             finish_update(db, row, pending, updated)
@@ -605,6 +633,9 @@ def build_digest(issued=None, *, system=None):
             if row["pending_update"] is not None or (row["ghost_id"] and row["managed_html"] is not None
                     and (row["selection_inputs"] or {}).get("policy_version") == SELECTION_POLICY):
                 refresh_digest(db, row)
+                return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
+            if row["first_published_at"] is not None:
+                create_draft(db, row)
                 return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             if row["status"] == "delivered":
                 return row
@@ -664,6 +695,7 @@ def scheduled_digest():
     with connect() as db:
         existing = db.execute("""SELECT week_start,epi_system FROM newsletter_digests
             WHERE managed_html IS NOT NULL AND ghost_id IS NOT NULL
+            AND (first_published_at IS NULL OR mutation_pending)
             AND (updated_at IS NULL OR updated_at<=now()-interval '1 hour')
             ORDER BY week_start""").fetchall()
         row = db.execute("""SELECT status,updated_at FROM newsletter_digests WHERE week_start=%s""",

@@ -13,7 +13,7 @@ Each run uses a fresh schema; verify checks the last successful run's retained s
 import json
 import os
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -27,7 +27,7 @@ from newsletter.db import connect, initialize
 from newsletter.services import ServiceError
 from ghost_smoke import STATE as INTEGRATION_STATE, setup
 
-STATE = Path('/home/epinews/digest-revision-smoke.json')
+STATE = Path(os.getenv('DIGEST_REVISION_STATE', '/home/epinews/digest-revision-smoke.json'))
 ISSUED = date(2026, 10, 12)
 REAL_REQUEST = publication.request
 
@@ -91,18 +91,25 @@ def seed():
             ids.append(story)
     ghost_ids = []
     for story in ids:
-        # Fixed historical news week: run initial delivery against the same fixture clock.
-        with patch.object(digest, 'local_today', return_value=date(2026, 10, 7)):
-            assert publication.process_publication(story)
+        # Seed actual Ghost drafts and delivery evidence; article gates are outside this digest check.
         with connect() as db:
             delivery = db.execute('SELECT * FROM newsletter_publications WHERE story_id=%s', (story,)).fetchone()
-        assert delivery['status'] == 'published' and delivery['delivered_at']
-        assert post(delivery['ghost_id'])['status'] == 'draft'
-        ghost_ids.append(delivery['ghost_id'])
+        slug = 'newsroom-' + str(delivery['integration_id'])
+        with httpx.Client(timeout=30) as client:
+            created, = REAL_REQUEST(client, 'POST', '', params={'source': 'html', 'formats': 'html', 'include': 'tags'},
+                json={'posts': [{'title': f'Immutable title {len(ghost_ids)}', 'status': 'draft',
+                    'html': '<p>Immutable generated text.</p>',
+                    'tags': [{'name': '#' + slug, 'slug': slug}]}]})
+        with connect() as db:
+            db.execute('''UPDATE newsletter_publications SET status='published',ghost_id=%s,
+                publication_url=%s,published_revision=1,delivered_at=now() WHERE story_id=%s''',
+                (created['id'], created['url'], story))
+        assert post(created['id'])['status'] == 'draft'
+        ghost_ids.append(created['id'])
     return ids, ghost_ids
 
 
-def check_issue(row, issue_id, identity, expected_nodes, status='published'):
+def check_issue(row, issue_id, identity, expected_nodes, status='draft'):
     assert row['status'] == 'delivered', row['error']
     assert row['ghost_id'] == issue_id and row['integration_id'] == identity
     current = post(issue_id)
@@ -133,7 +140,7 @@ def run():
     current = post(issue_id)
     assert digest.managed_section(current['html']) == initial['managed_html']
     assert any(node['type'] == 'html' for node in json.loads(current['lexical'])['root']['children'])
-    edit(issue_id, status='published', title='Human issue title', slug='revision-check-' + uuid4().hex)
+    edit(issue_id, title='Human issue title', slug='revision-check-' + uuid4().hex)
     external = external_nodes(note(issue_id, 'Human native editorial note'))
     original_url = post(issue_id)['url']
     counts = {'POST': 0, 'PUT': 0}
@@ -160,7 +167,7 @@ def run():
     assert late['revision'] == 2 and late['story_count'] == 2 and counts == {'POST': 0, 'PUT': 1}
     assert 'Late approved edited title' in late['managed_html'] and 'Late full final paragraph.' in late['managed_html']
     assert current['url'] == original_url and current['title'] == 'Human issue title'
-    print('PASS: real native Lexical HTML-card roundtrip; late approval updates same published issue; native edits/title/URL preserved; builder lock', flush=True)
+    print('PASS: real native Lexical HTML-card roundtrip; late approval updates same draft issue; native edits/title/URL preserved; builder lock', flush=True)
 
     edit(ghost_ids[2], status='published', title='Frozen third title', html='<p>Third frozen complete text.</p>')
 
@@ -222,12 +229,58 @@ def run():
     assert latest['revision'] == stable['revision'] == 5 and 'Newest third complete text.' in stable['managed_html']
     assert counts == {'POST': 0, 'PUT': 5} and snapshots() == before
     assert current['url'] == original_url and current['title'] == 'Human issue title'
+
+    # Scheduled is not publicly published: retain the existing refresh contract.
+    edit(issue_id, status='scheduled', published_at=(date.today() + timedelta(days=30)).isoformat() + 'T12:00:00.000Z')
+    edit(ghost_ids[2], title='Scheduled article edit')
+    with patch.object(digest, 'request', side_effect=tracked):
+        scheduled = digest.build_digest(ISSUED)
+    check_issue(scheduled, issue_id, identity, external, status='scheduled')
+    assert scheduled['first_published_at'] is None and scheduled['revision'] == 6
+    assert counts == {'POST': 0, 'PUT': 6}
+
+    edit(ghost_ids[2], title='Scheduled revision with lost response')
+    with patch.object(digest, 'request', side_effect=lost_response):
+        uncertain = digest.build_digest(ISSUED)
+    assert uncertain['mutation_pending'] and uncertain['pending_update']['revision'] == 7
+    edit(issue_id, status='published', published_at=datetime.now(timezone.utc).isoformat())
+    edit(ghost_ids[2], title='Late article edit after issue publication')
+
+    def read_only(client, method, path, **kwargs):
+        assert method == 'GET', 'Published or previously published issue must never mutate Ghost'
+        return REAL_REQUEST(client, method, path, **kwargs)
+
+    with patch.object(digest, 'request', side_effect=read_only):
+        stable = digest.build_digest(ISSUED)
+    assert stable['first_published_at'] is not None
+    assert stable['revision'] == 7 and stable['selection_inputs'] == uncertain['pending_update']['inputs']
+    assert not stable['mutation_pending'] and stable['pending_update'] is None
+    frozen_at = stable['first_published_at']
+    for status in ('draft', 'published'):
+        edit(issue_id, status=status)
+        external = external_nodes(note(issue_id, 'Human edit after freeze: ' + status))
+        human = post(issue_id)
+        with patch.object(digest, 'request', side_effect=read_only), \
+                patch.object(digest, 'stories_for', side_effect=AssertionError('Frozen issue must not reselect')):
+            stable = digest.build_digest(ISSUED)
+            with connect() as db:
+                digest.refresh_digest(db, initial)  # Deliberately stale caller state.
+                digest.create_draft(db, initial)
+                db.execute("UPDATE newsletter_digests SET updated_at=now()-interval '2 hours'")
+            with patch.object(digest, 'local_today', return_value=ISSUED + timedelta(days=21)):
+                digest.scheduled_digest()
+                digest.scheduled_digest()
+        assert stable['first_published_at'] == frozen_at and stable['revision'] == 7
+        current = check_issue(stable, issue_id, identity, external, status=status)
+        assert current['html'] == human['html'] and current['lexical'] == human['lexical']
+
     state = {'schema': schema, 'ids': ids, 'ghost_ids': ghost_ids, 'issue_id': issue_id, 'identity': str(identity),
              'revision': stable['revision'], 'inputs': stable['selection_inputs'], 'external': external,
-             'url': original_url, 'snapshots': before}
+             'url': current['url'], 'snapshots': before, 'first_published_at': frozen_at.isoformat(),
+             'html': current['html'], 'lexical': current['lexical']}
     os.umask(0o077)
     STATE.write_text(json.dumps(state))
-    print('PASS: next revision picks up subsequent edits; stable repeat creates no writes; immutable snapshots preserved', flush=True)
+    print('PASS: draft/scheduled refresh; publication freezes late edits across all callers; unpublish/republication and manual native edits preserve freeze and immutable snapshots', flush=True)
 
 
 def verify():
@@ -236,6 +289,9 @@ def verify():
     initialize()
     original = issue_row()
     assert original['revision'] == state['revision'] and original['selection_inputs'] == state['inputs']
+    assert original['first_published_at'].isoformat() == state['first_published_at']
+    retained = post(state['issue_id'])
+    assert retained['html'] == state['html'] and retained['lexical'] == state['lexical']
 
     def read_only(client, method, path, **kwargs):
         assert method == 'GET', 'Stable retained issue must not mutate Ghost'
@@ -244,15 +300,25 @@ def verify():
     with patch.object(digest, 'request', side_effect=read_only):
         current = digest.build_digest(ISSUED)
     assert current['revision'] == state['revision'] and snapshots() == state['snapshots']
-    found = check_issue(current, state['issue_id'], original['integration_id'], state['external'])
+    found = check_issue(current, state['issue_id'], original['integration_id'], state['external'], status='published')
     assert found['url'] == state['url'] and str(original['integration_id']) == state['identity']
-    print('PASS: recreated smoke PostgreSQL/MySQL/Ghost retain same published issue, native nodes, frozen revision and immutable snapshots; repeat is read-only', flush=True)
+    edit(state['issue_id'], status='draft')
+    try:
+        with patch.object(digest, 'request', side_effect=read_only):
+            unpublished = digest.build_digest(ISSUED)
+        assert unpublished['first_published_at'] == original['first_published_at']
+        assert unpublished['revision'] == original['revision'] and snapshots() == state['snapshots']
+        assert post(state['issue_id'])['html'] == state['html']
+    finally:
+        edit(state['issue_id'], status='published')
+    print('PASS: recreated smoke PostgreSQL/MySQL/Ghost retain same issue, native nodes, first-publication freeze and immutable snapshots; post-recreation unpublish cannot resume refresh', flush=True)
 
 
 if __name__ == '__main__':
     connection = conninfo_to_dict(os.environ['DATABASE_URL'])
     assert connection['host'] == 'database' and connection['dbname'] == connection['user'] == 'epinews'
-    assert os.environ.get('APP_TOKEN') == 'smoke-token' and os.environ['GHOST_PUBLIC_URL'] == 'http://localhost:19080'
+    assert os.environ.get('APP_TOKEN') == 'smoke-token'
+    assert os.environ['GHOST_PUBLIC_URL'] in ('http://localhost:19080', 'http://localhost:19081')
     assert os.environ['GHOST_API_URL'] == 'http://ghost:2368'
     integration = json.loads(INTEGRATION_STATE.read_text()) if INTEGRATION_STATE.exists() else setup()
     os.environ.update(GHOST_PUBLISHING_ENABLED='true', GHOST_ADMIN_API_KEY=integration['key'],

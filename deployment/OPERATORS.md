@@ -1173,8 +1173,17 @@ highlights, without invented facts; configured provider errors fail preparation.
 Generated article links point to original sources. Medical-fact/advice sections
 remain manual; no external email is sent.
 
+**Digital Weekly freeze — source implementation, not deployed:** the first confirmed
+Ghost `published` state persists `newsletter_digests.first_published_at` (observation
+time, not the editable Ghost publication date). All preparation/refresh callers stop
+automatic editorial writes permanently for that issue, including late approvals and
+after unpublishing, rescheduling or republication. Editors may still edit it in Ghost.
+Existing published issues freeze when first observed; delivery alone does not prove
+publication. Preserve this column in PostgreSQL backups/restores; never clear it to
+resume refresh. Publication transitions entirely between observations are not inferred.
+
 While running with publishing enabled/configured, the worker refreshes owned article
-sections hourly, including older published issues, even when `NEWSLETTER_WEEKDAY`
+sections hourly until first confirmed publication, even when `NEWSLETTER_WEEKDAY`
 is empty. It retains the stored week/system, title, URL, publication status, human
 content outside the marked section and other native Ghost editor nodes. Highlights
 are not regenerated. The fully stopped normal local stack does not run these automatic refreshes.
@@ -1186,6 +1195,52 @@ never resend. A definitive Ghost 409 concurrency rejection permits a later rebas
 of the frozen section onto current human edits; missing/changed ownership markers
 or unconfirmed outcomes block recovery. Keep human additions outside the marked
 article section. Never clear mutation barriers or create replacement issues.
+Scheduled issues retain their existing refresh behavior and do not establish the
+publication freeze. After publication, a pending revision may still be acknowledged
+read-only if its exact section is confirmed in Ghost; unconfirmed writes remain held.
+Publication observed on the final version read cancels the PUT, retaining pending
+inputs as evidence. Frozen issues never retry those inputs as a content update.
+
+**Freeze smoke acceptance — 2026-10-21 (`SehaRadar-0tp.2`):** all 59 focused
+digest/staff/operator tests passed. Real Ghost `check_digest_revision.py run` and
+`verify` passed draft/scheduled refresh, actual HTTP 409 rejection/rebase, accepted
+PUT response loss, read-only reconciliation after publication, late-edit exclusion,
+manual native-document edits and permanent freeze after unpublish/republication.
+PostgreSQL, MySQL, Ghost and backend were recreated before `verify`; exact HTML,
+Lexical nodes, issue identity, revision, selection inputs, immutable story snapshots
+and first-publication timestamp survived. These checks use real Ghost API edits,
+not browser clicks; article delivery evidence is seeded, not a test of article gates.
+
+Retained mounts were mixed: PostgreSQL `epinews-smoke_database`; backend
+`epinews-smoke_{editorial_memory,smoke_state}`; Ghost/MySQL
+`epinews-smoke-acquisition-20261020_{ghost_content,ghost_mysql}`. The temporary
+`digest-freeze.compose.yml` override pins those exact external volumes, preserves
+Ghost origin `http://localhost:19081` and its bridge/asset mounts, and mounts current
+backend source/checks read-only. No image build was needed; the worker's container
+and Created state were unchanged. UI was not started. Final database/backend are
+healthy, Ghost/MySQL stopped, and the normal Mac stack was untouched.
+
+Executed lifecycle (with `FREEZE_OVERRIDE` pointing to that inspected temporary file):
+
+```sh
+freeze_smoke() { docker compose -p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml -f "$FREEZE_OVERRIDE" "$@"; }
+freeze_smoke config --quiet
+freeze_smoke up -d --no-deps --no-build --wait ghost-db ghost
+freeze_check() { freeze_smoke run --rm --no-deps -v epinews-smoke-acquisition-20261020_smoke_state:/home/epinews -e GHOST_PUBLIC_URL=http://localhost:19081 -e ASSESSMENT_ENABLED=false -e DIGEST_REVISION_STATE=/home/epinews/digest-freeze-20261021.json backend python /checks/check_digest_revision.py "$@"; }
+freeze_check run
+freeze_smoke stop backend ghost
+freeze_smoke up -d --no-deps --no-build --force-recreate --wait database ghost-db
+freeze_smoke up -d --no-deps --no-build --force-recreate --wait ghost backend
+freeze_check verify
+freeze_smoke stop ghost ghost-db
+```
+
+Evidence: `epinews-smoke-acquisition-20261020_smoke_state:/home/epinews/digest-freeze-20261021.json`,
+SHA-256 `a6bc32e6b55bd07e956d38364c46650d0395674a25e53fbb372bc8f9ccb29ede`.
+PostgreSQL schema `digest_revision_d6989e34f962494082e354ca89711b6c`, Ghost issue
+`6ad888e3f1c2540001f1eebf`, revision 7, first-publication observation
+`2026-10-21T09:42:05.026989+00:00`. Preserve this evidence and the mixed volumes.
+This acceptance does not authorize production deployment.
 
 Native feeds, including newsletter RSS, are blocked; external RSS campaigns are
 not presently supported. Shared content images/media/files remain public despite

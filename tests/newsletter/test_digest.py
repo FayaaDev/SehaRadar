@@ -265,13 +265,14 @@ class ImageReuseTests(unittest.TestCase):
                 current = self.selected(post={**self.post, **change})[0]
                 previous_section = digest.article_section([original])
                 section = digest.article_section([current], 2)
-                post = {"id": "a" * 24, "status": "published", "html": previous_section,
+                post = {"id": "a" * 24, "status": "draft", "html": previous_section,
                     "url": "https://news.test/weekly/", "updated_at": "2026-10-08T00:00:00Z",
                     "lexical": json.dumps({"root": {"children": [{"type": "html", "html": previous_section}]}})}
                 row = {"id": 1, "week_start": date(2026, 10, 4), "pending_update": None,
                     "mutation_pending": False, "managed_html": previous_section, "revision": 1,
                     "selection_inputs": {"policy_version": digest.SELECTION_POLICY, "stories": [original]}}
                 db = MagicMock()
+                db.execute.return_value.fetchone.return_value = {"first_published_at": None}
                 with patch.object(digest.httpx, "Client"), patch.object(digest, "lookup", return_value=post), \
                         patch.object(digest, "stories_for", return_value=[current]), \
                         patch.object(digest, "validate_post", side_effect=lambda value, _: value), \
@@ -285,7 +286,8 @@ class ImageReuseTests(unittest.TestCase):
                     self.assertNotIn("selection_inputs=%s", db.execute.call_args.args[0])
                     continue
                 self.assertEqual([call.args[1] for call in request.call_args_list], ["GET", "PUT"])
-                frozen = db.execute.call_args_list[0].args[1][0].obj
+                frozen = next(call.args[1][0].obj for call in db.execute.call_args_list
+                              if "SET pending_update=%s" in call.args[0])
                 self.assertEqual(frozen["inputs"]["stories"], [current])
                 self.assertEqual(frozen["section"], section)
                 self.assertEqual(frozen["revision"], 2)
@@ -434,6 +436,8 @@ class DigestTests(unittest.TestCase):
             if self.mode == "put-timeout-before":
                 raise httpx.ReadTimeout("lost")
             self.remote.update(html=document["root"]["children"][0]["html"], updated_at="2026-10-10T00:00:00.000Z")
+            if self.mode == "put-published-response":
+                self.remote["status"] = "published"
             if self.mode == "put-timeout-after":
                 raise httpx.ReadTimeout("lost")
             return httpx.Response(200, json={"posts": [self.remote]})
@@ -785,16 +789,16 @@ class DigestTests(unittest.TestCase):
         self.assertIn("Full article 0.", row["managed_html"])
         self.assertIn("37 حالة", row["managed_html"])
 
-    def test_late_approval_updates_same_published_issue_preserving_editor_content(self):
+    def test_late_approval_updates_same_draft_issue_preserving_editor_content(self):
         original = digest.build_digest(self.issued)
-        self.remote.update(status="published", url="https://news.test/weekly-issue/", title="Human issue title")
+        self.remote.update(url="https://news.test/weekly-issue/", title="Human issue title")
         self.remote["html"] = "<p>Human introduction</p>" + self.remote["html"] + "<p>Human advice</p>"
         self.approve_late()
         updated = digest.build_digest(self.issued)
         self.assertEqual((updated["story_count"], updated["revision"], self.posts(), self.puts()), (3, 2, 1, 1))
         self.assertEqual(updated["ghost_id"], original["ghost_id"])
         self.assertEqual(updated["integration_id"], original["integration_id"])
-        self.assertEqual(self.remote["status"], "published")
+        self.assertEqual(self.remote["status"], "draft")
         self.assertEqual(self.remote["url"], "https://news.test/weekly-issue/")
         self.assertEqual(self.remote["title"], "Human issue title")
         for text in ("Human introduction", "Human advice", "Full first paragraph.", "Full second paragraph."):
@@ -802,6 +806,136 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(self.remote["html"].count(digest.SECTION_BEGIN), 1)
         digest.build_digest(self.issued)
         self.assertEqual(self.puts(), 1)
+
+    def test_publication_freezes_all_entrypoints_and_survives_unpublish_manual_edits_and_initialize(self):
+        original = digest.build_digest(self.issued)
+        self.remote.update(status="published", title="Human title", html="<p>Entirely human-edited issue</p>")
+        self.approve_late()
+        with patch.object(digest, "stories_for", side_effect=AssertionError("Published issue must not reselect")):
+            frozen = digest.build_digest(self.issued)
+            self.assertIsNotNone(frozen["first_published_at"])
+            for status in ("draft", "scheduled", "published"):
+                self.remote["status"] = status
+                with self.subTest(status=status), connect() as db:
+                    # Direct helpers must also honor the durable freeze with a stale row.
+                    digest.refresh_digest(db, original)
+                    digest.create_draft(db, original)
+                    db.execute("UPDATE newsletter_digests SET updated_at=now()-interval '2 hours'")
+                with patch.object(digest, "local_today", return_value=self.issued):
+                    digest.scheduled_digest()
+                    digest.scheduled_digest()
+                with TestClient(app) as api:
+                    self.assertEqual(api.post("/api/digests").status_code, 200)
+                initialize()
+                current = digest.build_digest(self.issued)
+                self.assertEqual(current["first_published_at"], frozen["first_published_at"])
+                for key in ("selection_inputs", "revision", "managed_html", "html", "story_count", "integration_id", "ghost_id"):
+                    self.assertEqual(current[key], original[key])
+                self.assertEqual(self.remote["html"], "<p>Entirely human-edited issue</p>")
+                self.assertEqual(self.remote["title"], "Human title")
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+        self.remote = None
+        with connect() as db:
+            digest.create_draft(db, original)
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+
+    def test_scheduled_issue_refreshes_without_publication_freeze(self):
+        digest.build_digest(self.issued)
+        self.remote["status"] = "scheduled"
+        self.approve_late()
+        row = digest.build_digest(self.issued)
+        self.assertIsNone(row["first_published_at"])
+        self.assertEqual((row["revision"], row["story_count"], self.puts()), (2, 3, 1))
+        self.assertEqual(self.remote["status"], "scheduled")
+
+    def test_publication_during_final_read_cancels_pending_revision_and_never_retries_after_unpublish(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        lookup = digest.lookup
+
+        def publish_after_lookup(client, row):
+            post = dict(lookup(client, row))
+            self.remote["status"] = "published"
+            return post
+
+        with patch.object(digest, "lookup", side_effect=publish_after_lookup):
+            frozen = digest.build_digest(self.issued)
+        self.assertIsNotNone(frozen["first_published_at"])
+        self.assertIsNotNone(frozen["pending_update"])
+        self.assertFalse(frozen["mutation_pending"])
+        self.remote["status"] = "draft"
+        current = digest.build_digest(self.issued)
+        self.assertEqual(current["revision"], 1)
+        self.assertEqual(current["pending_update"], frozen["pending_update"])
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+
+    def test_uncertain_update_reconciles_after_publication_but_unconfirmed_write_stays_held(self):
+        for mode in ("put-timeout-after", "put-timeout-before"):
+            with self.subTest(mode=mode):
+                with connect() as db:
+                    db.execute("TRUNCATE newsletter_digests")
+                self.remote = None
+                self.mode = "ok"
+                digest.build_digest(self.issued)
+                article = next(p for p in self.managed.values() if p["title"].startswith("الكوليرا"))
+                article["html"] += "<p>Changed article.</p>"
+                self.mode = mode
+                failed = digest.build_digest(self.issued)
+                self.assertTrue(failed["mutation_pending"])
+                self.mode = "ok"
+                self.remote["status"] = "published"
+                writes = self.puts()
+                current = digest.build_digest(self.issued)
+                self.assertIsNotNone(current["first_published_at"])
+                self.remote["status"] = "draft"
+                resumed = digest.build_digest(self.issued)
+                if mode == "put-timeout-after":
+                    self.assertEqual((resumed["revision"], resumed["status"]), (2, "delivered"))
+                    self.assertIsNone(resumed["pending_update"])
+                    self.assertFalse(resumed["mutation_pending"])
+                else:
+                    self.assertEqual(resumed["status"], "blocked")
+                    self.assertEqual(resumed["pending_update"], failed["pending_update"])
+                    self.assertTrue(resumed["mutation_pending"])
+                self.assertEqual(self.puts(), writes)
+
+    def test_ambiguous_creation_observed_published_freezes_before_unpublish(self):
+        self.mode = "timeout-after"
+        failed = digest.build_digest(self.issued)
+        self.assertTrue(failed["mutation_pending"])
+        self.remote["status"] = "published"
+        self.mode = "ok"
+        frozen = digest.build_digest(self.issued)
+        self.assertIsNotNone(frozen["first_published_at"])
+        self.assertFalse(frozen["mutation_pending"])
+        self.remote["status"] = "draft"
+        self.approve_late()
+        self.assertEqual(digest.build_digest(self.issued)["revision"], 1)
+        self.assertEqual((self.posts(), self.puts()), (1, 0))
+
+    def test_publication_in_put_acknowledgement_is_durable_before_next_read(self):
+        digest.build_digest(self.issued)
+        self.approve_late()
+        self.mode = "put-published-response"
+        frozen = digest.build_digest(self.issued)
+        self.assertEqual(frozen["revision"], 2)
+        self.assertIsNotNone(frozen["first_published_at"])
+        self.remote["status"] = "draft"
+        self.mode = "ok"
+        article = next(p for p in self.managed.values() if p["title"].startswith("الكوليرا"))
+        article["html"] += "<p>Later article edit</p>"
+        self.assertEqual(digest.build_digest(self.issued)["revision"], 2)
+        self.assertEqual(self.puts(), 1)
+
+    def test_freeze_column_migrates_existing_rows_without_inventing_publication(self):
+        original = digest.build_digest(self.issued)
+        with connect() as db:
+            db.execute("ALTER TABLE newsletter_digests DROP COLUMN first_published_at")
+        initialize()
+        with connect() as db:
+            migrated = db.execute("SELECT * FROM newsletter_digests").fetchone()
+        self.assertIsNone(migrated.pop("first_published_at"))
+        self.assertEqual(migrated, {key: value for key, value in original.items() if key != "first_published_at"})
 
     def test_uncertain_update_reconciles_frozen_revision_without_second_write(self):
         digest.build_digest(self.issued)

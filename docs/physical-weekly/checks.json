@@ -1,0 +1,253 @@
+{
+  "status": "prototype checks passed; editorial/physical approval pending",
+  "arrangement": "front lead; back main + support; five highlights + surveillance; five knowledge sections",
+  "final_layout_ids": {
+    "lead": "article-02",
+    "back_main": "article-01",
+    "back_support": "article-04"
+  },
+  "sampled_ids": [
+    "article-02",
+    "article-04",
+    "article-10",
+    "article-01"
+  ],
+  "excluded_after_fit": {
+    "article-10": "Excluded from final three-article arrangement after content-fit; source JSON unchanged"
+  },
+  "pages": 2,
+  "paper_mm": [
+    279,
+    432
+  ],
+  "safe_margin_mm": 14,
+  "chrome": "153.0.8010.36",
+  "fonts_embedded": [
+    "/BAAAAA+thmanyahsans-Bold",
+    "AAAAAA+ArsenicaArabicAntiquaTrial-Demibold"
+  ],
+  "images": [
+    {
+      "name": "رادار صحة",
+      "width": 734,
+      "height": 235,
+      "placedWidthMM": 98.99964192708332,
+      "placedHeightMM": 31.692122395833334,
+      "fit": "fill",
+      "photo": false,
+      "parentWidth": 948.671875,
+      "placedWidth": 374.171875,
+      "placedHeight": 119.78125,
+      "dpi": 188.3,
+      "resolution": ">=150 dpi"
+    },
+    {
+      "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+      "width": 1672,
+      "height": 941,
+      "placedWidthMM": 165.66637369791667,
+      "placedHeightMM": 93.23668619791665,
+      "fit": "contain",
+      "photo": true,
+      "parentWidth": 626.140625,
+      "placedWidth": 626.140625,
+      "placedHeight": 352.390625,
+      "dpi": 256.4,
+      "resolution": ">=150 dpi"
+    },
+    {
+      "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+      "width": 1672,
+      "height": 941,
+      "placedWidthMM": 165.66637369791667,
+      "placedHeightMM": 93.23668619791665,
+      "fit": "contain",
+      "photo": true,
+      "parentWidth": 626.140625,
+      "placedWidth": 626.140625,
+      "placedHeight": 352.390625,
+      "dpi": 256.4,
+      "resolution": ">=150 dpi"
+    },
+    {
+      "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+      "width": 1672,
+      "height": 941,
+      "placedWidthMM": 80.33824869791665,
+      "placedHeightMM": 45.21067708333333,
+      "fit": "contain",
+      "photo": true,
+      "parentWidth": 303.640625,
+      "placedWidth": 303.640625,
+      "placedHeight": 170.875,
+      "dpi": 528.6,
+      "resolution": ">=150 dpi"
+    }
+  ],
+  "slots": [
+    {
+      "name": "F-masthead",
+      "widthMM": 251.00276692708334,
+      "heightMM": 35.99986979166666
+    },
+    {
+      "name": "F-issue",
+      "widthMM": 251.00276692708334,
+      "heightMM": 9.996289062499999
+    },
+    {
+      "name": "F-opening",
+      "widthMM": 251.00276692708334,
+      "heightMM": 18.996256510416668
+    },
+    {
+      "name": "F-lead",
+      "widthMM": 251.00276692708334,
+      "heightMM": 119.99680989583332
+    },
+    {
+      "name": "F-brief-1",
+      "widthMM": 80.33411458333333,
+      "heightMM": 88.73876953125
+    },
+    {
+      "name": "F-brief-2",
+      "widthMM": 80.33411458333333,
+      "heightMM": 88.73876953125
+    },
+    {
+      "name": "F-brief-3",
+      "widthMM": 80.33824869791665,
+      "heightMM": 88.73876953125
+    },
+    {
+      "name": "F-brief-4",
+      "widthMM": 80.33411458333333,
+      "heightMM": 88.74290364583334
+    },
+    {
+      "name": "F-brief-5",
+      "widthMM": 80.33411458333333,
+      "heightMM": 88.74290364583334
+    },
+    {
+      "name": "F-surveillance",
+      "widthMM": 80.33824869791665,
+      "heightMM": 88.74290364583334
+    },
+    {
+      "name": "B-masthead",
+      "widthMM": 251.00276692708334,
+      "heightMM": 17.99993489583333
+    },
+    {
+      "name": "B-main",
+      "widthMM": 165.66637369791667,
+      "heightMM": 217.99599609375
+    },
+    {
+      "name": "B-support",
+      "widthMM": 80.33824869791665,
+      "heightMM": 217.99599609375
+    },
+    {
+      "name": "B-section-1",
+      "widthMM": 80.33411458333333,
+      "heightMM": 46.707226562500004
+    },
+    {
+      "name": "B-section-2",
+      "widthMM": 80.33411458333333,
+      "heightMM": 66.23678385416666
+    },
+    {
+      "name": "B-section-3",
+      "widthMM": 80.33824869791665,
+      "heightMM": 66.23678385416666
+    },
+    {
+      "name": "B-section-4",
+      "widthMM": 123.00231119791665,
+      "heightMM": 61.37506510416666
+    },
+    {
+      "name": "B-section-5",
+      "widthMM": 123.00231119791665,
+      "heightMM": 46.707226562500004
+    },
+    {
+      "name": "B-footer",
+      "widthMM": 251.00276692708334,
+      "heightMM": 7.99951171875
+    }
+  ],
+  "positive_checks": [
+    "all source paragraphs/titles/table cells preserved",
+    "plain-text source credits and AI disclosures",
+    "three final selected articles",
+    "shared six-column edges",
+    "no module/leaf overlap",
+    "normal composition",
+    "short opening",
+    "PDF text safe area",
+    "custom fonts used",
+    "embedded vector fonts",
+    "no PDF links/annotations/widgets"
+  ],
+  "negative_checks": [
+    "overfull opening",
+    "long Arabic headline",
+    "overfull article",
+    "overlapping module",
+    "misaligned grid child",
+    "clipped copy",
+    "missing supporting section",
+    "missing highlight paragraph",
+    "missing article paragraph",
+    "missing surveillance",
+    "overlapping leaf copy",
+    "missing image",
+    "broken Arsenica",
+    "broken Thmanyah",
+    "synthetic low-resolution image flagged"
+  ],
+  "source_sha256": {
+    "deployment/print-weekly/issue.json": "1f3b2419267b5ab487c6aa91df5cb2fe84bc96f5f898e2c5bb5176b9fca10792",
+    "deployment/print-weekly/prototype.html": "88cea48df2c445badc67005558c701fa8818ff86c5255a8bc0246202c0bbfe88",
+    "docs/brand/seharadar-logo-horizontal-dark.png": "7208cc57d274d8059435cb5041be45be8e7557c07382d9ab9d66d1c2154c858f",
+    "deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf": "f24fd11ba5e758aaab1743628dce187463c75acc4c23fd13517d8805f5ba0918",
+    "deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2": "90f7c5b4c796e102eee70e20a9346fe680c8bfe38289932b5e94290d9f150fb7",
+    "deployment/print-weekly/assets/article-02.png": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
+    "deployment/print-weekly/assets/article-01.png": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
+    "deployment/print-weekly/assets/article-04.png": "f578f74c00ba23da2a8ff519e3133abf1a4a9db4993c8bec5475e827aa40514b"
+  },
+  "screen_checks": [
+    {
+      "width": 1440,
+      "zoom": 1,
+      "transform": "none"
+    },
+    {
+      "width": 390,
+      "zoom": 0.32,
+      "transform": "none"
+    }
+  ],
+  "synthetic_lowdpi_check": {
+    "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+    "width": 20,
+    "height": 10,
+    "placedWidthMM": 80.33824869791665,
+    "placedHeightMM": 45.21067708333333,
+    "fit": "contain",
+    "photo": true,
+    "parentWidth": 303.640625,
+    "placedWidth": 303.640625,
+    "placedHeight": 170.875,
+    "dpi": 5.6,
+    "resolution": "replace before press (<150 dpi)"
+  },
+  "press_ready": false,
+  "reason": "Editorial and actual-size physical/duplex approval pending.",
+  "pdf_bytes": 10669600
+}

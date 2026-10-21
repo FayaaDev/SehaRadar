@@ -1,0 +1,17 @@
+# Standalone disposable job. No retained services, networks, credentials or data.
+name: epinews-smoke
+services:
+  print-weekly:
+    image: epinews-smoke-print-weekly:local
+    build:
+      context: ../..
+      dockerfile: deployment/print-weekly/Dockerfile
+    network_mode: none
+    shm_size: 1gb
+    volumes:
+      - ../../deployment/print-weekly:/repo/deployment/print-weekly:ro
+      - ../../deployment/smoke-branding/fonts:/repo/deployment/smoke-branding/fonts:ro
+      - ../../docs/brand:/repo/docs/brand:ro
+      - ../../docs/MoHweek.jpeg:/repo/docs/MoHweek.jpeg:ro
+      - ../../tests/newsletter/check_print_weekly.py:/repo/tests/newsletter/check_print_weekly.py:ro
+      - ../../docs/physical-weekly:/output
