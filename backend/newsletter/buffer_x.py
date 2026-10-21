@@ -167,6 +167,8 @@ def activate(db, client):
         if public:
             published_at(post)  # Uncertain baseline must not activate.
         historical_missing = post is None and (row["ghost_id"] or row["delivered_at"] or row["published_revision"])
+        if post is None and not historical_missing:
+            continue  # Undelivered intent is not recurring Ghost-monitoring work.
         baseline.append((row["story_id"], "excluded" if public or historical_missing else "waiting",
                          "activation_baseline" if public else "historical_missing" if historical_missing else None))
     with db.transaction():
@@ -276,7 +278,9 @@ def process_buffer_x():
                 db.execute("""UPDATE newsletter_buffer_x_state SET error=NULL,checked_at=clock_timestamp()
                     WHERE id=1""")
                 db.execute("""INSERT INTO newsletter_buffer_x_outbox(story_id)
-                    SELECT story_id FROM newsletter_publications ON CONFLICT DO NOTHING""")
+                    SELECT story_id FROM newsletter_publications
+                    WHERE ghost_id IS NOT NULL OR delivered_at IS NOT NULL OR published_revision>0
+                    ON CONFLICT DO NOTHING""")
                 db.execute("""UPDATE newsletter_buffer_x_outbox SET
                     status=CASE WHEN mutation_pending THEN 'held' WHEN buffer_post_id IS NOT NULL
                         THEN 'submitted' ELSE 'failed' END,
@@ -289,6 +293,8 @@ def process_buffer_x():
                         JOIN newsletter_publications p ON p.story_id=b.story_id
                         WHERE (b.status IN ('waiting','failed','submitted')
                             OR (b.status='held' AND b.buffer_post_id IS NOT NULL))
+                        AND (b.buffer_post_id IS NOT NULL OR b.mutation_pending
+                            OR p.ghost_id IS NOT NULL OR p.delivered_at IS NOT NULL OR p.published_revision>0)
                         AND b.available_at<=clock_timestamp()
                         ORDER BY b.available_at,b.story_id FOR UPDATE OF b SKIP LOCKED LIMIT 1""").fetchone()
                     if row is None:

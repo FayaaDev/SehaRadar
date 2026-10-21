@@ -45,6 +45,12 @@ requests/month. No per-article AI calls are added by this integration.
 - Existing drafts may qualify when newly published. A publication timestamp
   before activation is excluded, including explicit backdated publication.
   Ghost's second-precision publication clock is used for the cutoff.
+- After activation, monitoring enrolls only identities with saved Ghost delivery
+  evidence (`ghost_id`, `delivered_at` or positive `published_revision`). Blocked
+  and uncertain, never-acknowledged Ghost intents do not consume recurring checks;
+  Ghost reconciliation remains publication's responsibility. Delivered drafts
+  still use actual Ghost status, so native editor publication remains detectable.
+  Existing Buffer IDs and uncertain Buffer creates retain their recovery paths.
 - Later published news waits for a feature image. Saved source photos, deferred
   generated illustrations and editor-added images all qualify; a separate image
   job completion flag is not required. The current public post and image are
@@ -78,7 +84,7 @@ FROM newsletter_buffer_x_outbox ORDER BY story_id;
 
 | State | Meaning / action |
 | --- | --- |
-| `excluded` | Activation history, pre-activation publication or accepted delete; no send |
+| `excluded` | Activation history, approved legacy cohort, pre-activation publication or accepted delete; no send |
 | `waiting` | Not public news yet, no image, or Ghost changed before submission |
 | `failed` | A read/image/configuration dependency failed; fixed reason code and bounded retry |
 | `submitted` | Buffer ID saved; monitor the existing post, never create again |
@@ -158,7 +164,7 @@ no rebuild; requires the existing isolated smoke PostgreSQL to be running):
 ```sh
 docker compose -p epinews-smoke -f docker-compose.yml \
   -f tests/newsletter/compose.smoke.yml run --rm --no-deps \
-  -v "$PWD:/repo:ro" -e PYTHONPATH=/repo/backend:/repo:/repo/tests/newsletter \
+  --workdir /repo -v "$PWD:/repo:ro" -e PYTHONPATH=/repo/backend:/repo:/repo/tests/newsletter \
   backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest test_buffer_x_live_check test_buffer_x -v'
 ```
 
@@ -247,3 +253,49 @@ did not perform a new cutover or representative live-Jev/human comparison.
   `/srv/docker/epinews/buffer-x-live-check-20261021-services-{before,after}.json`.
 - No new backup, commit or push. Mac smoke backend/database were already running
   and remain so; smoke worker stays Created. Normal Mac stack was not started.
+
+### Historical undelivered cohort — deployed 2026-10-21 (`SehaRadar-5jm`)
+
+The 61 `awaiting_public_news` records from activation were generated October
+15–18, never delivered to Ghost and already blocked by freshness/assessment/
+preference checks. They were not Ghost drafts or already-public articles. Their
+repeated checks delayed story 794: Ghost delivery at `03:34:31Z`, confirmed Buffer
+sent at `03:37:03Z`, post `6ad83358aff466fe09fd01b6`.
+
+User authorized keeping all records and permanently excluding this fixed cohort
+from Buffer. `deployment/buffer_x_exclude_legacy.py` contains the explicit 61-ID
+allowlist. Run through backend stdin only with writers held and a verified backup;
+it takes the shared lock, validates all original blocks/no-delivery/no-send fields,
+and changes only Buffer `status/reason_code` to `excluded/legacy_undelivered`.
+It compares full fingerprints of jobs, stories, publications, assessments, source
+assessments, events, activation and every other Buffer row. A repeated invocation
+verifies the same cohort without rewriting it. Do not reopen these exclusions.
+
+- Exactly **61** changed; all compared fingerprints remained equal. Original
+  blocks, captures, snapshots and assessment evidence remain. Exclusions survived
+  backend/worker recreation; attempts/check timestamps stopped advancing while
+  the Buffer heartbeat continued. Active never-delivered queue count: **zero**.
+- Enrollment and claims now require saved Ghost delivery evidence for new sends.
+  Baseline still reads actual Ghost history; missing never-delivered intents are
+  omitted. Existing public/missing exclusions and Buffer uncertainty/readback stay
+  intact, including delivery-marker compatibility for older acknowledged rows.
+- **73 focused tests passed against the built image**, including backlog,
+  acknowledgement/reconciliation, later human publication, permanent exclusion,
+  exact/idempotent cohort migration and duplicate prevention. Actual smoke Ghost
+  checks passed all three human routes, image readiness and failure recovery with
+  synthetic Buffer transport. The full suite was not rerun.
+- Production backend/worker share
+  `sha256:2547436e7e13a3f11a6a07e2e23e6759685dc60e44a3bbb53b63eaa860a2f8ed`.
+  Eight services run, healthy where checked, zero restarts; ten direct public/
+  privacy route checks passed and native announcement polling recovered.
+  All **46** unrelated running container markers remained unchanged.
+- Coordinated PostgreSQL/MySQL/Ghost-content/ChangeDetection/configuration/source
+  backup and evidence: `/srv/backups/epinews-buffer-eligibility-20261021-0358/`.
+  Backend/worker were recreated; original Ghost/ChangeDetection containers were
+  stopped for backup and restarted. No configuration, native plugin, commit, push
+  or test post/message was changed/sent.
+
+Rollback code only: hold the worker, restore `buffer_x.py` from that backup to its
+canonical source path, retag retained `epinews-backend:before-buffer-5jm` as
+`epinews-backend:fayaalink`, then recreate backend/worker with explicit deployed
+Compose/environment files. Preserve the 61 exclusions and all delivery markers.

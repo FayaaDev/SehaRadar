@@ -1,5 +1,38 @@
 # EpiNews on FayaaLink
 
+## Buffer queue eligibility — deployed 2026-10-21 (SehaRadar-5jm)
+
+User authorized preserving and permanently excluding the fixed 61 blocked,
+never-delivered historical identities, and preventing recurring checks of new
+undelivered publication intents. Only their Buffer status/reason changed to
+`excluded/legacy_undelivered`; captures, jobs, generated snapshots, publication
+blocks and assessment history remain. The exact-ID helper and fingerprints are
+documented in `BUFFER.md`; no schema/configuration/policy reset or backfill.
+
+- Verified coordinated backup:
+  `/srv/backups/epinews-buffer-eligibility-20261021-0358/`, including PostgreSQL,
+  MySQL, Ghost content, ChangeDetection, original changed source/configuration,
+  private environment and checksummed manifest. `cohort-exclusion.json` records
+  all 61 updates and equal before/after fingerprints; `verification.json` records
+  service markers and ten successful public/auth/privacy route checks.
+- Built-image 73 focused regressions and actual smoke Ghost publication/image/
+  recovery flows passed with synthetic Buffer. Full suite not rerun. Production
+  backend/worker recreated on shared image
+  `sha256:2547436e7e13a3f11a6a07e2e23e6759685dc60e44a3bbb53b63eaa860a2f8ed`;
+  runtime module SHA-256 `4d35c39da2f13e29c78f2f8faf1a3e3913a7210ec08f40fe29d744e76b7388a7`
+  matches tested source. Ghost/ChangeDetection were held for backup and resumed
+  with their original IDs; shared Hermes gateway/plugin remained untouched.
+- Eight services running/healthy where checked, zero restarts; 54 successful
+  native announcement polls observed and no backend/worker traceback. All 46
+  unrelated running container markers preserved. The 61 exclusions survived
+  service recreation and a subsequent worker cycle with unchanged attempts/check
+  timestamps; zero active undelivered records. Activation remains
+  `2026-10-21T02:21:02Z`, 49 public/474 missing exclusions and story794 sent remain.
+- Rollback: restore the backed-up module and retained
+  `epinews-backend:before-buffer-5jm` image using the explicit deployed Compose
+  files; keep all cohort exclusions and delivery identities. No commit/push or
+  live test post/message. Normal Mac untouched; smoke worker held.
+
 ## News image row fill — deployed 2026-10-21 (SehaRadar-gox)
 
 User authorized merge, commit, push and deployment of the verified

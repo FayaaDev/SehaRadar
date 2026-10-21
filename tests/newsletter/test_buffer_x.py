@@ -1,12 +1,17 @@
 """Real isolated PostgreSQL and synthetic Ghost/Buffer HTTP; no live sends."""
 
 import base64
+import ast
+import contextlib
+import io
 import json
 import os
+import runpy
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -113,7 +118,7 @@ class BufferXTests(unittest.TestCase):
             result = {"account": {"organizations": [{"id": "org-one"}]}}
         return httpx.Response(200, json={"data": result})
 
-    def fixture(self, **changes):
+    def fixture(self, *, delivered=True, **changes):
         with connect() as db:
             column = db.execute("SELECT min(id) AS id FROM newsletter_columns").fetchone()["id"]
             job = db.execute("""INSERT INTO newsletter_jobs
@@ -131,6 +136,11 @@ class BufferXTests(unittest.TestCase):
             "published_at": datetime.now(timezone.utc).isoformat(), "updated_at": "2026-10-20T12:00:00Z",
             "tags": [{"id": uuid4().hex[:24], "slug": tag, "name": "#" + tag, "visibility": "internal"}],
             **changes}
+        if delivered:
+            with connect() as db:
+                db.execute("""UPDATE newsletter_publications SET ghost_id=%s,
+                    delivered_at=clock_timestamp(),published_revision=1 WHERE story_id=%s""",
+                    (self.posts[story]["id"], story))
         return story
 
     def row(self, story):
@@ -160,13 +170,126 @@ class BufferXTests(unittest.TestCase):
         self.assertEqual(self.requests, [])
 
     def test_actual_public_baseline_is_excluded_even_when_saved_intent_is_draft(self):
-        story = self.fixture()
+        story = self.fixture(delivered=False)
         self.assertFalse(b.process_buffer_x())
         self.assertEqual(self.row(story)["status"], "excluded")
         self.assertEqual(self.row(story)["reason_code"], "activation_baseline")
         initialize()
         self.assertFalse(b.process_buffer_x())
         self.assertEqual(self.creates, [])
+
+    def test_never_delivered_intents_do_not_enroll_or_make_ghost_checks(self):
+        stories = [self.fixture(delivered=False) for _ in range(12)]
+        self.posts.clear()
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET status='blocked',error='saved rejection'")
+        self.activate()
+        later = self.fixture(delivered=False)
+        del self.posts[later]
+        stories.append(later)
+        before = len(self.requests)
+        for _ in range(2):
+            self.assertFalse(b.process_buffer_x())
+        self.assertEqual(len(self.requests), before)
+        self.assertTrue(all(self.row(story) is None for story in stories))
+        story = self.fixture()
+        self.assertTrue(b.process_buffer_x())
+        self.assertEqual(self.row(story)["status"], "submitted")
+        self.assertEqual(len(self.creates), 1)
+
+    def test_existing_undelivered_waiter_sleeps_until_delivery_acknowledgement(self):
+        self.activate()
+        story = self.fixture(delivered=False, status="draft", published_at=None)
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_buffer_x_outbox(story_id,reason_code)
+                VALUES (%s,'awaiting_public_news')""", (story,))
+        before = self.row(story)
+        requests = len(self.requests)
+        self.assertFalse(b.process_buffer_x())
+        self.assertEqual(self.row(story), before)
+        self.assertEqual(len(self.requests), requests)
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET ghost_id=%s,
+                delivered_at=clock_timestamp(),published_revision=1 WHERE story_id=%s""",
+                (self.posts[story]["id"], story))
+        self.assertTrue(b.process_buffer_x())
+        self.assertEqual(self.row(story)["reason_code"], "awaiting_public_news")
+        self.posts[story].update(status="published", published_at=datetime.now(timezone.utc).isoformat())
+        self.due(story)
+        self.assertTrue(b.process_buffer_x())
+        self.assertEqual(len(self.creates), 1)
+
+    def test_excluded_legacy_record_stays_excluded_even_after_delivery(self):
+        self.activate()
+        story = self.fixture(delivered=False)
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_buffer_x_outbox(story_id,status,reason_code)
+                VALUES (%s,'excluded','legacy_undelivered')""", (story,))
+        saved = self.row(story)
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET ghost_id=%s,
+                delivered_at=clock_timestamp(),published_revision=1 WHERE story_id=%s""",
+                (self.posts[story]["id"], story))
+        initialize()
+        self.assertFalse(b.process_buffer_x())
+        self.assertEqual(self.row(story), saved)
+        self.assertEqual(self.creates, [])
+
+    def test_buffer_readback_does_not_depend_on_saved_ghost_delivery_markers(self):
+        story = self.new_story()
+        self.assertTrue(b.process_buffer_x())
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET ghost_id=NULL,delivered_at=NULL,
+                published_revision=0 WHERE story_id=%s""", (story,))
+        self.due(story)
+        self.assertTrue(b.process_buffer_x())
+        self.assertEqual(self.row(story)["status"], "sent")
+        self.assertEqual(len(self.creates), 1)
+
+    def test_uncertain_ghost_create_waits_for_publication_reconciliation(self):
+        self.activate()
+        story = self.fixture(delivered=False)
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET mutation_pending=true WHERE story_id=%s", (story,))
+        requests = len(self.requests)
+        self.assertFalse(b.process_buffer_x())
+        self.assertIsNone(self.row(story))
+        self.assertEqual(len(self.requests), requests)
+        with connect() as db:
+            db.execute("""UPDATE newsletter_publications SET ghost_id=%s,mutation_pending=false,
+                delivered_at=clock_timestamp(),published_revision=1 WHERE story_id=%s""",
+                (self.posts[story]["id"], story))
+        self.assertTrue(b.process_buffer_x())
+        self.assertEqual(len(self.creates), 1)
+
+    def test_fixed_historical_cohort_exclusion_is_exact_and_idempotent(self):
+        self.activate()
+        script = Path(__file__).resolve().parents[2] / "deployment/buffer_x_exclude_legacy.py"
+        # Extract only the literal allowlist without executing the migration yet.
+        tree = ast.parse(script.read_text())
+        ids = ast.literal_eval(next(node.value for node in tree.body
+            if isinstance(node, ast.Assign) and node.targets[0].id == "IDS"))
+        for story in ids:
+            with connect() as db:
+                db.execute("SELECT setval('newsletter_stories_id_seq',%s,false)", (story,))
+            self.assertEqual(self.fixture(delivered=False), story)
+        self.posts.clear()
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET status='blocked',error='saved rejection'")
+            db.execute("""INSERT INTO newsletter_buffer_x_outbox(story_id,reason_code)
+                SELECT story_id,'awaiting_public_news' FROM newsletter_publications""")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(str(script))
+        self.assertEqual(json.loads(output.getvalue())["updated"], 61)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(str(script))
+        self.assertEqual(json.loads(output.getvalue())["updated"], 0)
+        self.assertFalse(b.process_buffer_x())
+        self.assertTrue(all(self.row(story)["reason_code"] == "legacy_undelivered" for story in ids))
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET ghost_id='unexpected' WHERE story_id=%s", (ids[0],))
+        with self.assertRaises(AssertionError), contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(str(script))
 
     def test_actual_draft_remains_eligible_after_human_publication(self):
         story = self.fixture(status="draft", published_at=None)
