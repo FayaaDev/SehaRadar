@@ -81,8 +81,8 @@ class StaffFeedbackTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.assertEqual(data["action"], {"ghost_post_id": self.post_id, "status": "published",
                                          "url": original["url"]})
-        self.assertEqual({k: v for k, v in self.posts[0].items() if k not in ("status", "updated_at")},
-                         {k: v for k, v in original.items() if k not in ("status", "updated_at")})
+        self.assertEqual({k: v for k, v in self.posts[0].items() if k not in ("status", "updated_at", "published_at")},
+                         {k: v for k, v in original.items() if k not in ("status", "updated_at", "published_at")})
         self.posts[0]["status"] = "draft"  # A manual unpublish never permits republishing.
         self.assertEqual(self.vote().json(), data)
         self.assertEqual(self.vote("ignore").status_code, 409)

@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import patch
 
 import httpx
@@ -87,12 +87,14 @@ class FastTrackTests(unittest.TestCase):
             return httpx.Response(200, json={"posts": self.posts})
         self.assertEqual(request.method, "POST")
         payload = json.loads(request.content)["posts"][0]
+        self.assertNotIn("published_at", payload)
         self.creates.append(payload)
         if self.failure == "reject":
             return httpx.Response(422, json={"errors": ["private provider detail"]})
         if self.failure == "timeout-before":
             raise httpx.ReadTimeout("private detail", request=request)
         post = payload | {"id": f"{len(self.creates):024x}", "updated_at": "2026-10-17T00:00:00Z", "url": "https://public.test/article/"}
+        post["published_at"] = datetime.now(timezone.utc).isoformat()
         post["tags"] = [tag | {"id": f"{i + 1:024x}", "slug": tag.get("slug", tag["name"].lstrip("#")), "visibility": "internal" if tag["name"].startswith("#") else "public"}
                         for i, tag in enumerate(payload["tags"])]
         if self.failure == "scheduled":
@@ -173,23 +175,34 @@ class FastTrackTests(unittest.TestCase):
                     publication = db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()
                     self.assertEqual((publication["ghost_status"], publication["ghost_only"]), ("published", False))
                     self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_assessments").fetchone()["n"], 0)
+                    job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+                    snapshot = db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone()
+                before = datetime.now(timezone.utc)
                 self.publish(story["id"])
+                after = datetime.now(timezone.utc)
                 payload = self.creates[-1]
                 self.assertEqual(payload["status"], "published")
                 self.assertNotIn("feature_image", payload)
                 self.assertIn("https://source.test/final", payload["html"])
-                if published:
-                    self.assertEqual(payload["published_at"], published.isoformat() + "T00:00:00.000Z")
-                else:
-                    self.assertNotIn("published_at", payload)
+                self.assertNotIn("published_at", payload)
+                published_at = self.posts[0]["published_at"]
+                self.assertLessEqual(before, datetime.fromisoformat(published_at))
+                self.assertLessEqual(datetime.fromisoformat(published_at), after)
                 replay = self.submit(message_id=900 + index, url=f"https://source.test/{index}")
                 self.assertEqual(replay["status"], "published")
                 self.assertEqual(replay["publication_url"], "https://public.test/article/")
+                self.due(story["id"])
+                self.publish(story["id"])
+                self.assertEqual(self.posts[0]["published_at"], published_at)
                 news_date = published or local_today()
                 with connect() as db, patch("newsletter.digest.lookup", return_value=self.posts[0]):
                     selected = stories_for(db, news_date, news_date)
                 self.assertEqual([entry["id"] for entry in selected], [story["id"]])
                 self.assertEqual(selected[0]["news_date"], news_date.isoformat())
+                with connect() as db:
+                    self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone(), job)
+                    self.assertEqual(job["source_published_at"], published)
+                    self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), snapshot)
                 # Simulate removal after delivery: neither intake nor reconciliation recreates.
                 self.posts.clear()
                 self.due(story["id"])
@@ -313,13 +326,14 @@ class FastTrackTests(unittest.TestCase):
                 self.posts.clear()
                 self.failure = failure
                 item = self.submit(message_id=1000 + index, url=f"https://source.test/failure-{index}")
-                story = self.generate(item)
+                story = self.generate(item, date(2099, 1, 2))
                 before = len(self.creates)
                 self.publish(story["id"])
                 with connect() as db:
                     row = db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()
                 self.assertEqual(row["mutation_pending"], failure != "reject")
                 self.assertNotIn("private detail", row["error"])
+                self.assertNotIn("future source date", row["error"])
                 if failure == "scheduled":
                     self.assertIn("immediate publication", row["error"])
                 self.failure = None

@@ -1,5 +1,6 @@
 """One durable human action per managed draft; uncertain writes only reconcile."""
 import os
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -114,7 +115,8 @@ def perform(db, row, post=None):
             with httpx.Client(timeout=30, follow_redirects=False) as client:
                 if action == "publish":
                     updated = publication.request(client, "PUT", ghost_post_id + "/", params={"save_revision": "true"},
-                        json={"posts": [{"updated_at": post["updated_at"], "status": "published"}]})
+                        json={"posts": [{"updated_at": post["updated_at"], "status": "published",
+                                         "published_at": datetime.now(timezone.utc).isoformat()}]})
                     if len(updated) != 1 or not isinstance(updated[0], dict):
                         raise ServiceError("Ghost publication not confirmed")
                     result = published_result(updated[0], ghost_post_id)

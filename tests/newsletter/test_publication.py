@@ -12,7 +12,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -371,6 +371,7 @@ class PublicationTests(unittest.TestCase):
             raise self.mode(KEY)
         data = json.loads(request.content)["posts"][0]
         self.assertNotIn("newsletter", data)
+        self.assertNotIn("published_at", data)
         self.assertIsNone(self.remote, "Duplicate POST")
         self.remote = {"id": uuid4().hex[:24], "uuid": str(uuid4()), "url": "https://news.test/article/"}
         data.pop("uuid", None)  # Ghost 6 replaces submitted UUIDs, including valid UUIDs.
@@ -380,6 +381,7 @@ class PublicationTests(unittest.TestCase):
             "visibility": "internal" if t["name"].startswith("#") else "public"}
                         for t in data["tags"]]
         self.remote.update(data)
+        self.remote["published_at"] = datetime.now(timezone.utc).isoformat() if data["status"] == "published" else None
         self.remote["html"] = re.sub(r"<!--.*?-->", "", data["html"], flags=re.S)
         self.remote["updated_at"] = "2026-10-04T01:00:00.000Z"
         if self.mode == "timeout-after":
@@ -856,6 +858,7 @@ class PublicationTests(unittest.TestCase):
             self.assertTrue(process_publication())
             # Ghost receives the edited text as a draft; the topic loses its '#' to stay public.
             self.assertEqual((self.remote["status"], self.remote["title"]), ("draft", "عنوان محرر"))
+            self.assertIsNone(self.remote["published_at"])
             self.assertEqual(self.remote["tags"][-1]["name"], "الأوبئة")
             self.assertIn("<p>فقرة أولى.</p><p>فقرة ثانية.</p>", self.remote["html"])
             self.assertEqual(self.row(story)["status"], "published")
@@ -923,11 +926,16 @@ class PublicationTests(unittest.TestCase):
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET source_published_at='2024-02-29' WHERE id=%s", (story["job_id"],))
             captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["captured_at"]
+        before = datetime.now(timezone.utc)
         with patch("newsletter.digest.local_today", return_value=date(2024, 3, 1)):
             self.assertTrue(process_publication())
+        after = datetime.now(timezone.utc)
         citation = 'تاريخ النشر في المصدر: <time datetime="2024-02-29">2024-02-29</time>'
         self.assertIn(citation, self.remote["html"])
-        self.assertEqual(self.remote["published_at"], "2024-02-29T00:00:00.000Z")
+        published_at = self.remote["published_at"]
+        self.assertLessEqual(before, datetime.fromisoformat(published_at))
+        self.assertLessEqual(datetime.fromisoformat(published_at), after)
+        self.assertNotIn("published_at", json.loads(self.calls[-1].content)["posts"][0])
         self.assertNotIn(captured.isoformat(), self.remote["html"])
         self.assertNotIn("وقت الالتقاط", self.remote["html"])
         edited = self.edit(story)
@@ -935,11 +943,13 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(edited["publication_revision"], 1)
         self.assertFalse(process_publication())
         self.assertIn(citation, self.remote["html"])
-        self.assertEqual(self.remote["published_at"], "2024-02-29T00:00:00.000Z")
+        self.assertEqual(self.remote["published_at"], published_at)
         self.assertEqual(self.row(story)["published_revision"], 1)
         with connect() as db:
-            self.assertEqual(db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
-                                        (story["job_id"],)).fetchone()["captured_at"], captured)
+            job = db.execute("SELECT captured_at,source_published_at FROM newsletter_jobs WHERE id=%s",
+                             (story["job_id"],)).fetchone()
+            self.assertEqual(job["captured_at"], captured)
+            self.assertEqual(job["source_published_at"], date(2024, 2, 29))
 
     def test_legacy_publication_labels_capture_timestamp_fallback(self):
         self.activate()

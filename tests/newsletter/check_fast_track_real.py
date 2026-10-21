@@ -54,8 +54,7 @@ def fixture():
 def acceptance(mode):
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
-    from datetime import date, datetime
-    from zoneinfo import ZoneInfo
+    from datetime import date, datetime, timezone
     import importlib.util
     import sqlite3
     from types import SimpleNamespace as NS
@@ -226,6 +225,7 @@ def acceptance(mode):
             assert job['article_captured_at'] is not None
             current = item(name)
             story_id = current['story_id']
+            publication_started = datetime.now(timezone.utc).replace(microsecond=0)
             if name == 'lost' and current['status'] == 'publishing':
                 real = publication.request
                 def lose_response(client, method, *args, **kwargs):
@@ -255,9 +255,8 @@ def acceptance(mode):
             assert urls[names.index(name)] in post['html'] and BODY.split('\n\n')[0] in post['html']
             assert BODY.split('\n\n')[1] in post['html']
             assert len(post['title']) <= 90
-            assert post['published_at'].startswith(job['source_published_at'].isoformat()) if job['source_published_at'] else (
-                datetime.fromisoformat(post['published_at'].replace('Z', '+00:00')).astimezone(
-                    ZoneInfo('Asia/Riyadh')).date() == digest.local_today())
+            published_at = datetime.fromisoformat(post['published_at'].replace('Z', '+00:00'))
+            assert publication_started <= published_at <= datetime.now(timezone.utc).replace(microsecond=0)
             public = httpx.get('http://ui:8080' + urlsplit(post['url']).path, timeout=30)
             assert public.status_code == 200 and BODY.split('\n\n')[0] in public.text
             day = job['source_published_at'] or digest.local_today()

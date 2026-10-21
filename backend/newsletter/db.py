@@ -701,6 +701,69 @@ def initialize():
             );
             CREATE INDEX IF NOT EXISTS newsletter_telegram_announcements_pending
                 ON newsletter_telegram_announcements(created_at,ghost_post_id) WHERE status='pending';
+            -- Buffer X has its own activation and outbox; retired social rows are untouched.
+            CREATE TABLE IF NOT EXISTS newsletter_buffer_x_state (
+                id integer PRIMARY KEY CHECK (id=1),
+                activated_at timestamptz,
+                organization_id text,
+                channel_id text,
+                error text,
+                checked_at timestamptz
+            );
+            INSERT INTO newsletter_buffer_x_state(id) VALUES (1) ON CONFLICT DO NOTHING;
+            CREATE TABLE IF NOT EXISTS newsletter_buffer_x_outbox (
+                story_id bigint PRIMARY KEY REFERENCES newsletter_stories(id),
+                status text NOT NULL DEFAULT 'waiting' CHECK (status IN
+                    ('waiting','processing','failed','held','submitted','sent','error','excluded')),
+                reason_code text,
+                ghost_post_id text,
+                channel_id text,
+                payload jsonb CHECK (jsonb_typeof(payload)='object'),
+                buffer_post_id text UNIQUE,
+                buffer_status text,
+                external_link text,
+                mutation_pending boolean NOT NULL DEFAULT false,
+                attempts integer NOT NULL DEFAULT 0 CHECK (attempts>=0),
+                available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                claim_token uuid,
+                lease_until timestamptz,
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                checked_at timestamptz,
+                submitted_at timestamptz,
+                sent_at timestamptz,
+                CHECK (payload IS NULL OR (channel_id IS NOT NULL AND ghost_post_id IS NOT NULL)),
+                CHECK (NOT mutation_pending OR payload IS NOT NULL),
+                CHECK (buffer_post_id IS NULL OR payload IS NOT NULL)
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_buffer_x_ready
+                ON newsletter_buffer_x_outbox(status,available_at);
+            CREATE OR REPLACE FUNCTION newsletter_buffer_x_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF TG_OP='DELETE' THEN
+                    RAISE EXCEPTION 'Buffer identity history cannot be deleted';
+                END IF;
+                IF TG_TABLE_NAME='newsletter_buffer_x_state' THEN
+                    IF OLD.activated_at IS NOT NULL AND ROW(NEW.activated_at,NEW.organization_id,NEW.channel_id)
+                        IS DISTINCT FROM ROW(OLD.activated_at,OLD.organization_id,OLD.channel_id) THEN
+                        RAISE EXCEPTION 'Buffer activation is immutable';
+                    END IF;
+                ELSE
+                    IF NEW.story_id IS DISTINCT FROM OLD.story_id
+                        OR (OLD.payload IS NOT NULL AND ROW(NEW.payload,NEW.channel_id,NEW.ghost_post_id)
+                            IS DISTINCT FROM ROW(OLD.payload,OLD.channel_id,OLD.ghost_post_id))
+                        OR (OLD.buffer_post_id IS NOT NULL AND NEW.buffer_post_id IS DISTINCT FROM OLD.buffer_post_id)
+                        OR (OLD.mutation_pending AND NOT NEW.mutation_pending AND NEW.buffer_post_id IS NULL) THEN
+                        RAISE EXCEPTION 'Buffer payload, identity and uncertain-write barrier are immutable';
+                    END IF;
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_buffer_x_frozen ON newsletter_buffer_x_state;
+            CREATE TRIGGER newsletter_buffer_x_frozen BEFORE UPDATE OR DELETE ON newsletter_buffer_x_state
+                FOR EACH ROW EXECUTE FUNCTION newsletter_buffer_x_frozen();
+            DROP TRIGGER IF EXISTS newsletter_buffer_x_frozen ON newsletter_buffer_x_outbox;
+            CREATE TRIGGER newsletter_buffer_x_frozen BEFORE UPDATE OR DELETE ON newsletter_buffer_x_outbox
+                FOR EACH ROW EXECUTE FUNCTION newsletter_buffer_x_frozen();
             -- Social webhook targets are known only by a hash of their URL (the URL carries a key).
             CREATE TABLE IF NOT EXISTS newsletter_social_targets (
                 target text PRIMARY KEY,

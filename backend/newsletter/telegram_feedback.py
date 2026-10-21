@@ -1,5 +1,6 @@
 """Managed Ghost drafts, shared votes and human publication through Hermes."""
 from contextlib import nullcontext
+from datetime import datetime, timezone
 import hmac
 import os
 from typing import Annotated, Literal
@@ -302,7 +303,8 @@ def publish(ghost_post_id: GhostId, payload: TelegramInput):
         try:
             with httpx.Client(timeout=30, follow_redirects=False) as client:
                 updated = publication.request(client, "PUT", ghost_post_id + "/", params={"save_revision": "true"},
-                    json={"posts": [{"updated_at": post["updated_at"], "status": "published"}]})
+                    json={"posts": [{"updated_at": post["updated_at"], "status": "published",
+                                     "published_at": datetime.now(timezone.utc).isoformat()}]})
         except publication.GhostError as exc:
             if exc.definitive:
                 db.execute("DELETE FROM newsletter_telegram_publications WHERE ghost_post_id=%s", (ghost_post_id,))

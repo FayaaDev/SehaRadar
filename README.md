@@ -252,7 +252,7 @@ After changing smoke environment settings, recreate only affected smoke services
 
 **Coverage feedback in Ghost:** saved managed drafts show «هل يستحق هذا الخبر التغطية؟» with like/ignore/clear controls outside the article. Native staff session and post-edit authorization are required. Votes guide future coverage assessments without changing this draft. The independent `/ghost/epinews-feedback/{postid}/` bridge forwards `APP_TOKEN` internally; Ghost and backend read the same private `.env.local` token. The versioned installer requires Ghost 6.67.0 and verified insertion anchors. The former `/ghost/staff-weekly/` workspace, data and staff-preview routes, and `/api/staff/weekly` are retired with 410; do not use them.
 
-**Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` and individual-article `POST /api/stories/{id}/social` return 410. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Individual social sends/resends are retired; no worker sends occur.
+**Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` and individual-article `POST /api/stories/{id}/social` return 410. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Legacy social sends/resends remain retired; the optional Buffer integration below is separate.
 
 ### Screening: health relevance and duplicates
 
@@ -352,6 +352,15 @@ Each update freezes inputs and revision in `pending_update` before writing. The 
 ## Retired individual social sends
 
 Individual-article `POST /api/stories/{id}/social`, including explicit resends, is retired with HTTP 410. `SOCIAL_WEBHOOK_URLS` remains only for configuration inventory compatibility; it enables no sends. The worker social hook is a no-op and leaves historical targets and delivery rows untouched. Publication retries do not send social posts. Share public weekly issue links manually; the former webhook and RSS automation instructions no longer apply.
+
+## Buffer publishing to X
+
+Optional `BUFFER_PUBLISHING_ENABLED=true` shares newly public managed news through
+Buffer only after the article's existing feature image is ready. X receives the
+image, current headline and article link; Instagram is excluded. First activation
+excludes existing public news, and saved delivery identities prevent duplicate
+submissions. See [Buffer configuration, status and recovery](deployment/BUFFER.md).
+Smoke always overrides private Buffer credentials/activation with disabled defaults.
 
 ## Sources
 

@@ -405,14 +405,17 @@ characters in exactly two nonempty paragraphs. Citations/dates are rendered
 separately; no image request or automatic managed-draft announcement is made.
 This exception does not relax the automatic lane or require disabling approval.
 
-Ghost creation requests `status='published'`, source date as `published_at` at
-00:00 UTC when present, otherwise Ghost's publication time. **Real Ghost accepted
-a future source date and returned a public, published post**, not a schedule.
-Old, missing and future dates do not invoke the automatic freshness gate here.
-The pinned behavior is not a promise about another Ghost version: a rejection or
+**Source-only change — 2026-10-20; tests pending, not deployed:** initial Ghost
+posts use the actual publication timestamp rather than source-date midnight.
+Fast-track creation still requests `status='published'`. Human staff/Telegram
+acceptance sets the current publication timestamp, including for old backdated
+drafts. `/news/` sorts by Ghost `published_at desc`, so publication time controls
+news ordering. Original `source_published_at` remains unchanged for citation,
+freshness and weekly grouping. Replay and delivered-identity behavior remain
+unchanged; no backfill of existing posts. Old, missing and future dates still do
+not invoke the automatic freshness gate in the fast-track lane. A rejection or
 non-published acknowledgement must surface as failure/uncertainty, never a false
-publication confirmation. `/news/` sorts by Ghost `published_at desc`, so old
-submissions can appear deep in the archive and future-dated posts ahead of today.
+publication confirmation.
 
 Weekly inclusion still requires a delivered managed identity confirmed currently
 published in Ghost. Its news date is saved source date, else **generation date in

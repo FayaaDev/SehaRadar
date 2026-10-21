@@ -534,8 +534,9 @@ class AssessmentWorkerTests(unittest.TestCase):
             with self.assertRaises(StopMain):
                 worker.main()
         self.assertEqual([c.kwargs["target"] for c in threads.call_args_list],
-                         [worker.publication_loop, a.assessment_loop, worker.source_assessment_loop, worker.fast_track_loop])
+                         [worker.publication_loop, a.assessment_loop, worker.source_assessment_loop,
+                          worker.fast_track_loop, worker.buffer_loop])
         self.assertTrue(all(c.kwargs["daemon"] for c in threads.call_args_list))
         interval = float(os.getenv("POLL_INTERVAL_SECONDS", "30"))
         self.assertEqual([c.kwargs["args"] for c in threads.call_args_list],
-                         [(interval,), (interval,), (interval,), (min(interval, 2),)])
+                         [(interval,), (interval,), (interval,), (min(interval, 2),), (interval,)])

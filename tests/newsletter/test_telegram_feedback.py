@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 from threading import Barrier
 from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace as NS
@@ -83,8 +84,11 @@ class TelegramFeedbackTests(unittest.TestCase):
             payload = json.loads(request.content)
             self.assertEqual(len(payload["posts"]), 1)
             update = payload["posts"][0]
-            self.assertEqual(set(update), {"status", "updated_at"})
+            self.assertEqual(set(update), {"status", "updated_at", "published_at"})
             self.assertEqual(update["status"], "published")
+            timestamp = datetime.fromisoformat(update["published_at"])
+            self.assertEqual(timestamp.utcoffset(), timedelta(0))
+            self.assertEqual(timestamp.isoformat(), update["published_at"])
             post = next(post for post in self.posts if post["id"] == self.post_id)
             if self.before_put:
                 self.before_put(post)
@@ -96,7 +100,7 @@ class TelegramFeedbackTests(unittest.TestCase):
                 raise httpx.ReadTimeout("private-provider-secret", request=request)
             if self.put_failure == "server":
                 return httpx.Response(503, json={"errors": ["private-provider-secret"]})
-            post.update(status="published", updated_at="2026-10-15T13:00:00Z")
+            post.update(status="published", updated_at="2026-10-15T13:00:00Z", published_at=update["published_at"])
             if self.put_failure == "timeout-after":
                 raise httpx.ReadTimeout("private-provider-secret", request=request)
             if self.put_response is not None:
@@ -181,22 +185,31 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(response.json(), {"ghost_post_id": self.post_id, "status": "published",
                                           "url": self.posts[0]["url"]})
 
-    def test_publish_status_only_preserves_editorial_content_and_backend_state(self):
-        self.managed(title="Human edited title", html="<p>Human edits <strong>stay</strong></p>",
-                     tags=[{"name": "human tag"}], custom_excerpt="Human excerpt")
+    def test_publish_current_timestamp_preserves_editorial_content_and_backend_state(self):
+        story = self.managed(title="Human edited title", html="<p>Human edits <strong>stay</strong></p>",
+                             tags=[{"name": "human tag"}], custom_excerpt="Human excerpt",
+                             published_at="2099-01-02T00:00:00Z")
         original = self.posts[0].copy()
         tables = ("newsletter_stories", "newsletter_jobs", "newsletter_publications", "newsletter_feedback_events")
         with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s",
+                       (date(2099, 1, 2), story["job_id"]))
             before = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
+        started = datetime.now(timezone.utc)
         self.assert_published(self.publish())
-        self.assertEqual({key: value for key, value in self.posts[0].items() if key not in ("status", "updated_at")},
-                         {key: value for key, value in original.items() if key not in ("status", "updated_at")})
+        published_at = self.posts[0]["published_at"]
+        self.assertLessEqual(started, datetime.fromisoformat(published_at))
+        self.assertLessEqual(datetime.fromisoformat(published_at), datetime.now(timezone.utc))
+        self.assertEqual({key: value for key, value in self.posts[0].items() if key not in ("status", "updated_at", "published_at")},
+                         {key: value for key, value in original.items() if key not in ("status", "updated_at", "published_at")})
         self.assertEqual(len(self.puts()), 1)
         row, = self.publication_rows()
         self.assertEqual((row["ghost_post_id"], row["callback_id"], row["telegram_user_id"],
                           row["telegram_chat_id"], row["message_id"]),
                          (self.post_id, "callback-1", 123, self.chat_id, 456))
         self.assertEqual(row["result"], self.publish().json())
+        self.assertEqual(self.posts[0]["published_at"], published_at)
+        self.assertEqual(len(self.puts()), 1)
         with connect() as db:
             for table in tables:
                 self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before[table])
@@ -294,11 +307,13 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502, response.text)
         self.assertNotIn("private-provider-secret", response.text)
         self.assertIsNone(self.publication_rows()[0]["result"])
+        published_at = self.posts[0]["published_at"]
         initialize()
         self.assert_published(self.publish())
         self.assert_published(self.publish(callback_id="new-click", telegram_user_id=999))
         self.assertEqual(len(self.puts()), 1)
         self.assertEqual(self.publication_rows()[0]["result"], self.publish().json())
+        self.assertEqual(self.posts[0]["published_at"], published_at)
 
     def test_publish_uncertain_without_publication_never_repeats_put(self):
         self.managed()
@@ -785,9 +800,14 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assertEqual(replay.status_code, 200, replay.text)
         self.assertTrue(replay.json()["replayed"])
 
-    def test_vote_publish_commits_feedback_and_action_before_status_only_write(self):
-        self.managed(tags=[{"name": "Human tag"}])
+    def test_vote_publish_commits_feedback_and_action_before_current_timestamp_write(self):
+        story = self.managed(tags=[{"name": "Human tag"}], published_at="2019-01-02T00:00:00Z")
         original = self.posts[0].copy()
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s",
+                       (date(2019, 1, 2), story["job_id"]))
+            tables = ("newsletter_jobs", "newsletter_stories", "newsletter_publications")
+            snapshots = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
 
         def committed(post):
             with connect() as db:
@@ -799,7 +819,11 @@ class TelegramFeedbackTests(unittest.TestCase):
             self.assertEqual(event["telegram_callback_id"], "callback-1")
 
         self.before_put = committed
+        started = datetime.now(timezone.utc)
         data = self.vote()
+        published_at = self.posts[0]["published_at"]
+        self.assertLessEqual(started, datetime.fromisoformat(published_at))
+        self.assertLessEqual(datetime.fromisoformat(published_at), datetime.now(timezone.utc))
         self.assertEqual(data["action"], {"ghost_post_id": self.post_id, "status": "published", "url": original["url"]})
         self.assertEqual(self.posts[0]["html"], original["html"])
         self.assertEqual(self.posts[0]["title"], original["title"])
@@ -808,6 +832,36 @@ class TelegramFeedbackTests(unittest.TestCase):
         self.assert_published(self.publish(callback_id="legacy-publish"))
         self.assertEqual(len(self.puts()), 1)
         self.assertEqual(self.publication_rows(), [])
+        self.assertEqual(self.posts[0]["published_at"], published_at)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), snapshots[table])
+
+    def test_staff_like_shared_perform_sets_current_timestamp_once(self):
+        from newsletter import draft_actions
+        story = self.managed(published_at=None)
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s",
+                       (date(2019, 1, 2), story["job_id"]))
+            job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()
+            snapshot = db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone()
+            event = write_feedback(db, story["id"], "like", ghost_staff_id="a" * 24)
+            row = draft_actions.persist_intent(db, self.post_id, event["event_id"], "publish")
+        started = datetime.now(timezone.utc)
+        with connect() as db:
+            result = draft_actions.perform(db, row, self.posts[0].copy())
+        published_at = self.posts[0]["published_at"]
+        self.assertEqual(result["status"], "published")
+        self.assertLessEqual(started, datetime.fromisoformat(published_at))
+        self.assertLessEqual(datetime.fromisoformat(published_at), datetime.now(timezone.utc))
+        initialize()
+        with connect() as db:
+            saved = draft_actions.previous_action(db, self.post_id, "publish")
+            self.assertEqual(draft_actions.perform(db, saved), result)
+            self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone(), job)
+            self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), snapshot)
+        self.assertEqual(self.posts[0]["published_at"], published_at)
+        self.assertEqual(len(self.puts()), 1)
 
     def test_ignore_delete_204_persists_tombstone_and_replay_never_writes(self):
         story = self.managed()

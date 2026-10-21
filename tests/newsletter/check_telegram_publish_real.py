@@ -1,4 +1,4 @@
-"""Real status-only Telegram publication; retained epinews-smoke ONLY.
+"""Real Telegram publication with current timestamp; retained epinews-smoke ONLY.
 
 Mount backend at /app/newsletter and tests at /workspace/tests/newsletter;
 PYTHONPATH=/app:/workspace/tests/newsletter. Keep worker held. Modes: verify,
@@ -140,25 +140,31 @@ def verify(owner, bot, state):
     real = publication.request
     writes = []
 
-    def status_only(client, method, path, **kwargs):
+    def publication_put(client, method, path, **kwargs):
         if method == 'PUT':
             expected = next(n for n in state['callbacks'] if path == state['fixtures'][n]['id'] + '/')
+            published_at = kwargs['json']['posts'][0]['published_at']
+            timestamp = datetime.fromisoformat(published_at.replace('Z', '+00:00'))
+            assert timestamp.utcoffset() == timedelta(0)
+            assert publication_started <= timestamp <= datetime.now(timezone.utc)
             assert kwargs == {'params': {'save_revision': 'true'}, 'json': {'posts': [{
-                'updated_at': before[expected]['updated_at'], 'status': 'published'}]}}
+                'updated_at': before[expected]['updated_at'], 'status': 'published',
+                'published_at': published_at}]}}
             writes.append(expected)
         else:
             assert method == 'GET'
         return real(client, method, path, **kwargs)
 
     state['results'] = {}
-    with patch.object(publication, 'request', side_effect=status_only):
+    with patch.object(publication, 'request', side_effect=publication_put):
         for name, body in state['callbacks'].items():
+            publication_started = datetime.now(timezone.utc)
             result = publish(bot, state, name, body)
             assert result == {'ghost_post_id': state['fixtures'][name]['id'], 'status': 'published',
                               'url': post(owner, state, name)['url']}
             state['results'][name] = result
             helper.save(state)
-    assert writes == ['published', 'unpublish'], 'Expected exactly one status-only PUT per fresh draft'
+    assert writes == ['published', 'unpublish'], 'Expected exactly one publication PUT per fresh draft'
     after = snapshots(owner, state)
     for name in state['callbacks']:
         assert after[name]['status'] == 'published'
@@ -201,7 +207,7 @@ def verify(owner, bot, state):
     assert sql_snapshot(state) == saved, 'Manual unpublish lost/changed the durable write barrier'
     state['verified'] = True
     helper.save(state)
-    print('PASS: real status-only PUTs; lexical/title/tags/authors/content preserved; anonymous 200; '
+    print('PASS: real publication PUTs with current UTC timestamps; lexical/title/tags/authors/content preserved; anonymous 200; '
           'draft-list removal; same/new callbacks without PUT; manual-unpublish barrier; unmanaged/page/scheduled refusal')
 
 

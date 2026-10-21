@@ -619,8 +619,6 @@ def process_publication(story_id=None):
                                    feature_image_alt=(row["headline"] if source_image else ILLUSTRATION_LABEL + ": " + row["headline"])[:191],
                                    feature_image_caption=("المصدر: " + html.escape(row["source_title"]) if source_image
                                                           else ILLUSTRATION_LABEL))
-                if row.get("source_published_at") is not None:
-                    payload["published_at"] = row["source_published_at"].isoformat() + "T00:00:00.000Z"
                 mutation_attempted = True
                 posts = request(client, "POST", "",
                                 params={"source": "html", "formats": "html", "include": "tags"}, json={"posts": [payload]})
@@ -628,7 +626,7 @@ def process_publication(story_id=None):
                     raise GhostError("Invalid Ghost mutation response; retry reconciles before any further write")
                 result = validate_post(posts[0], row)
                 if fast_track and result.get("status") != "published":
-                    raise GhostError("Fast-track immediate publication not confirmed (possibly future source date); inspect Ghost, retry only reconciles")
+                    raise GhostError("Fast-track immediate publication not confirmed; inspect Ghost, retry only reconciles")
                 if not acknowledged(result, row):
                     raise GhostError("Ghost did not confirm the sent revision; retry reconciles before any further write")
                 finish(db, row, token, result)
@@ -636,10 +634,6 @@ def process_publication(story_id=None):
             delay = min(3600, 30 * 2 ** min(row["attempts"], 7))
             freshness_held = isinstance(exc, SourceFreshnessError)
             error = str(exc)
-            if fast_track and row.get("source_published_at") is not None and isinstance(exc, GhostError) and exc.definitive:
-                from newsletter.digest import local_today
-                if row["source_published_at"] > local_today():
-                    error = "Fast-track immediate publication rejected for future source date; " + error
             with db.transaction():
                 failed = db.execute("""UPDATE newsletter_publications SET status=%s,error=%s,
                     mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END,

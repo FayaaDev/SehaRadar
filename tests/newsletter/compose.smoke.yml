@@ -27,6 +27,10 @@ x-smoke-environment: &smoke-environment
   RELEVANCE_FILTER_URL: https://classifier.fixture
   EMBEDDING_MODEL: ""
   SOCIAL_WEBHOOK_URLS: ""
+  # Never inherit real Buffer credentials/activation from the private app env_file.
+  BUFFER_API_KEY: ""
+  BUFFER_X_CHANNEL_ID: ""
+  BUFFER_PUBLISHING_ENABLED: "false"
   NEWSLETTER_WEEKDAY: ""
   TYPESAFE_ENABLED: "true"
   ASSESSMENT_ENABLED: "true"

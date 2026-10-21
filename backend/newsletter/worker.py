@@ -9,6 +9,7 @@ import httpx
 
 from newsletter.articles import render_page
 from newsletter.assessment import assessment_loop
+from newsletter.buffer_x import buffer_loop
 from newsletter.db import (ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_ACQUISITION_ATTEMPTS,
                            MAX_GENERATION_ATTEMPTS, connect, initialize, record_event)
 from newsletter.services import (ServiceError, SourceFreshnessError, approval_required, discovery_interval_hours, generate_story,
@@ -364,6 +365,7 @@ def main():
     Thread(target=assessment_loop, args=(interval,), daemon=True).start()
     Thread(target=source_assessment_loop, args=(interval,), daemon=True).start()
     Thread(target=fast_track_loop, args=(min(interval, 2),), daemon=True).start()
+    Thread(target=buffer_loop, args=(interval,), daemon=True).start()
     while True:
         try:
             sync_sources()
