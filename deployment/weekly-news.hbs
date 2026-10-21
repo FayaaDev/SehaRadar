@@ -3,7 +3,7 @@
 {{! Native excerpt prefers custom text and truncates escaped entities. Read body plaintext, then limit characters before normal escaping. }}
 <style>
     .post-feed.news-feed .feed { align-items: flex-start; gap: 24px; padding-block: 24px; }
-    .post-feed.news-feed .news-thumbnail { display: block; flex: 0 0 160px; width: 160px; aspect-ratio: 4 / 3; object-fit: cover; }
+    .post-feed.news-feed .news-thumbnail { display: block; flex: 0 0 160px; width: 160px; height: auto; align-self: stretch; aspect-ratio: 4 / 3; object-fit: cover; }
     .post-feed.news-feed .feed-wrapper { flex-direction: column; min-width: 0; }
     /* Scoped weights override branding's body * !important rule, not other feeds. */
     .post-feed.news-feed .feed-title { padding: 0; font-size: 24px; font-weight: 700 !important; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
