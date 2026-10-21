@@ -1,5 +1,34 @@
 # EpiNews on FayaaLink
 
+## Buffer X — production verified and live share confirmed, 2026-10-21 (SehaRadar-h3u)
+
+User authorized completing Buffer plus pending implemented changes, selected the
+latest published article for a real X check, and waived a new backup. Production
+was already on `aef6a19`; all 24 backend modules matched source. Backend/worker
+image `sha256:de7d1660b64886e0cb9e6b17bd918c7e3d41c3fcfd6f7b821513ca1383d1cc26`
+was running with Buffer, publication-timestamp fixes and SoloeJev present. No
+rebuild/recreation or worker/bot restart was needed or performed in this session.
+SoloeJev's existing boundary is `2026-10-19T19:32:55.478912Z`; its historical
+live-model/human-comparison prerequisite was not independently established here.
+
+Buffer activation `2026-10-21T02:21:02Z` froze connected X channel
+`6ad7d384778b240e2f6f7a9a`. Preserved baseline: 49 public exclusions, 474 missing
+historical exclusions, 61 awaiting public news. Explicit one-shot live check shared
+latest public managed story **792** (job 1088/Ghost `6ad80c614b695100011bd608`),
+using its current headline, PNG and canonical link. Existing event ledger records
+the committed payload/barrier and Buffer ID **`6ad83132db7d8198214272d9`**, confirmed
+**sent** on create and readback. A repeated invocation reconciled without resend;
+channel listing contains exactly one post. Public browser verification confirmed
+headline/link/image at <https://x.com/SehaRadar/status/2112747676693406202>.
+Normal outbox, activation, Ghost article and timestamps were not modified.
+
+All **67** focused smoke tests passed. Ten production route checks passed;
+all eight app services run, healthy where checked, zero restarts. All **50** prior
+running container markers are unchanged. Runtime evidence:
+`/srv/docker/epinews/buffer-x-live-check-20261021-services-{before,after}.json`;
+append-only `newsletter_events` IDs **59691–59694**. No new backup/commit/push.
+See [Buffer operations and full evidence](BUFFER.md).
+
 ## Telegram acquisition — deployed 2026-10-20 (SehaRadar-cus)
 
 User authorized merge, commit, push and deployment of `SehaRadar-ten`.

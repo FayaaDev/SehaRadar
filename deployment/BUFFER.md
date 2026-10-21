@@ -1,4 +1,4 @@
-# Buffer → X (source/smoke implementation)
+# Buffer → X
 
 Newly public managed Ghost news is sent to **X only**, with the current article's
 existing feature image, edited headline and canonical article link. No RSS,
@@ -114,6 +114,58 @@ future work and monitoring; it does not cancel already accepted Buffer posts.
 
 ## Verification and rollout
 
+### Authorized one-time operator check (`SehaRadar-h3u`)
+
+`deployment/buffer_x_live_check.py` runs against the existing backend (including
+`aef6a19`) through stdin; no rebuild or schema initialization. Supply **both**
+verified `--story-id` and `--ghost-id`. Without `--submit`, it makes only read-only
+Ghost/channel/image calls and enforces a read-only database session, returning the
+exact current payload. At first create the selected article must be the latest
+actual public, non-weekly managed Ghost post: GET `limit=all`, publication date
+descending, ties by integration UUID descending. It requires confirmed delivery,
+the frozen connected X channel, no delete action, and a pristine
+`excluded/activation_baseline` outbox row. Normal activation/outbox and Ghost stay
+unchanged.
+
+Using the already verified deployed Compose files/environment and backend service:
+
+```sh
+# Run from the repository; use the established production Compose invocation.
+docker compose --env-file /srv/docker/epinews/.env \
+  -f /srv/docker/epinews/docker-compose.yml \
+  -f /srv/docker/epinews/fayaalink.compose.yml \
+  exec -T backend python - --story-id <verified-story-id> --ghost-id <verified-ghost-id> \
+  < deployment/buffer_x_live_check.py
+```
+
+Append `--submit` to the Python arguments only for the authorized real share.
+Lock `710307` covers the whole operation. Before HTTP creation, the helper commits
+`buffer_x_live_check_barrier` to existing `newsletter_events(job_id,event,detail)`:
+JSON authorization, stable request UUID, exact payload and job/story/Ghost/channel/
+organization identities. This consumes the single authorization, even on rejection,
+timeout or crash. Result events save a returned Buffer ID **before** validating
+other fields; malformed responses remain held. No keys or raw provider errors are
+recorded. Never edit/delete ledger events or reset the normal baseline to retry.
+
+Subsequent invocations only reconcile a known ID with `GET_POST`, checking ID,
+channel and frozen text. No-ID outcomes remain held permanently. No-submit
+reconciliation stays database-read-only; `--submit` appends readback outcomes, never
+another create. A different selection cannot reuse this authorization.
+
+Focused regression command (no stack startup,
+no rebuild; requires the existing isolated smoke PostgreSQL to be running):
+
+```sh
+docker compose -p epinews-smoke -f docker-compose.yml \
+  -f tests/newsletter/compose.smoke.yml run --rm --no-deps \
+  -v "$PWD:/repo:ro" -e PYTHONPATH=/repo/backend:/repo:/repo/tests/newsletter \
+  backend sh -c 'unset ASSESSMENT_ENABLED; TEST_DATABASE_URL="$DATABASE_URL" python -m unittest test_buffer_x_live_check test_buffer_x -v'
+```
+
+Tests use disposable schemas and synthetic HTTP, including committed barriers,
+concurrency with the worker, lost results, read-only preview/reconciliation,
+latest selection, duplicate prevention and unchanged baseline state.
+
 `tests/newsletter/test_buffer_x.py` uses isolated PostgreSQL schemas and synthetic
 Ghost/Buffer HTTP. `tests/newsletter/check_buffer_x_real.py` exercises actual
 Ghost human routes, delayed image generation/upload, media reads and saved state
@@ -155,4 +207,43 @@ API references: [setup](https://developers.buffer.com/guides/getting-started.htm
   unrelated navigation test was changed.
 - Smoke credentials were verified empty/disabled. Services are stopped after
   verification with worker Created; normal Mac and production remain untouched.
-  No commit, push, production rollout or live X delivery was performed.
+   No commit, push, production rollout or live X delivery was performed.
+
+### Production verification and first live share — 2026-10-21 (`SehaRadar-h3u`)
+
+User authorized finishing the rollout, including pending implemented changes,
+selected the latest published article for the real X check, and explicitly waived
+a new backup. Inspection found production **already running `aef6a19`**; all 24
+backend Python modules matched canonical source. Backend/worker share
+`sha256:de7d1660b64886e0cb9e6b17bd918c7e3d41c3fcfd6f7b821513ca1383d1cc26`.
+No rebuild, recreation, policy reset or worker/bot restart was needed or performed.
+The existing SoloeJev boundary is `2026-10-19T19:32:55.478912Z`; this verification
+did not perform a new cutover or representative live-Jev/human comparison.
+
+- Buffer was enabled and activated at `2026-10-21T02:21:02Z`, with a connected,
+  unlocked X channel. The baseline contains 49 public exclusions and 474 missing
+  historical exclusions; 61 other managed identities await public news. No normal
+  outbox submission existed before or after the check.
+- Actual latest public managed news was story **792**, job **1088**, Ghost
+  `6ad80c614b695100011bd608`: **دراسة: فقدان 5% من الوزن في منتصف العمر يرتبط بصحة قلبية أفضل**.
+  Its current PNG, headline and canonical link were validated. A complete Buffer
+  channel listing contained zero posts before submission.
+- The one-time helper committed request `25825fd3-9d38-5326-bbb3-70fc42c8e063`
+  before creating Buffer post **`6ad83132db7d8198214272d9`**. Initial response and
+  independent readback both confirmed **sent**. The repeated `--submit` invocation
+  read back the same ID without creating another post. Final channel listing
+  contains exactly one sent post with the original PNG asset.
+- Public result: <https://x.com/SehaRadar/status/2112747676693406202>.
+  Ego-browser opened the post and confirmed @SehaRadar, the exact Arabic headline,
+  article link and attached image. Ghost content/publication timestamp and the
+  selected `excluded/activation_baseline` row remain unchanged.
+- Durable append-only ledger: `newsletter_events` IDs **59691–59694**, comprising
+  one barrier, saved ID/result and readback. Do not clear these to repeat the check.
+- **67 focused tests passed** in isolated smoke, including the 43 original Buffer
+  checks and 24 one-time-helper checks. Production public/auth/privacy checks passed
+  ten routes; all eight services run, healthy where checked, with zero restarts.
+  All **50** pre-existing running container IDs/start times/restart counts survived
+  unchanged. Credential-free service-marker evidence is in
+  `/srv/docker/epinews/buffer-x-live-check-20261021-services-{before,after}.json`.
+- No new backup, commit or push. Mac smoke backend/database were already running
+  and remain so; smoke worker stays Created. Normal Mac stack was not started.
