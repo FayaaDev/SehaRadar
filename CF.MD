@@ -1,6 +1,16 @@
 # Cloudflare frontend migration plan
 
-Status: draft, 2026-10-21. Planning only; no implementation or production changes.
+Status: production deployed 2026-10-22 (2026-10-21 UTC), `SehaRadar-8siq.6`.
+The user explicitly approved production and skipped further staging. Existing
+`public-web/` implementation was reused from `.worktrees/cloudflare-reader`;
+the only new reader-source change was its production Worker route.
+Worker `seharadar-reader` version `0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd` serves
+`seharadar.com/*`, with `/kanban` and `/kanban/*` excluded to preserve Hermes.
+Origin is `https://origin.seharadar.com`; Ghost's canonical URL is unchanged.
+Live route/content/media/authentication checks passed. The original capacity
+failure and deferred visual checks remain recorded, not passing acceptance.
+See `deployment/FAYAALINK.md` for the deployed state and route-only rollback.
+The sections below retain the original migration plan.
 
 ## Agreed direction
 

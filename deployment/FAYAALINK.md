@@ -1,5 +1,47 @@
 # EpiNews on FayaaLink
 
+## Cloudflare public reader — deployed 2026-10-22 (SehaRadar-8siq.6)
+
+User explicitly authorized production and skipping further staging. Reused the
+existing `public-web/` reader; the only new reader-source edit adds its production
+route. Worker `seharadar-reader`, version `0a6fbd91-e81e-4d38-aaeb-bcd3c8067ddd`,
+serves `seharadar.com/*` (route `870d59f29ac94f75af556ed9ce86a3fb`). Unassigned
+`seharadar.com/kanban` and `seharadar.com/kanban/*` routes preserve the existing
+Hermes dashboard; retain these exclusions on future deployments.
+
+`origin.seharadar.com` uses the existing tunnel/Caddy/UI path. Added its proxied
+CNAME, exact tunnel ingress and Caddy host matcher. Deployed existing nginx and
+weekly-access Content API/log-redaction changes, persisted Ghost
+`logging__level=warn`; Ghost canonical URL remains `https://seharadar.com`.
+Only UI was rebuilt; Ghost reused its existing image. Backend/worker/CD were
+held for backup and resumed on their existing containers. Shared Caddy/tunnel
+were restarted; all 42 unrelated running container IDs/start times were preserved.
+Eight EpiNews services running, healthy where checked, zero restarts.
+
+Coordinated held-writer PostgreSQL/MySQL/Ghost-content/CD/config backup:
+`/srv/backups/epinews-cloudflare-reader-20261022/`; PostgreSQL archive listing and
+MySQL dump completion verified. Prior UI image layers were missing: retained its
+running filesystem as `epinews-ui:before-cloudflare-20261022`; Ghost rollback tag
+is `epinews-ghost:before-cloudflare-20261022`. Numbered config copies map through
+`files.json`. Canonical reader source is retained under
+`/srv/apps/source/SehaRadar/public-web` and the Mac Cloudflare worktree.
+
+Docker typecheck, 39 Bun tests/772 assertions and production build passed.
+Live checks passed: root redirect, news/pagination, weekly/latest/archive,
+published article/title/image, Content API (54 published posts at verification),
+Ghost entry/Admin API denial, backend health/auth, CD login redirect, Kanban
+login redirect, retired 410, RSS/missing 404 and no-store dynamic responses.
+UI/Ghost checked logs contain zero literal Content keys/query-key access lines.
+Evidence: worktree `public-web/evidence/release-verify-20261022.json` and remote
+backup `verification.json`. Capacity failure, final visual inspection and actual
+authenticated login/upload/Telegram/WebSocket round trips remain unverified.
+
+**Reader rollback:** delete only Worker route
+`870d59f29ac94f75af556ed9ce86a3fb` in zone
+`d7b401e26a9a4dd05c2d0bffa8d5eb67`; apex DNS still points to the existing tunnel,
+restoring the prior Ghost reader. Keep the Kanban exclusions and approved Content
+API access. No database restore, publication replay or queue changes are needed.
+
 ## Classifier configuration retirement — deployed 2026-10-21 (SehaRadar-0du)
 
 User authorized removing the retired classifier configuration and separately
