@@ -1,5 +1,37 @@
 # EpiNews on FayaaLink
 
+## News image row fill — deployed 2026-10-21 (SehaRadar-gox)
+
+User authorized merge, commit, push and deployment of the verified
+`fix/news-image-fill` worktree. Fix commit `a71c436`, merged/pushed as `0594bc7`.
+Scoped news thumbnails use `height: auto; align-self: stretch` to fill their row's
+content height; `object-fit: cover` preserves image proportions through cropping.
+
+- Artifact-only rollback backup:
+  `/srv/backups/epinews-news-image-fill-20261021-034445/` contains original source
+  and installed templates, complete persistent-theme tar, container/config/theme
+  fingerprints and `verification.json`. This is not a database snapshot.
+- Production source fast-forwarded, persistent exported `news.hbs` synchronized,
+  and only Ghost restarted using explicit deployed Compose/environment files.
+  Only `news.hbs` changed among 114 persistent-theme files. Source, persistent and
+  installed template SHA-256:
+  `9567ae717579640ae36840c0ef0300de4705e4454ae0055111a4e38fff8b4f4c`.
+- Live browser checks passed news pages 1/2, weekly and archive at 1440/390/320px:
+  12 route/viewport checks, 60 decoded news-image observations filling the exact
+  content height, retained 160/96px widths, RTL/navigation and no overflow.
+  These are DOM measurements; screenshot capture remained unavailable in smoke.
+- Native Ghost template regression checks passed; persistent-theme gscan passed
+  all 160 rules. Twelve HTTP checks passed public health/pages/Ghost, denied
+  feeds/sitemap/Content API, retired staff routes and anonymous stories access.
+- All eight production services running/healthy where checked, zero restart
+  counters; 49 other running containers retained IDs/start times. Configuration
+  fingerprints unchanged; worker remained running.
+
+Rollback: extract only `edition-epinews-ea97608/news.hbs` from the backup's
+`persistent-theme.tar` into `/srv/docker/epinews/production-theme`, restore its
+`weekly-news.hbs` to source, and restart only Ghost with the explicit deployed
+Compose files. Preserve the current databases and delivery markers.
+
 ## Buffer X — production verified and live share confirmed, 2026-10-21 (SehaRadar-h3u)
 
 User authorized completing Buffer plus pending implemented changes, selected the
