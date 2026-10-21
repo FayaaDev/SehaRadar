@@ -1,7 +1,14 @@
 # SoloeJev — source-first, two-question editorial assessment
 
-Status: source implementation and isolated-smoke acceptance complete; representative live-model comparison and production rollout pending separate approval.
-Date: 2026-10-19.
+Status: source implementation and isolated-smoke acceptance complete; deployed 2026-10-19 and confirmed present in production 2026-10-21. Representative live-model comparison with human labels remains unverified.
+Updated: 2026-10-21.
+
+## Current implementation and deployment status — 2026-10-21
+
+- `SehaRadar-bvn` records the authorized deployment of `09c8910` on 2026-10-19. The prospective activation boundary is `2026-10-19T19:32:55.478912Z`; no historical replay was performed. `SehaRadar-al7` records the deployed-policy/queue inventory as completed, but its notes explicitly leave the representative saved-source/live-Jev comparison with human labels unexecuted despite the task being closed.
+- The 2026-10-21 production verification in `deployment/FAYAALINK.md` confirms SoloeJev was already running with all 24 backend modules matching source. This document review did not independently inspect production or run model comparisons.
+- The source implements the two-question gate, separate assessment retries, prospective cutover and exact generation/delivery binding described below. One preservation discrepancy remains: source-policy jobs bypass `worker.screen()`, including its optional embedding/advisory-duplicate processing. They do not compute those duplicate flags, while `/api/status` still reports duplicate configuration availability. This is an implementation gap against the preservation requirement, not verified feature parity.
+- The following 2026-10-19 checkpoint records historical source/smoke evidence, including image IDs and service state; it is not the current runtime inventory.
 
 ## Implementation checkpoint — 2026-10-19
 
@@ -10,7 +17,7 @@ Date: 2026-10-19.
 - Built-image suite: **572 tests in 131.930 seconds, 3 skipped, 9 previously recorded date-related failure assertions across 7 methods**. All new regressions passed. A subsequently added activation/insert concurrency check passed with all **28 source-assessment tests**. The full suite remains non-green.
 - `tests/newsletter/check_source_editorial_real.py` passed ten source cases, six real Ghost draft/action flows, null-confidence diagnostics, uncertainty retry/hold, privacy and exact persistence after PostgreSQL/MySQL/Ghost/backend/UI/held-worker recreation. Renderer/generation HTTP and Jev transport were synthetic; Ghost HTTP was real. Evidence prefix `epinews-smoke-source-editorial-20261019-r3`; fingerprint `7bc64d8f98303f51c605120f16fc57b8501d8ba7c3dd5b9b3c449e6e41165eb7`.
 - Backend and held worker share built image `sha256:aa8feaca78bf85d0697c65c891947df4df56f7196f42dd7ffb7c9683fecb2604`, without application source mounts. Smoke is stopped with worker Created; normal Mac data remains untouched.
-- No production access, deployment, history replay, commit or push. Actual deployed-policy/queue inventory and representative saved-source comparison with human labels remain pre-rollout requirements. See `deployment/OPERATORS.md` and `deployment/FAYAALINK.md`. `Planv1.md` remains deleted as requested.
+- At this source/smoke checkpoint, no production access, deployment, history replay, commit or push had occurred. Deployed-policy/queue inventory and representative saved-source comparison with human labels were pre-rollout requirements; see the current status above for their subsequent disposition. See `deployment/OPERATORS.md` and `deployment/FAYAALINK.md`. `Planv1.md` remains deleted as requested.
 
 ## Goal and agreed scope
 
@@ -21,7 +28,7 @@ Replace classifier.dev and the separate post-generation significance assessment 
 
 Generate the Arabic brief only after the article qualifies. Human editors retain the final decision through Ghost and Telegram. Preserve **like → publish the managed draft** and **ignore → permanently delete the managed draft**, including their existing first-action, replay and uncertain-write behavior.
 
-This file records the requested feature plan. `Planv1.md` remains the project's canonical implementation-planning index; reconcile/link this plan there when that file is restored. It is currently deleted in the working tree; do not recreate it or overwrite other user work as part of this task.
+This file records the feature contract, historical implementation plan and current consistency notes. Operational controls and deployment evidence are in `deployment/OPERATORS.md`, `deployment/FAYAALINK.md` and the referenced Beads tasks. `Planv1.md` was intentionally deleted; do not recreate it.
 
 ## Why change
 
@@ -74,12 +81,14 @@ Use two independent typed Choice questions in the same request, sharing the save
 | --- | --- |
 | `public_health` at confidence ≥ 0.70, with a valid preference result and no confident downrank | Allow Arabic generation |
 | `not_public_health` at confidence ≥ 0.85 | Exclude before generation; preserve source and assessment |
-| `downrank` at confidence ≥ 0.70 | Withhold from generation; preserve source and assessment |
-| Public-health answer below its applicable threshold | Assessment uncertainty hold |
+| `downrank` at confidence ≥ 0.70 with preference evidence, unless already excluded as confident non-public-health | Withhold from generation, including when health is uncertain; preserve source and assessment |
+| Public-health answer below its applicable threshold, without a confident preference downrank | Assessment uncertainty hold |
 | Weak/uncertain preference evidence without a confident downrank | Do not invent a preference veto; public-health gate still applies |
 | Missing/invalid answer, probabilities or confidence; failed provider request | Technical assessment hold, distinct from editorial exclusion |
 
 Retain the existing asymmetric health thresholds and confident-downrank policy initially. Confidence measures decision certainty, not article quality. Validate numeric values and typed answer consistency; never substitute 1.0 or infer confidence from a label.
+
+Both answers must validate before any decision, including deterministic neutral preference replacement when no preference evidence exists. Decision precedence is: technical validation failure → hold; confident non-public-health → exclude; confident evidenced downrank → withhold; confident public-health → allow; otherwise → uncertainty hold (`source_assessment.validate_result`).
 
 ## Durable execution and retries
 
@@ -116,6 +125,8 @@ Regression tests must exercise the exact observed null-confidence response and d
 6. Preserve unrelated features, weekly inclusion, source dates, images and Telegram announcements. Initial source-image capture remains possible before selection; AI image generation retains its publication-dependent rules.
 7. Keep historical retry/reassessment controls interpretable by policy version. A historical story-level assessment request must not silently invoke the new job-level policy or release held legacy content.
 
+Known preservation gap: `backend/newsletter/worker.py` routes source-policy work around `screen()`, which owns both the retired classifier call and optional advisory-duplicate processing. Duplicate computation is therefore absent on this lane; retained embedding settings and `/api/status` configuration reporting do not establish that it runs.
+
 ## Implementation sequence
 
 1. **Trace and freeze contracts:** inspect nested agent instructions, current assessment/preference/worker/publication callers, schema constraints and deployed versions. Map concrete files and update canonical planning references when available.
@@ -138,18 +149,19 @@ Use only Docker project `epinews-smoke`, fresh isolated fixture volumes where re
 - Real smoke Ghost/Telegram action checks: like publishes the same managed draft; ignore permanently deletes it; first accepted action wins; callback replay, manual edits and uncertain outcomes preserve existing barriers. Deleted identities are not recreated.
 - Verify fast-track bypass, activation/no-backfill, freshness rechecks, existing delivery reconciliation, weekly inclusion and relevant image/announcement regressions.
 - Recreate smoke PostgreSQL/backend/held worker and relevant Ghost services; confirm frozen assessments, failures, holds, votes and delivery markers survive. Run the relevant backend regression suite and report any pre-existing failures separately.
-- Controlled transport verifies integration, not real Jev accuracy. Before rollout, assess a representative saved public-health/non-public-health sample without generation/publication; compare the two decisions with human labels and record model behavior.
+- Controlled transport verifies integration, not real Jev accuracy. The planned pre-rollout representative saved public-health/non-public-health comparison remains outstanding after deployment: assess without generation/publication, compare the two decisions with human labels and record model behavior. Deployment does not satisfy this acceptance check.
 
 ## Rollout boundary
 
-This plan authorizes no production changes. After source/smoke acceptance, obtain separate deployment approval. Follow the production runbook for coordinated backups, holding writers, additive migration, explicit Compose files, backend/worker image alignment and health/privacy checks. Do not replay the eight retired articles without a separate approved scope.
+The original plan required separate production approval after source/smoke acceptance. `SehaRadar-bvn` records that approval and the 2026-10-19 deployment, including the user's backup waiver; the current status above supersedes the original pending-rollout wording. This document authorizes no further production changes. For subsequent deployments, follow the production runbook for coordinated backups, holding writers, additive migration, explicit Compose files, backend/worker image alignment and health/privacy checks. Do not replay the eight retired articles without a separate approved scope.
 
 Rollback must preserve new evidence and historical identities. Restore matching code/configuration only under a documented queue-policy handoff; do not let an old worker claim new-policy jobs blindly or remove persistent data to roll back.
 
 ## References
 
-- Existing integration: `backend/newsletter/{screening,assessment,worker,publication,preferences,editorial_memory,db}.py`.
-- Existing regressions: `tests/newsletter/test_screening.py` and assessment, publication, draft-action and Telegram suites.
+- Existing integration: `backend/newsletter/{source_assessment,screening,assessment,worker,publication,preferences,editorial_memory,db}.py`.
+- Source-policy regressions: `tests/newsletter/test_source_{assessment,worker,publication,operator}.py` and `tests/newsletter/check_source_editorial_real.py`; related screening, assessment, draft-action and Telegram suites remain relevant.
+- Implementation/deployment evidence: `SehaRadar-1vc`, `SehaRadar-bvn`, `SehaRadar-al7` and the 2026-10-21 production verification in `deployment/FAYAALINK.md`.
 - Related durable work: `SehaRadar-urq` (classifier incident investigation), `SehaRadar-8hr.6` (broader attempt instrumentation; coordinate shared evidence, without expanding this change into dashboard work).
 - Provider behavior: <https://classifier.dev/llms.txt> and <https://github.com/mrmps/classifier-dev/blob/HEAD/src/index.ts>.
 - Direct typed decisions: <https://docs.typesafe.ai/primitives/choice.md>.
