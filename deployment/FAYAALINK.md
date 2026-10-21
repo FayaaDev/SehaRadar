@@ -1,5 +1,38 @@
 # EpiNews on FayaaLink
 
+## Classifier configuration retirement — deployed 2026-10-21 (SehaRadar-0du)
+
+User authorized removing the retired classifier configuration and separately
+approved including Ghost recreation because it inherited the shared environment.
+`RELEVANCE_FILTER_URL`, `RELEVANCE_FILTER_API_KEY`, `RELEVANCE_SKIP_CONFIDENCE`
+and `CLASSIFY_API_KEY` are absent from active production environment/Compose
+configuration and every EpiNews container. The root Compose classifier defaults
+were removed from both deployed and repository-source copies. Jev
+`source-editorial-v1` remains the active gate; legacy compatibility code and saved
+evidence are retained, not active classifier configuration.
+
+- Configuration rollback copies and private pre-change container/configuration
+  evidence: `/srv/backups/epinews-classifier-retirement-20261021-083310/`.
+  An earlier preflight copy is retained at the same prefix ending `083211`.
+  These are configuration-only backups, not coordinated database/content backups.
+- Backend/worker/Ghost recreated with explicit deployed root/overlay Compose and
+  private `.env`, without build/pull. Each retained its image, mounts and exact
+  environment except removed classifier keys. Backend/worker image remains
+  `sha256:2547436e7e13a3f11a6a07e2e23e6759685dc60e44a3bbb53b63eaa860a2f8ed`.
+- Backend/Ghost healthy, worker running, zero affected restarts; all 46 unrelated
+  running container IDs/start times preserved. Jev enabled on `jev-1.13.0`,
+  source-policy activation unchanged at `2026-10-19T19:32:55.478912Z`.
+- Isolated smoke Compose validation and 69 built-image source-policy tests passed.
+  Full suite not rerun. Ten production checks passed: root 301, health/news/weekly/
+  Ghost 200, anonymous stories 401, retired workspace 410, RSS/Content API 404,
+  and admin 308 to `/ghost/`. The initial admin assertion expected 301; the
+  subsequent check confirmed the correct permanent redirect target.
+- Rollback: use private `files.json` to map numbered backup copies to original
+  paths, validate the restored explicit Compose configuration, then recreate only
+  backend/worker/Ghost on retained images. This would restore retired settings;
+  do so only if a diagnosed regression requires it. No job retirement, live test
+  publication/message, commit or push. Normal Mac untouched; smoke worker Created.
+
 ## Buffer queue eligibility — deployed 2026-10-21 (SehaRadar-5jm)
 
 User authorized preserving and permanently excluding the fixed 61 blocked,

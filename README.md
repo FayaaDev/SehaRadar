@@ -254,10 +254,17 @@ After changing smoke environment settings, recreate only affected smoke services
 
 **Retired mutations:** `PATCH /api/stories/{id}`, `POST /api/stories/{id}/approve`, `POST /api/stories/{id}/reject` and individual-article `POST /api/stories/{id}/social` return 410. Source/topic configuration, pipeline inspection/recovery, feedback, calibration and weekly-draft preparation retain authenticated operator access. Legacy social sends/resends remain retired; the optional Buffer integration below is separate.
 
-### Screening: health relevance and duplicates
+### Historical screening: health relevance and duplicates (superseded)
 
-Historical pre-SoloeJev contract below: classifier configuration and retries do not
-apply to `source-editorial-v1`; see the current source-policy operator contract.
+Historical pre-SoloeJev contract below, not current configuration instructions.
+Jev `source-editorial-v1` replaces the health classifier; see the current
+[source-policy operator contract](deployment/OPERATORS.md#soloejev-source-policy--source-only-2026-10-19).
+The user-authorized complete classifier configuration retirement requires
+`RELEVANCE_FILTER_URL`, `RELEVANCE_FILTER_API_KEY`, `RELEVANCE_SKIP_CONFIDENCE`
+and `CLASSIFY_API_KEY` to be absent from active Compose and production environment
+files. Do not preserve private classifier configuration as active inventory.
+Legacy compatibility code and saved evidence remain. This documents the required
+configuration, not completion of the production rollout.
 
 **Source freshness (deployed 2026-10-16; production worker held):** after article capture commits, generation requires an actual article publication date between today minus `SOURCE_MAX_AGE_DAYS` (default 7) and today, inclusive, in `EPINEWS_TIMEZONE` (default Asia/Riyadh). For example, on 16 October the default accepts 9–16 October. Older jobs become `skipped`; missing/future dates hold with informative errors, consume the existing initial-plus-one-retry budget and then remain `retired`. Saved captures and identities remain intact; capture/discovery/feed dates never substitute for the article date. Initial Ghost creation rechecks queued stories before classifier/image work and immediately before its durable write barrier; stale/missing/future outbox rows become `blocked`, and explicit publication retry rechecks the gate. Delivered identities, discovered existing posts and uncertain-write reconciliation run first, preserving Ghost-owned edits. Existing Ghost posts and weekly issue selection are unaffected.
 
@@ -266,7 +273,7 @@ After capture, the health classifier is a mandatory positive gate before generat
 - **Health relevance** (`RELEVANCE_FILTER_URL`, default `https://classifier.dev`). The title and first 6,000 characters must receive the health label at confidence **≥0.7**. This is confidence in health classification, not a quality score. A confident non-health answer still skips generation (`RELEVANCE_SKIP_CONFIDENCE`, default 0.85); all other answers retry. `generation-retry JOB_ID` rechecks rather than bypasses, including historical override flags. Positive passes carry `positive-health-v1`; old scores alone cannot authorize delivery. Initial delivery requires the classifier enabled and a versioned positive pass, rechecking saved content when that pass is missing. Captures remain saved through outages. No embedding or generation is purchased for a failed gate.
 - **Possible duplicates** are disabled by default (`EMBEDDING_MODEL=`), including when text/image credentials are configured. To opt in, set a model such as `text-embedding-3-small` at `EMBEDDING_BASE_URL`. Each article becomes a text embedding (a numeric fingerprint of its meaning) and is compared with articles that produced stories in the last `DUPLICATE_WINDOW_DAYS` (14). Similarity at or above `DUPLICATE_THRESHOLD` (0.85) records an advisory duplicate flag for operator inspection; nothing is dropped automatically. Editors compare and discard unwanted drafts in Ghost. An empty `EMBEDDING_API_KEY` reuses `LLM_API_KEY` or `IMAGE_API_KEY` only when its provider host matches. Disable through the **model**, not by clearing credentials: same-host key reuse can otherwise keep requests enabled. Stored embeddings and flags remain available; disabling does not erase them. Health screening and human Ghost publication decisions remain independent.
 
-### Draftability gate (TypeSafe/Jev)
+### Historical draftability gate (TypeSafe/Jev, superseded)
 
 Historical story-owned gate below. It cannot release legacy initial deliveries
 after cutover, and its retry endpoint rejects source-policy stories.

@@ -76,8 +76,18 @@ assessment required for initial Ghost delivery. Public-health confidence ≥0.70
 non-health ≥0.85 excludes, preference downrank ≥0.70 withholds. Routine surveillance
 can qualify; there is no significance/novelty gate. Missing preference evidence is
 neutral. Uncertainty retries once after 30 seconds, then holds; technical failures
-use separate capped backoff and never spend generation attempts. Classifier.dev
-settings are retired on this lane; optional embedding configuration is retained.
+use separate capped backoff and never spend generation attempts. Jev
+`source-editorial-v1` replaces the health classifier; optional embedding
+configuration is retained.
+
+**Complete classifier configuration retirement — user-authorized:**
+`RELEVANCE_FILTER_URL`, `RELEVANCE_FILTER_API_KEY`, `RELEVANCE_SKIP_CONFIDENCE`
+and `CLASSIFY_API_KEY` must be absent from active Compose and production environment
+files. Do not retain private classifier configuration as active inventory or restore
+it to satisfy historical instructions below. Legacy compatibility code and saved
+classifier evidence remain; their presence is not a configuration requirement.
+This is the required configuration contract, not confirmation that production
+deployment is complete; record rollout verification separately in `FAYAALINK.md`.
 
 ```sh
 python -m newsletter.operator source-assessment JOB_ID
