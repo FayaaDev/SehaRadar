@@ -9,7 +9,7 @@ import tarfile
 
 root = Path(__file__).resolve().parents[1]
 paths = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root).decode().split("\0")
-allowed = {"Dockerfile", ".dockerignore", ".env.example", "docker-compose.yml", "README.md", "PRODUCT.md", "DESIGN.md", "Planv1.md"}
+allowed = {"Dockerfile", ".dockerignore", ".env.example", "docker-compose.yml", "README.md", "PRODUCT.md", "DESIGN.md"}
 manifest = {}
 with tarfile.open(sys.argv[1], "w:gz", format=tarfile.PAX_FORMAT) as archive:
     for name in sorted(set(paths)):

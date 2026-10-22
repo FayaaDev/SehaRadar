@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-**Proposal only.** This document records the agreed product direction. It does not authorize implementation, schema migrations, deployment, production calls, worker changes, or publication actions. `Planv1.md` remains the source of truth for implementation planning.
+**Proposal only.** This document records the agreed product direction. It does not authorize implementation, schema migrations, deployment, production calls, worker changes, or publication actions.
 
 The first release is a **read-only operations dashboard**, used by the owner alone, with one access level and an English-only interface. It records failures across the application and sends selective, immediate Telegram alerts.
 

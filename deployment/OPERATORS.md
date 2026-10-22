@@ -714,8 +714,7 @@ authentication, unchanged worker configuration and repeated successful bot polls
 passed. The user will verify the first real card manually. Backup and rollback:
 `deployment/FAYAALINK.md`, automatic managed-draft announcements section.
 
-`Planv1.md` → **Current implementation authority — newsletter-only workflow**
-defines the active contract. Ghost `/ghost/` owns daily editing, approval by
+Ghost `/ghost/` owns daily editing, approval by
 publishing individual articles, scheduling and discard. Individual news remains
 staff-only; only published weekly issues reach readers. Commands below operate
 saved snapshots and pipeline queues; `digest-prepare` can create or refresh the

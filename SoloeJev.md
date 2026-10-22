@@ -17,7 +17,7 @@ Updated: 2026-10-21.
 - Built-image suite: **572 tests in 131.930 seconds, 3 skipped, 9 previously recorded date-related failure assertions across 7 methods**. All new regressions passed. A subsequently added activation/insert concurrency check passed with all **28 source-assessment tests**. The full suite remains non-green.
 - `tests/newsletter/check_source_editorial_real.py` passed ten source cases, six real Ghost draft/action flows, null-confidence diagnostics, uncertainty retry/hold, privacy and exact persistence after PostgreSQL/MySQL/Ghost/backend/UI/held-worker recreation. Renderer/generation HTTP and Jev transport were synthetic; Ghost HTTP was real. Evidence prefix `epinews-smoke-source-editorial-20261019-r3`; fingerprint `7bc64d8f98303f51c605120f16fc57b8501d8ba7c3dd5b9b3c449e6e41165eb7`.
 - Backend and held worker share built image `sha256:aa8feaca78bf85d0697c65c891947df4df56f7196f42dd7ffb7c9683fecb2604`, without application source mounts. Smoke is stopped with worker Created; normal Mac data remains untouched.
-- At this source/smoke checkpoint, no production access, deployment, history replay, commit or push had occurred. Deployed-policy/queue inventory and representative saved-source comparison with human labels were pre-rollout requirements; see the current status above for their subsequent disposition. See `deployment/OPERATORS.md` and `deployment/FAYAALINK.md`. `Planv1.md` remains deleted as requested.
+- At this source/smoke checkpoint, no production access, deployment, history replay, commit or push had occurred. Deployed-policy/queue inventory and representative saved-source comparison with human labels were pre-rollout requirements; see the current status above for their subsequent disposition. See `deployment/OPERATORS.md` and `deployment/FAYAALINK.md`.
 
 ## Goal and agreed scope
 
@@ -28,7 +28,7 @@ Replace classifier.dev and the separate post-generation significance assessment 
 
 Generate the Arabic brief only after the article qualifies. Human editors retain the final decision through Ghost and Telegram. Preserve **like → publish the managed draft** and **ignore → permanently delete the managed draft**, including their existing first-action, replay and uncertain-write behavior.
 
-This file records the feature contract, historical implementation plan and current consistency notes. Operational controls and deployment evidence are in `deployment/OPERATORS.md`, `deployment/FAYAALINK.md` and the referenced Beads tasks. `Planv1.md` was intentionally deleted; do not recreate it.
+This file records the feature contract, historical implementation plan and current consistency notes. Operational controls and deployment evidence are in `deployment/OPERATORS.md`, `deployment/FAYAALINK.md` and the referenced Beads tasks.
 
 ## Why change
 

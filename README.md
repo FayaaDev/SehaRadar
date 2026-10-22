@@ -18,8 +18,7 @@ refused once a story exists. Diagnostic bodies stay private in PostgreSQL.
 See [current operator contract](deployment/OPERATORS.md#soloejev-source-policy--source-only-2026-10-19)
 and [conditional cutover/rollback](deployment/FAYAALINK.md#soloejev--rollout-handoff-only-2026-10-19).
 Historical classifier/post-generation assessment instructions below do not authorize
-legacy release after cutover. `Planv1.md` is deleted in the working tree; this change
-does not restore it. No production rollout is authorized by this implementation.
+legacy release after cutover. No production rollout is authorized by this implementation.
 
 Source/smoke acceptance is complete: the built-image suite ran **572 tests**
 (3 skipped; 9 previously recorded date-related failure assertions), with all new
@@ -90,11 +89,11 @@ Every test Compose command must supply `-p epinews-smoke -f docker-compose.yml -
 
 ![SehaRadar workflow: sources are checked daily, screened, written by AI, reviewed by you, illustrated and published in Ghost, then shared to social media and summarised in a weekly email](docs/workflow/seharadar-workflow.png)
 
-The diagram is a historical workflow illustration: its separate EpiNews review, social sends and weekly email arrows are superseded by the Ghost editorial workflow below. Public individual articles now follow the approved human-publication contract; the diagram is not implementation evidence for it. Solid arrows denote built steps at the time, dashed arrows planned steps, and cyan arrows user actions. The diagram is drawn with [Diagrams](https://diagrams.mingrammer.com/); edit `docs/workflow/workflow.py` and run `python docs/workflow/workflow.py` (needs Graphviz) to redraw it. [`Planv1.md`](Planv1.md) is the sole source of truth for implementation planning.
+The diagram is a historical workflow illustration: its separate EpiNews review, social sends and weekly email arrows are superseded by the Ghost editorial workflow below. Public individual articles now follow the approved human-publication contract; the diagram is not implementation evidence for it. Solid arrows denote built steps at the time, dashed arrows planned steps, and cyan arrows user actions. The diagram is drawn with [Diagrams](https://diagrams.mingrammer.com/); edit `docs/workflow/workflow.py` and run `python docs/workflow/workflow.py` (needs Graphviz) to redraw it.
 
 ## Current appearance
 
-Historical screenshots of the individual-news build, using sample stories marked «مثال». They do not establish acceptance of the approved three-tab news/newsletter contract. The implementation plan is in [`Planv1.md`](Planv1.md).
+Historical screenshots of the individual-news build, using sample stories marked «مثال». They do not establish acceptance of the approved three-tab news/newsletter contract.
 
 ### Public site «رادار صحة»
 
@@ -402,7 +401,7 @@ Starter public-health sources (verify each URL opens before adding; this list wa
 | WHO EMRO news | `https://www.emro.who.int/media/news/` | Landing page |
 | Saudi Ministry of Health news | `https://www.moh.gov.sa/en/Ministry/MediaCenter/News/Pages/default.aspx` | Landing page |
 
-ReliefWeb notes: its feeds accept the same `search` syntax as the site (for example `theme.exact:"Health"`, or add `AND country.exact:"Yemen"`), so build the query on reliefweb.int and copy the address of its RSS link. Choose either the full health feed or the headlines feed, not both: they overlap. ReliefWeb republishes reports from WHO, OCHA and others, so the same event may also arrive from those sources (see meaningful-update comparison in [`Planv1.md`](Planv1.md)). Reports that are mostly a PDF attachment with a short summary fail as retryable jobs because article text must be at least 200 characters.
+ReliefWeb notes: its feeds accept the same `search` syntax as the site (for example `theme.exact:"Health"`, or add `AND country.exact:"Yemen"`), so build the query on reliefweb.int and copy the address of its RSS link. Choose either the full health feed or the headlines feed, not both: they overlap. ReliefWeb republishes reports from WHO, OCHA and others, so the same event may also arrive from those sources. Reports that are mostly a PDF attachment with a short summary fail as retryable jobs because article text must be at least 200 characters.
 
 Each discovery can queue up to 25 unseen articles per source; a source's first discovery queues none with `DISCOVERY_NEW_ONLY=true`. Every generated article costs one text generation; initial delivery attempts one optional image generation when configured.
 
