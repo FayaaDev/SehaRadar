@@ -151,6 +151,16 @@ describe("Ghost editorial SEO", () => {
 })
 
 describe("reader route regressions", () => {
+  test("article shows headline above image and body once below without an excerpt", async () => {
+    const body = "النص الكامل للخبر"
+    runtime(() => json({ posts: [article({ excerpt: body, html: `<p>${body}</p>`, feature_image_caption: "تعليق الصورة" })] }))
+    const html = renderToStaticMarkup(await Article({ params: Promise.resolve({ slug: "خبر" }) }))
+    expect(html).not.toContain('class="single-excerpt"')
+    expect(html.split(body)).toHaveLength(2)
+    expect(html.indexOf('<h1')).toBeLessThan(html.indexOf('<figure'))
+    expect(html.indexOf('<figure')).toBeLessThan(html.indexOf(body))
+    expect(html).toContain('<figcaption dir="auto">تعليق الصورة</figcaption>')
+  })
   test("page and metadata decode vinext slugs exactly once before the Ghost request", async () => {
     for (const slug of ["خبر", "%D8%AE", "100%", "percent%2Fslug"]) {
       let calls = 0

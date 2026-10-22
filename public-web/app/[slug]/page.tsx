@@ -26,7 +26,6 @@ export default async function Article({ params }: Props) {
     <header className="single-header gh-canvas">
       <div className="single-meta"><span className="single-meta-item single-meta-date"><time dateTime={post.published_at}>{new Date(post.published_at).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Riyadh" })}</time></span></div>
       <h1 className="single-title" dir="auto">{post.title}</h1>
-      {post.excerpt && <div className="single-excerpt" dir="auto">{post.excerpt}</div>}
       {post.feature_image && <figure className="single-media kg-width-wide"><img src={post.feature_image} alt={post.feature_image_alt || post.title} fetchPriority="high" />
         {post.feature_image_caption && <figcaption dir="auto" dangerouslySetInnerHTML={{ __html: post.feature_image_caption }} />}
       </figure>}
