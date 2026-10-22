@@ -158,6 +158,27 @@ After the original connector is healthy, remove the workaround with
 `docker stop cloudflared-ipv6-recovery && docker rm cloudflared-ipv6-recovery`.
 Removing it before another connector is healthy restores the outage.
 
+## Article duplicate excerpt — deployed 2026-10-22 (SehaRadar-vigu)
+
+User authorized commit/push/deployment and skipped staging. Commit `a2309a3`
+on `main` removes the public article header excerpt, preserving home/news brief
+previews, headline, image captions and body. Reader tests passed: 40 tests / 777
+assertions; TypeScript, production build and Wrangler dry-run passed.
+Worker `seharadar-reader` version `297c13df-d924-42e8-bb55-fd0f29fba169`
+is active at 100%, deployment message `a2309a3`.
+
+Live HTML checks passed for five current news articles: no header excerpt,
+one body container, headline before image (when present), body after image.
+Home redirect, news previews, a saved image, weekly and health returned expected
+responses. Backend anonymous access remains 401, Ghost Admin API 403, RSS 404,
+retired workspace 410. Initial Admin API check expected 401; corrected to native
+Ghost's observed 403 denial. No desktop/mobile visual inspection was performed.
+
+Both unassigned Kanban exclusions remain unchanged. Current reader route is
+`1a81ed0a9f1c4482b8f40bc8883b05db`; look up the route again before rollback.
+Previous Worker version is `2338c7d5-5d34-4e6d-a9c6-367d49d567e5`.
+Only the Cloudflare reader was deployed; origin services and data were not changed.
+
 ## Cloudflare reader merged and redeployed — 2026-10-22 (SehaRadar-8siq.7)
 
 Committed reader as `649f1ff`, merged/pushed `main` at `1eb0c19`, preserving
