@@ -604,6 +604,8 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(self.posts(), 0)
         original = self.selection_requests[0]
         self.assertEqual(self.frozen["policy_version"], digest.SELECTION_POLICY)
+        self.assertEqual(self.frozen["editorial_dictionaries"], digest.load_dictionaries())
+        self.assertEqual(original["editorial_dictionaries"], self.frozen["editorial_dictionaries"])
         with connect() as db:
             db.execute("UPDATE newsletter_stories SET body='نص تغير بعد الفشل' WHERE id=%s", (self.stories["cholera"],))
         self.feedback(self.stories["old"], "clear")
@@ -612,13 +614,28 @@ class DigestTests(unittest.TestCase):
         self.managed.clear()  # Even deletion/unpublication after freezing must not change retry inputs.
         self.mode = "ok"
         with patch("newsletter.digest.stories_for", side_effect=AssertionError("Frozen stories must be reused")), \
-                patch("newsletter.digest.preference_examples", side_effect=AssertionError("Frozen labels must be reused")):
+                patch("newsletter.digest.preference_examples", side_effect=AssertionError("Frozen labels must be reused")), \
+                patch("newsletter.digest.load_dictionaries", side_effect=AssertionError("Frozen dictionaries must be reused")):
             row = digest.build_digest(self.issued)
         self.assertEqual(self.selection_requests[1], original)
         self.assertEqual(row["selection_inputs"], self.frozen)
         self.assertIn("37 حالة", row["html"])
         self.assertNotIn("نص تغير بعد الفشل", row["html"])
         self.assertEqual(self.posts(), 1)
+
+    def test_pre_dictionary_selection_retry_does_not_load_new_conventions(self):
+        self.mode = "model-failure"
+        with self.assertRaises(ServiceError):
+            digest.build_digest(self.issued)
+        previous = dict(self.frozen)
+        previous.pop("editorial_dictionaries")
+        with connect() as db:
+            db.execute("UPDATE newsletter_digests SET selection_inputs=%s", (Jsonb(previous),))
+        self.mode = "ok"
+        with patch("newsletter.digest.load_dictionaries", side_effect=AssertionError("Preserve previous inputs")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["selection_inputs"], previous)
+        self.assertEqual(self.selection_requests[-1]["editorial_dictionaries"], {})
 
     def test_legacy_frozen_stale_or_draft_inputs_never_generate_or_create(self):
         self.mode = "model-failure"

@@ -1,0 +1,18 @@
+{
+  "baseline_sha256": "86c66b021c7c89f83960e41c35df840f94d3d0c9668daf43d6719254c5649620",
+  "checks": "Exact body equality; fonts, logo, images, text, sources and study inherited unchanged",
+  "variants": {
+    "classic-newspaper": {
+      "sha256": "b2ab3403c1c3f58b6ef43483ddcdbe2b76c198dee1699d03b25f6d636cb174a3",
+      "body_and_embedded_assets": "identical to baseline"
+    },
+    "editorial-magazine": {
+      "sha256": "88dd8b3606df43050647567f90ee2cfc66703a25d28f54fd62b7d3ccf8c22e01",
+      "body_and_embedded_assets": "identical to baseline"
+    },
+    "compact-bulletin": {
+      "sha256": "b320c67d66372157576ceff635dc2f907e2093266b5e121f656c66c9e0ee658e",
+      "body_and_embedded_assets": "identical to baseline"
+    }
+  }
+}

@@ -15,30 +15,33 @@
     h1, h2, h3, p, figure { margin: 0; }
     h1, h2, h3 { font-weight: 600; text-wrap: balance; }
     p { font-size: 13pt; line-height: 1.6; }
+    .opening p, .copy p:not(.source), .brief p, .knowledge-item p { text-align: justify; text-align-last: start; }
     bdi { unicode-bidi: isolate; }
     .sheet { position: relative; width: 279mm; height: 432mm; padding: 14mm; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 5mm; row-gap: 6mm; background: white; break-after: page; }
     .sheet:last-child { break-after: auto; }
-    .front { grid-template-rows: 36mm 10mm 19mm 120mm 199mm; row-gap: 5mm; }
-    .back { grid-template-rows: 18mm 218mm 142mm 8mm; }
+    .front { grid-template-rows: 44mm 9mm 19mm 108mm 201mm 8mm; row-gap: 3mm; }
+    .back { grid-template-rows: 18mm 162mm 198mm 8mm; }
     [data-slot] { min-width: 0; min-height: 0; break-inside: avoid; }
-    .masthead, .issue-strip, .opening, .lead, .headlines, .back-head, .knowledge, .footer { grid-column: 1 / -1; }
-    .masthead { display: flex; justify-content: space-between; align-items: center; background: var(--night); color: white; padding: 4mm 6mm; }
+    .masthead, .summary-title, .opening, .lead, .headlines, .back-head, .knowledge, .footer { grid-column: 1 / -1; }
+    .masthead { display: grid; grid-template-columns: 1fr 30mm 1fr; grid-template-rows: 1fr auto; align-items: center; background: var(--night); color: white; padding: 3mm 6mm; gap: 1mm 5mm; }
     .logo { width: 99mm; height: auto; display: block; }
-    .masthead h1 { font-size: 27pt; line-height: 1.4; }
-    .masthead p { font-size: 12pt; color: var(--pulse); margin-top: 1mm; }
-    .issue-strip { display: flex; align-items: center; border-bottom: .45mm solid var(--sweep); padding-bottom: 2mm; }
-    .issue-strip p { font-size: 11pt; line-height: 1.4; }
-    .opening { padding-top: 1mm; }
+    .masthead h1 { grid-column: 3; grid-row: 1; font-size: 27pt; line-height: 1.4; }
+    .week-banner { grid-column: 2; grid-row: 1; text-align: center; color: var(--pulse); }
+    .week-number { font-size: 38pt; line-height: 1.4; }
+    .week-year { font-size: 16pt; line-height: 1.4; margin-top: 1mm; }
+    .masthead .date-range { grid-column: 3; grid-row: 2; text-align: left; color: var(--pulse); font-size: 11pt; line-height: 1.4; }
+    .summary-title { text-align: center; font-size: 17pt; line-height: 1.4; }
+    .opening { padding-top: 1mm; border-bottom: .45mm solid var(--sweep); }
     .opening p { font-size: 15pt; line-height: 1.65; }
     .lead { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 5mm; grid-template-rows: auto 1fr; row-gap: 4mm; align-content: start; padding-top: 2mm; }
     .lead h2 { grid-column: 1 / -1; font-size: 29pt; line-height: 1.3; }
-    .lead figure { grid-column: 1 / span 4; }
-    .lead .copy { grid-column: 5 / span 2; }
+    .lead figure { grid-column: 1 / span 3; }
+    .lead .copy { grid-column: 4 / span 3; }
     .photo { display: block; width: 100%; height: auto; object-fit: contain; }
     figcaption { font-size: 9pt; line-height: 1.4; color: var(--sweep); margin-top: 1.5mm; }
     .copy p + p { margin-top: 2mm; }
     .source { color: var(--sweep); font-size: 9pt; line-height: 1.5; margin-top: 2mm; overflow-wrap: anywhere; }
-    .headlines { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: 10mm 1fr 1fr; column-gap: 5mm; row-gap: 4mm; align-content: start; border-top: .65mm solid var(--sweep); padding-top: 3mm; }
+    .headlines { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: 10mm 1.06fr 1fr; column-gap: 5mm; row-gap: 3mm; align-content: start; border-top: .65mm solid var(--sweep); padding-top: 3mm; }
     .section-title { grid-column: 1 / -1; color: var(--sweep); font-size: 19pt; line-height: 1.3; }
     .brief, .surveillance { grid-column: span 2; }
     .brief h3 { font-size: 16pt; line-height: 1.4; margin-bottom: 2mm; }
@@ -51,20 +54,20 @@
     .back-head { display: flex; justify-content: space-between; align-items: start; border-bottom: .65mm solid var(--sweep); padding-bottom: 3mm; }
     .back-head h2 { font-size: 23pt; line-height: 1.4; }
     .back-head p { font-size: 11pt; padding-top: 2mm; }
-    .back-main { grid-column: 1 / span 4; }
-    .back-support { grid-column: 5 / span 2; }
+    .back-main { grid-column: 1 / span 3; }
+    .back-support { grid-column: 4 / span 3; }
     .back-main h2 { font-size: 26pt; line-height: 1.4; margin-bottom: 4mm; }
-    .back-main figure { width: 100%; margin-bottom: 4mm; }
-    .back-main .copy { columns: 2; column-gap: 5mm; }
+    .back-main figure, .back-support figure { width: calc((100% - 5mm) / 2); float: right; margin: 0 0 3mm 5mm; }
+    .back-main figure { width: 40%; }
     .back-main .copy p { break-inside: avoid; }
     .back-support h2 { font-size: 19pt; line-height: 1.4; margin-bottom: 3mm; }
-    .back-support figure { margin-bottom: 3mm; }
-    .knowledge { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: 1fr 1fr; column-gap: 5mm; row-gap: 5mm; border-top: .65mm solid var(--sweep); padding-top: 4mm; }
+    .knowledge { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: 10mm auto 1fr; column-gap: 5mm; row-gap: 5mm; border-top: .65mm solid var(--sweep); padding-top: 3mm; }
     .knowledge-item { grid-column: span 2; }
     .knowledge-item h3 { color: var(--sweep); font-size: 19pt; line-height: 1.4; margin-bottom: 2mm; }
     .knowledge-item.seasonal, .knowledge-item.history { grid-column: span 3; background: var(--pulse); padding: 3mm; align-self: start; }
-    .knowledge-item:first-child { background: var(--pulse); padding: 3mm; align-self: start; }
-    .footer { border-top: .3mm solid var(--sweep); padding-top: 2mm; }
+    .knowledge-item.number { background: var(--pulse); padding: 3mm; align-self: start; }
+    .footer { display: flex; justify-content: space-between; align-items: start; gap: 5mm; border-top: .3mm solid var(--sweep); padding-top: 2mm; }
+    .page-number { white-space: nowrap; margin-inline-start: auto; }
     .footer p { font-size: 9pt; line-height: 1.4; }
     .review-note { max-width: 251mm; margin: 6mm auto; padding: 5mm; border-bottom: 1px solid var(--sweep); }
     .review-note p { font-size: 13pt; }
@@ -85,27 +88,28 @@
 <!--
 THESIS: Two-sided Arabic public-health desk edition, not an article-card gallery.
 OWN-WORLD: White stock, concentrated navy masthead, sweep rules and restrained pulse; canonical logo, Arsenica and Thmanyah digits.
-STORY: The actual week41 opening and five highlights precede three uncondensed selected digital briefs; every supporting section survives.
-FIRST VIEWPORT: 36mm masthead, 10mm issue strip, 19mm opening, dominant four-column illustration beside two-column lead copy; six-column brief grid below. Back pairs a four-column report with a two-column study, then five knowledge sections.
+    STORY: Saved week41 copy uses shared editorial conventions; the study is reserved for its sourced knowledge section.
+    FIRST VIEWPORT: 44mm masthead with centered week/year and side date, opening and three-column image/copy lead. Both main rules sit at 206mm. Back pairs equal-width reports with wrapped images, then knowledge.
 FORM: User-pinned physicalv2 editorial grid; code-led composition, no generated replacement imagery. Review scaling is outside physical geometry.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md.
 Scope: print-specific design recorded in deployment/print-weekly/README.md; global identity is retained.
 -->
-<aside class="review-note" aria-label="ملاحظة للمراجع"><p>نموذج للمراجعة من العدد الرقمي للأسبوع 41. الافتتاحية والأقسام محفوظة دون اختصار؛ اختيار الأخبار وترتيبها مقترحان للاعتماد. الرسوم هي الأصول المنشورة مع الأخبار، وموسومة بأنها مولّدة بالذكاء الاصطناعي. يلزم اعتماد تحريري وفحص القراءة بالحجم الفعلي والطباعة على الوجهين قبل التوزيع.</p></aside>
+<aside class="review-note" aria-label="ملاحظة للمراجع"><p>نموذج للمراجعة من العدد الرقمي للأسبوع 41، مع توحيد المصطلحات والأرقام وحصر الدراسة في قسمها. الصور هي الأصول المنشورة مع الأخبار. يلزم فحص القراءة بالحجم الفعلي والطباعة على الوجهين قبل التوزيع.</p></aside>
 <main class="preview">
   <section class="sheet front" aria-label="الوجه الأمامي">
-    <header class="masthead" data-slot="F-masthead"><img class="logo" src="{{logo}}" width="1200" height="300" alt="رادار صحة"><div><h1>النشرة الوبائية الأسبوعية</h1><p>الأسبوع الوبائي {{week}} · {{date}}</p></div></header>
-    <div class="issue-strip" data-slot="F-issue"><p>الأسبوع الوبائي {{week}} · {{date}}</p></div>
+    <header class="masthead" data-slot="F-masthead"><img class="logo" src="{{logo}}" width="1200" height="300" alt="رادار صحة"><h1>النشرة الوبائية الأسبوعية</h1><div class="week-banner" aria-label="الأسبوع الوبائي"><p class="week-number">{{week}}</p><p class="week-year">{{year}}</p></div><p class="date-range">{{date}}</p></header>
+    <h2 class="summary-title" data-slot="F-summary">ملخص الاسبوع</h2>
     <section class="opening" data-slot="F-opening" aria-label="افتتاحية العدد">{{opening}}</section>
     <article class="lead" data-slot="F-lead">{{lead}}</article>
     <section class="headlines sixcol" aria-label="أبرز أخبار الأسبوع"><h2 class="section-title">أبرز أخبار الأسبوع</h2>{{highlights}}{{surveillance}}</section>
+    <footer class="footer" data-slot="F-footer"><p class="page-number" aria-label="الصفحة 1">1</p></footer>
   </section>
   <section class="sheet back" aria-label="الوجه الخلفي">
-    <header class="back-head" data-slot="B-masthead"><h2>رادار صحة · أخبار ومعرفة</h2><p>{{date}} · الأسبوع {{week}}</p></header>
+    <header class="back-head" data-slot="B-masthead"><h2>رادار صحة · أخبار ومعرفة</h2><p>{{date}}</p></header>
     <article class="back-main" data-slot="B-main">{{back_main}}</article>
     <article class="back-support" data-slot="B-support">{{back_support}}</article>
-    <section class="knowledge sixcol" aria-label="المعرفة الصحية">{{knowledge}}</section>
-    <footer class="footer" data-slot="B-footer"><p>{{disclaimer}}</p></footer>
+    <section class="knowledge sixcol" aria-label="معرفة"><h2 class="section-title">معرفة</h2>{{knowledge}}</section>
+    <footer class="footer" data-slot="B-footer"><p class="disclaimer">{{disclaimer}}</p><p class="page-number" aria-label="الصفحة 2">2</p></footer>
   </section>
 </main>
 </body>

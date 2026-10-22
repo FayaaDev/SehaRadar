@@ -1,0 +1,4878 @@
+{
+  "sheets": [
+    {
+      "side": "front",
+      "height_mm": 432,
+      "safe_bottom_mm": 418,
+      "slots": [
+        {
+          "slot": "F-masthead",
+          "box_mm": {
+            "left": 14,
+            "top": 14,
+            "right": 265,
+            "bottom": 58,
+            "width": 251,
+            "height": 44
+          },
+          "content_bottom_mm": 55.12,
+          "needed_height_mm": 41.12,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 2.88,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "img.logo",
+              "text": "",
+              "box_mm": {
+                "left": 160,
+                "top": 17,
+                "right": 259,
+                "bottom": 48.69,
+                "width": 99,
+                "height": 31.69
+              },
+              "text_bottom_mm": 17,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": null,
+              "line_tops_mm": [],
+              "range_heights_mm": [],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "h1",
+              "text": "النشرة الوبائية الأسبوعية",
+              "box_mm": {
+                "left": 20,
+                "top": 26.17,
+                "right": 119.5,
+                "bottom": 39.51,
+                "width": 99.51,
+                "height": 13.33
+              },
+              "text_bottom_mm": 39.67,
+              "text_overflow_bottom_mm": 0.16,
+              "text_top_mm": 25.91,
+              "line_tops_mm": [
+                25.9
+              ],
+              "range_heights_mm": [
+                13.76
+              ],
+              "font_pt": 27,
+              "line_height_mm": 13.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "div.week-banner",
+              "text": "412026",
+              "box_mm": {
+                "left": 124.5,
+                "top": 19.01,
+                "right": 154.5,
+                "bottom": 46.67,
+                "width": 30,
+                "height": 27.67
+              },
+              "text_bottom_mm": 46.71,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 18.48,
+              "line_tops_mm": [
+                18.47,
+                38.5
+              ],
+              "range_heights_mm": [
+                19.31,
+                8.2
+              ],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.date-range",
+              "text": "11 إلى 17 أكتوبر",
+              "box_mm": {
+                "left": 20,
+                "top": 49.68,
+                "right": 119.5,
+                "bottom": 55.12,
+                "width": 99.51,
+                "height": 5.43
+              },
+              "text_bottom_mm": 54.98,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 49.42,
+              "line_tops_mm": [
+                49.42
+              ],
+              "range_heights_mm": [
+                5.56
+              ],
+              "font_pt": 11,
+              "line_height_mm": 5.43,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h1",
+              "text": "النشرة الوبائية الأسبوعية",
+              "box_mm": {
+                "left": 20,
+                "top": 26.17,
+                "right": 119.5,
+                "bottom": 39.51,
+                "width": 99.51,
+                "height": 13.33
+              },
+              "text_bottom_mm": 39.67,
+              "text_overflow_bottom_mm": 0.16,
+              "text_top_mm": 25.91,
+              "line_tops_mm": [
+                25.9
+              ],
+              "range_heights_mm": [
+                13.76
+              ],
+              "font_pt": 27,
+              "line_height_mm": 13.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.week-number",
+              "text": "41",
+              "box_mm": {
+                "left": 124.5,
+                "top": 19.01,
+                "right": 154.5,
+                "bottom": 37.78,
+                "width": 30,
+                "height": 18.77
+              },
+              "text_bottom_mm": 37.79,
+              "text_overflow_bottom_mm": 0.02,
+              "text_top_mm": 18.48,
+              "line_tops_mm": [
+                18.47
+              ],
+              "range_heights_mm": [
+                19.31
+              ],
+              "font_pt": 38,
+              "line_height_mm": 18.77,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.week-year",
+              "text": "2026",
+              "box_mm": {
+                "left": 124.5,
+                "top": 38.77,
+                "right": 154.5,
+                "bottom": 46.67,
+                "width": 30,
+                "height": 7.9
+              },
+              "text_bottom_mm": 46.71,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 38.51,
+              "line_tops_mm": [
+                38.5
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 1,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.date-range",
+              "text": "11 إلى 17 أكتوبر",
+              "box_mm": {
+                "left": 20,
+                "top": 49.68,
+                "right": 119.5,
+                "bottom": 55.12,
+                "width": 99.51,
+                "height": 5.43
+              },
+              "text_bottom_mm": 54.98,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 49.42,
+              "line_tops_mm": [
+                49.42
+              ],
+              "range_heights_mm": [
+                5.56
+              ],
+              "font_pt": 11,
+              "line_height_mm": 5.43,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-summary",
+          "box_mm": {
+            "left": 14,
+            "top": 60.99,
+            "right": 265,
+            "bottom": 69.99,
+            "width": 251,
+            "height": 9
+          },
+          "content_bottom_mm": 69.46,
+          "needed_height_mm": 8.47,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.53,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [],
+          "leaves": []
+        },
+        {
+          "slot": "F-opening",
+          "box_mm": {
+            "left": 14,
+            "top": 72.99,
+            "right": 265,
+            "bottom": 91.99,
+            "width": 251,
+            "height": 19
+          },
+          "content_bottom_mm": 91.45,
+          "needed_height_mm": 18.46,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.54,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "p",
+              "text": "تصدّرت الفاشيات الواسعة للحصبة والكوليرا وفيروس غرب النيل المشهد، مع تسجيل أرقام مرتفعة في بنسلفانيا واليمن والاتحاد الأوروبي. كما برزت قضايا تعزيز التحصين وتمويل الصحة والاستعداد للأمراض المعدية في إقليم شرق المتوسط.",
+              "box_mm": {
+                "left": 14,
+                "top": 73.99,
+                "right": 265,
+                "bottom": 91.45,
+                "width": 251,
+                "height": 17.46
+              },
+              "text_bottom_mm": 90.92,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 74.52,
+              "line_tops_mm": [
+                74.51,
+                83.24
+              ],
+              "range_heights_mm": [
+                7.67
+              ],
+              "font_pt": 15,
+              "line_height_mm": 8.73,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "p",
+              "text": "تصدّرت الفاشيات الواسعة للحصبة والكوليرا وفيروس غرب النيل المشهد، مع تسجيل أرقام مرتفعة في بنسلفانيا واليمن والاتحاد الأوروبي. كما برزت قضايا تعزيز التحصين وتمويل الصحة والاستعداد للأمراض المعدية في إقليم شرق المتوسط.",
+              "box_mm": {
+                "left": 14,
+                "top": 73.99,
+                "right": 265,
+                "bottom": 91.45,
+                "width": 251,
+                "height": 17.46
+              },
+              "text_bottom_mm": 90.92,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 74.52,
+              "line_tops_mm": [
+                74.51,
+                83.24
+              ],
+              "range_heights_mm": [
+                7.67
+              ],
+              "font_pt": 15,
+              "line_height_mm": 8.73,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-lead",
+          "box_mm": {
+            "left": 14,
+            "top": 94.99,
+            "right": 265,
+            "bottom": 202.99,
+            "width": 251,
+            "height": 108
+          },
+          "content_bottom_mm": 196.8,
+          "needed_height_mm": 101.81,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.18,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h2",
+              "text": "مراكز مكافحة الأمراض والوقاية منها ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+              "box_mm": {
+                "left": 14,
+                "top": 96.98,
+                "right": 265,
+                "bottom": 123.58,
+                "width": 251,
+                "height": 26.6
+              },
+              "text_bottom_mm": 124.3,
+              "text_overflow_bottom_mm": 0.72,
+              "text_top_mm": 96.19,
+              "line_tops_mm": [
+                96.18,
+                109.48
+              ],
+              "range_heights_mm": [
+                14.82
+              ],
+              "font_pt": 29,
+              "line_height_mm": 13.3,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "figure",
+              "text": "",
+              "box_mm": {
+                "left": 142,
+                "top": 127.58,
+                "right": 265,
+                "bottom": 202.99,
+                "width": 123,
+                "height": 75.41
+              },
+              "text_bottom_mm": 127.58,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": null,
+              "line_tops_mm": [],
+              "range_heights_mm": [],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "div.copy",
+              "text": "أعلنت مراكز مكافحة الأمراض والوقاية منها إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.المصدر: The Guardian",
+              "box_mm": {
+                "left": 14,
+                "top": 127.58,
+                "right": 137,
+                "bottom": 202.99,
+                "width": 123,
+                "height": 75.41
+              },
+              "text_bottom_mm": 187.67,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 127.84,
+              "line_tops_mm": [
+                127.85,
+                135.18,
+                142.5,
+                149.83,
+                159.17,
+                166.5,
+                173.83,
+                182.91
+              ],
+              "range_heights_mm": [
+                6.61,
+                4.76
+              ],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h2",
+              "text": "مراكز مكافحة الأمراض والوقاية منها ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+              "box_mm": {
+                "left": 14,
+                "top": 96.98,
+                "right": 265,
+                "bottom": 123.58,
+                "width": 251,
+                "height": 26.6
+              },
+              "text_bottom_mm": 124.3,
+              "text_overflow_bottom_mm": 0.72,
+              "text_top_mm": 96.19,
+              "line_tops_mm": [
+                96.18,
+                109.48
+              ],
+              "range_heights_mm": [
+                14.82
+              ],
+              "font_pt": 29,
+              "line_height_mm": 13.3,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أعلنت مراكز مكافحة الأمراض والوقاية منها إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+              "box_mm": {
+                "left": 14,
+                "top": 127.58,
+                "right": 137,
+                "bottom": 156.91,
+                "width": 123,
+                "height": 29.34
+              },
+              "text_bottom_mm": 156.46,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 127.84,
+              "line_tops_mm": [
+                127.85,
+                135.18,
+                142.5,
+                149.83
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "تتركز الفاشية في مقاطعة لانكستر، التي سجلت أكثر من 415 إصابة مؤكدة حتى 9 أكتوبر ولا تملك إدارة صحية خاصة بها. وقالت المراكز إنها ستواصل العمل مع مسؤولي الصحة في الولاية.",
+              "box_mm": {
+                "left": 14,
+                "top": 158.91,
+                "right": 137,
+                "bottom": 180.91,
+                "width": 123,
+                "height": 22
+              },
+              "text_bottom_mm": 180.46,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 159.18,
+              "line_tops_mm": [
+                159.17,
+                166.5,
+                173.83
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.source",
+              "text": "المصدر: The Guardian",
+              "box_mm": {
+                "left": 14,
+                "top": 182.91,
+                "right": 137,
+                "bottom": 187.67,
+                "width": 123,
+                "height": 4.76
+              },
+              "text_bottom_mm": 187.67,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 182.91,
+              "line_tops_mm": [
+                182.91
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.76,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-brief-1",
+          "box_mm": {
+            "left": 184.67,
+            "top": 222.5,
+            "right": 265,
+            "bottom": 315.88,
+            "width": 80.33,
+            "height": 93.38
+          },
+          "content_bottom_mm": 296.64,
+          "needed_height_mm": 74.13,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 19.25,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "مراكز مكافحة الأمراض والوقاية منها ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+              "box_mm": {
+                "left": 184.67,
+                "top": 222.5,
+                "right": 265,
+                "bottom": 246.2,
+                "width": 80.33,
+                "height": 23.7
+              },
+              "text_bottom_mm": 246.24,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13,
+                238.05
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أعلنت مراكز مكافحة الأمراض والوقاية منها إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+              "box_mm": {
+                "left": 184.67,
+                "top": 248.2,
+                "right": 265,
+                "bottom": 290.81,
+                "width": 80.33,
+                "height": 42.61
+              },
+              "text_bottom_mm": 290.33,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 248.2,
+              "line_tops_mm": [
+                248.21,
+                255.3,
+                262.41,
+                269.5,
+                276.62,
+                283.71
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: The Guardian",
+              "box_mm": {
+                "left": 235.33,
+                "top": 292.14,
+                "right": 265,
+                "bottom": 296.64,
+                "width": 29.67,
+                "height": 4.5
+              },
+              "text_bottom_mm": 296.64,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 292.14,
+              "line_tops_mm": [
+                292.13
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "مراكز مكافحة الأمراض والوقاية منها ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+              "box_mm": {
+                "left": 184.67,
+                "top": 222.5,
+                "right": 265,
+                "bottom": 246.2,
+                "width": 80.33,
+                "height": 23.7
+              },
+              "text_bottom_mm": 246.24,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13,
+                238.05
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أعلنت مراكز مكافحة الأمراض والوقاية منها إرسال عالماً من خدمة استخبارات الأوبئة، لمساعدة بنسلفانيا في مواجهة تفشي الحصبة. وحتى الأربعاء، أكدت الولاية 1,222 إصابة، ارتفاعاً من 86 في الأسبوع السابق، و6 وفيات مرتبطة بالحصبة.",
+              "box_mm": {
+                "left": 184.67,
+                "top": 248.2,
+                "right": 265,
+                "bottom": 290.81,
+                "width": 80.33,
+                "height": 42.61
+              },
+              "text_bottom_mm": 290.33,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 248.2,
+              "line_tops_mm": [
+                248.21,
+                255.3,
+                262.41,
+                269.5,
+                276.62,
+                283.71
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: The Guardian",
+              "box_mm": {
+                "left": 235.33,
+                "top": 292.14,
+                "right": 265,
+                "bottom": 296.64,
+                "width": 29.67,
+                "height": 4.5
+              },
+              "text_bottom_mm": 296.64,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 292.14,
+              "line_tops_mm": [
+                292.13
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-brief-2",
+          "box_mm": {
+            "left": 99.33,
+            "top": 222.5,
+            "right": 179.67,
+            "bottom": 315.88,
+            "width": 80.33,
+            "height": 93.38
+          },
+          "content_bottom_mm": 302.94,
+          "needed_height_mm": 80.44,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 12.94,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع",
+              "box_mm": {
+                "left": 99.33,
+                "top": 222.5,
+                "right": 179.67,
+                "bottom": 238.3,
+                "width": 80.33,
+                "height": 15.8
+              },
+              "text_bottom_mm": 238.34,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200,000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8,034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 240.3,
+                "right": 179.67,
+                "bottom": 297.12,
+                "width": 80.33,
+                "height": 56.82
+              },
+              "text_bottom_mm": 296.63,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 240.3,
+              "line_tops_mm": [
+                240.29,
+                247.41,
+                254.5,
+                261.62,
+                268.71,
+                275.8,
+                282.92,
+                290.01
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 119.57,
+                "top": 298.44,
+                "right": 179.67,
+                "bottom": 302.94,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 302.94,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 298.44,
+              "line_tops_mm": [
+                298.45
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "اليمن: ارتفاع حالات الكوليرا المشتبه بها ثلاثة أضعاف خلال 3 أسابيع",
+              "box_mm": {
+                "left": 99.33,
+                "top": 222.5,
+                "right": 179.67,
+                "bottom": 238.3,
+                "width": 80.33,
+                "height": 15.8
+              },
+              "text_bottom_mm": 238.34,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أفادت منظمة الصحة العالمية بأن التصعيد في اليمن منذ 6 أغسطس أدى إلى نزوح أكثر من 200,000 شخص في 10 محافظات، بالتزامن مع ارتفاع حالات الكوليرا المشتبه بها من 217 في الأسبوع الوبائي 36 إلى 647 في الأسبوع 39. وسُجل هذا العام 8,034 حالات مشتبه بها و27 وفاة، وتركز 92% من الحالات المبلغ عنها في أبين ولحج والضالع وتعز وعدن.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 240.3,
+                "right": 179.67,
+                "bottom": 297.12,
+                "width": 80.33,
+                "height": 56.82
+              },
+              "text_bottom_mm": 296.63,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 240.3,
+              "line_tops_mm": [
+                240.29,
+                247.41,
+                254.5,
+                261.62,
+                268.71,
+                275.8,
+                282.92,
+                290.01
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 119.57,
+                "top": 298.44,
+                "right": 179.67,
+                "bottom": 302.94,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 302.94,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 298.44,
+              "line_tops_mm": [
+                298.45
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-brief-3",
+          "box_mm": {
+            "left": 14,
+            "top": 222.5,
+            "right": 94.34,
+            "bottom": 315.88,
+            "width": 80.34,
+            "height": 93.38
+          },
+          "content_bottom_mm": 310.84,
+          "needed_height_mm": 88.34,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 5.04,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1,715 حالة",
+              "box_mm": {
+                "left": 14,
+                "top": 222.5,
+                "right": 94.34,
+                "bottom": 246.2,
+                "width": 80.34,
+                "height": 23.7
+              },
+              "text_bottom_mm": 246.24,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13,
+                238.05
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1,715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.",
+              "box_mm": {
+                "left": 14,
+                "top": 248.2,
+                "right": 94.34,
+                "bottom": 305.02,
+                "width": 80.34,
+                "height": 56.82
+              },
+              "text_bottom_mm": 304.53,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 248.2,
+              "line_tops_mm": [
+                248.21,
+                255.3,
+                262.41,
+                269.5,
+                276.62,
+                283.71,
+                290.8,
+                297.92
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: المركز الأوروبي للوقاية من الأمراض ومكافحتها",
+              "box_mm": {
+                "left": 33.55,
+                "top": 306.34,
+                "right": 94.34,
+                "bottom": 310.84,
+                "width": 60.79,
+                "height": 4.5
+              },
+              "text_bottom_mm": 310.84,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 306.34,
+              "line_tops_mm": [
+                306.33
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "الاتحاد الأوروبي يسجل أعلى حصيلة لإصابات فيروس غرب النيل: 1,715 حالة",
+              "box_mm": {
+                "left": 14,
+                "top": 222.5,
+                "right": 94.34,
+                "bottom": 246.2,
+                "width": 80.34,
+                "height": 23.7
+              },
+              "text_bottom_mm": 246.24,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 222.24,
+              "line_tops_mm": [
+                222.25,
+                230.13,
+                238.05
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أفاد المركز الأوروبي للوقاية من الأمراض ومكافحتها بأنه حتى 7 أكتوبر 2026 سجلت دول الاتحاد الأوروبي 1,715 إصابة بشرية محلية بفيروس غرب النيل، وهي أعلى حصيلة معلنة. وسجلت إيطاليا 748 حالة، فيما حققت اليونان وفرنسا أعلى أعدادهما المسجلة، وتوفي 130 شخصاً. ولا توجد مؤشرات حالياً إلى زيادة شدة المرض مقارنة بالعقد السابق.",
+              "box_mm": {
+                "left": 14,
+                "top": 248.2,
+                "right": 94.34,
+                "bottom": 305.02,
+                "width": 80.34,
+                "height": 56.82
+              },
+              "text_bottom_mm": 304.53,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 248.2,
+              "line_tops_mm": [
+                248.21,
+                255.3,
+                262.41,
+                269.5,
+                276.62,
+                283.71,
+                290.8,
+                297.92
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: المركز الأوروبي للوقاية من الأمراض ومكافحتها",
+              "box_mm": {
+                "left": 33.55,
+                "top": 306.34,
+                "right": 94.34,
+                "bottom": 310.84,
+                "width": 60.79,
+                "height": 4.5
+              },
+              "text_bottom_mm": 310.84,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 306.34,
+              "line_tops_mm": [
+                306.33
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-brief-4",
+          "box_mm": {
+            "left": 184.67,
+            "top": 318.88,
+            "right": 265,
+            "bottom": 406.98,
+            "width": 80.33,
+            "height": 88.1
+          },
+          "content_bottom_mm": 400.12,
+          "needed_height_mm": 81.24,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.86,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط",
+              "box_mm": {
+                "left": 184.67,
+                "top": 318.88,
+                "right": 265,
+                "bottom": 342.58,
+                "width": 80.33,
+                "height": 23.7
+              },
+              "text_bottom_mm": 342.62,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 318.62,
+              "line_tops_mm": [
+                318.61,
+                326.52,
+                334.41
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.",
+              "box_mm": {
+                "left": 184.67,
+                "top": 344.58,
+                "right": 265,
+                "bottom": 394.3,
+                "width": 80.33,
+                "height": 49.72
+              },
+              "text_bottom_mm": 393.81,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 344.58,
+              "line_tops_mm": [
+                344.57,
+                351.68,
+                358.78,
+                365.89,
+                372.98,
+                380.1,
+                387.19
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 204.9,
+                "top": 395.62,
+                "right": 265,
+                "bottom": 400.12,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 400.12,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 395.62,
+              "line_tops_mm": [
+                395.63
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "منظمة الصحة العالمية: الأمراض غير السارية تسبّب ثلثي وفيات شرق المتوسط",
+              "box_mm": {
+                "left": 184.67,
+                "top": 318.88,
+                "right": 265,
+                "bottom": 342.58,
+                "width": 80.33,
+                "height": 23.7
+              },
+              "text_bottom_mm": 342.62,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 318.62,
+              "line_tops_mm": [
+                318.61,
+                326.52,
+                334.41
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "قالت منظمة الصحة العالمية في 14 أكتوبر 2026 إن الأمراض غير السارية تسبّب نحو ثلثي جميع الوفيات في إقليم شرق المتوسط، وتحصد أكثر من 2.8 مليون حياة سنوياً. وأضافت أن قرابة نصف المصابين بارتفاع ضغط الدم لا يعرفون بإصابتهم، فيما يُتوقع أن يتضاعف معدل الإصابة بالسرطان خلال العقدين المقبلين.",
+              "box_mm": {
+                "left": 184.67,
+                "top": 344.58,
+                "right": 265,
+                "bottom": 394.3,
+                "width": 80.33,
+                "height": 49.72
+              },
+              "text_bottom_mm": 393.81,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 344.58,
+              "line_tops_mm": [
+                344.57,
+                351.68,
+                358.78,
+                365.89,
+                372.98,
+                380.1,
+                387.19
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 204.9,
+                "top": 395.62,
+                "right": 265,
+                "bottom": 400.12,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 400.12,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 395.62,
+              "line_tops_mm": [
+                395.63
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-brief-5",
+          "box_mm": {
+            "left": 99.33,
+            "top": 318.88,
+            "right": 179.67,
+            "bottom": 406.98,
+            "width": 80.33,
+            "height": 88.1
+          },
+          "content_bottom_mm": 406.42,
+          "needed_height_mm": 87.54,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.56,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال",
+              "box_mm": {
+                "left": 99.33,
+                "top": 318.88,
+                "right": 179.67,
+                "bottom": 334.68,
+                "width": 80.33,
+                "height": 15.8
+              },
+              "text_bottom_mm": 334.72,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 318.62,
+              "line_tops_mm": [
+                318.61,
+                326.52
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 336.68,
+                "right": 179.67,
+                "bottom": 400.6,
+                "width": 80.33,
+                "height": 63.92
+              },
+              "text_bottom_mm": 400.11,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 336.68,
+              "line_tops_mm": [
+                336.68,
+                343.77,
+                350.89,
+                357.98,
+                365.1,
+                372.19,
+                379.28,
+                386.4,
+                393.49
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 119.57,
+                "top": 401.92,
+                "right": 179.67,
+                "bottom": 406.42,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 406.42,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 401.92,
+              "line_tops_mm": [
+                401.93
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "إقليم شرق المتوسط يجدّد التزامه بالقضاء على شلل الأطفال",
+              "box_mm": {
+                "left": 99.33,
+                "top": 318.88,
+                "right": 179.67,
+                "bottom": 334.68,
+                "width": 80.33,
+                "height": 15.8
+              },
+              "text_bottom_mm": 334.72,
+              "text_overflow_bottom_mm": 0.04,
+              "text_top_mm": 318.62,
+              "line_tops_mm": [
+                318.61,
+                326.52
+              ],
+              "range_heights_mm": [
+                8.2
+              ],
+              "font_pt": 16,
+              "line_height_mm": 7.9,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "جدّد وزراء الصحة والشركاء، خلال الدورة الثالثة والسبعين للجنة الإقليمية لمنظمة الصحة العالمية لشرق المتوسط في القاهرة بين 13 و15 أكتوبر 2026، التزامهم بإنهاء شلل الأطفال وتعزيز التحصين. ولا تزال أفغانستان وباكستان الدولتين الوحيدتين المتوطنتين لفيروس شلل الأطفال البري، فيما يهدد فيروس شلل الأطفال المتحوّر الدائر مناطق في الصومال والسودان واليمن.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 336.68,
+                "right": 179.67,
+                "bottom": 400.6,
+                "width": 80.33,
+                "height": 63.92
+              },
+              "text_bottom_mm": 400.11,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 336.68,
+              "line_tops_mm": [
+                336.68,
+                343.77,
+                350.89,
+                357.98,
+                365.1,
+                372.19,
+                379.28,
+                386.4,
+                393.49
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.11,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: منظمة الصحة العالمية — إقليم شرق المتوسط",
+              "box_mm": {
+                "left": 119.57,
+                "top": 401.92,
+                "right": 179.67,
+                "bottom": 406.42,
+                "width": 60.1,
+                "height": 4.5
+              },
+              "text_bottom_mm": 406.42,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 401.92,
+              "line_tops_mm": [
+                401.93
+              ],
+              "range_heights_mm": [
+                4.5
+              ],
+              "font_pt": 8.5,
+              "line_height_mm": 4.2,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-surveillance",
+          "box_mm": {
+            "left": 14,
+            "top": 318.88,
+            "right": 94.34,
+            "bottom": 406.98,
+            "width": 80.34,
+            "height": 88.1
+          },
+          "content_bottom_mm": 398.69,
+          "needed_height_mm": 79.81,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 8.29,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "رصد الاسبوع",
+              "box_mm": {
+                "left": 14,
+                "top": 318.88,
+                "right": 94.34,
+                "bottom": 327.61,
+                "width": 80.34,
+                "height": 8.73
+              },
+              "text_bottom_mm": 327.61,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 318.88,
+              "line_tops_mm": [
+                318.88
+              ],
+              "range_heights_mm": [
+                8.73
+              ],
+              "font_pt": 17,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "table",
+              "text": "المرضالمكانالأرقام المعلنةالحصبةبنسلفانيا، الولايات المتحدة1,222 إصابةفيروس غرب النيلدول الاتحاد الأوروبي1,715 إصابة بشرية محليةالكوليرااليمن8,034 حالات مشتبه بها و27 وفاةالحصبةاليمن22,800 حالة حصبة مشتبه بها و128 وفاةالإسهال المائي الحادأوبوك، جيبوتي44 حالة إسهال مائي حاد ووفاة واحدة",
+              "box_mm": {
+                "left": 14,
+                "top": 329.61,
+                "right": 94.34,
+                "bottom": 398.69,
+                "width": 80.34,
+                "height": 69.08
+              },
+              "text_bottom_mm": 397.15,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 330.44,
+              "line_tops_mm": [
+                330.44,
+                337.85,
+                342.77,
+                350.18,
+                355.12,
+                362.51,
+                367.45,
+                374.86,
+                379.78,
+                387.19,
+                392.11
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "رصد الاسبوع",
+              "box_mm": {
+                "left": 14,
+                "top": 318.88,
+                "right": 94.34,
+                "bottom": 327.61,
+                "width": 80.34,
+                "height": 8.73
+              },
+              "text_bottom_mm": 327.61,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 318.88,
+              "line_tops_mm": [
+                318.88
+              ],
+              "range_heights_mm": [
+                8.73
+              ],
+              "font_pt": 17,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "th",
+              "text": "المرض",
+              "box_mm": {
+                "left": 74.29,
+                "top": 329.61,
+                "right": 94.34,
+                "bottom": 336.88,
+                "width": 20.04,
+                "height": 7.27
+              },
+              "text_bottom_mm": 335.47,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 330.44,
+              "line_tops_mm": [
+                330.44
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "th",
+              "text": "المكان",
+              "box_mm": {
+                "left": 49.82,
+                "top": 329.61,
+                "right": 74.29,
+                "bottom": 336.88,
+                "width": 24.48,
+                "height": 7.27
+              },
+              "text_bottom_mm": 335.47,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 330.44,
+              "line_tops_mm": [
+                330.44
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "th",
+              "text": "الأرقام المعلنة",
+              "box_mm": {
+                "left": 14,
+                "top": 329.61,
+                "right": 49.82,
+                "bottom": 336.88,
+                "width": 35.82,
+                "height": 7.27
+              },
+              "text_bottom_mm": 335.47,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 330.44,
+              "line_tops_mm": [
+                330.44
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "الحصبة",
+              "box_mm": {
+                "left": 74.29,
+                "top": 336.88,
+                "right": 94.34,
+                "bottom": 349.21,
+                "width": 20.04,
+                "height": 12.34
+              },
+              "text_bottom_mm": 342.87,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 337.84,
+              "line_tops_mm": [
+                337.85
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "بنسلفانيا، الولايات المتحدة",
+              "box_mm": {
+                "left": 49.82,
+                "top": 336.88,
+                "right": 74.29,
+                "bottom": 349.21,
+                "width": 24.48,
+                "height": 12.34
+              },
+              "text_bottom_mm": 347.81,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 337.84,
+              "line_tops_mm": [
+                337.85,
+                342.77
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "1,222 إصابة",
+              "box_mm": {
+                "left": 14,
+                "top": 336.88,
+                "right": 49.82,
+                "bottom": 349.21,
+                "width": 35.82,
+                "height": 12.34
+              },
+              "text_bottom_mm": 342.87,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 337.84,
+              "line_tops_mm": [
+                337.85
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "فيروس غرب النيل",
+              "box_mm": {
+                "left": 74.29,
+                "top": 349.21,
+                "right": 94.34,
+                "bottom": 361.55,
+                "width": 20.04,
+                "height": 12.34
+              },
+              "text_bottom_mm": 360.14,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 350.18,
+              "line_tops_mm": [
+                350.18,
+                355.12
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "دول الاتحاد الأوروبي",
+              "box_mm": {
+                "left": 49.82,
+                "top": 349.21,
+                "right": 74.29,
+                "bottom": 361.55,
+                "width": 24.48,
+                "height": 12.34
+              },
+              "text_bottom_mm": 360.14,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 350.18,
+              "line_tops_mm": [
+                350.18,
+                355.12
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "1,715 إصابة بشرية محلية",
+              "box_mm": {
+                "left": 14,
+                "top": 349.21,
+                "right": 49.82,
+                "bottom": 361.55,
+                "width": 35.82,
+                "height": 12.34
+              },
+              "text_bottom_mm": 355.21,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 350.18,
+              "line_tops_mm": [
+                350.18
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "الكوليرا",
+              "box_mm": {
+                "left": 74.29,
+                "top": 361.55,
+                "right": 94.34,
+                "bottom": 373.89,
+                "width": 20.04,
+                "height": 12.34
+              },
+              "text_bottom_mm": 367.54,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 362.52,
+              "line_tops_mm": [
+                362.51
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "اليمن",
+              "box_mm": {
+                "left": 49.82,
+                "top": 361.55,
+                "right": 74.29,
+                "bottom": 373.89,
+                "width": 24.48,
+                "height": 12.34
+              },
+              "text_bottom_mm": 367.54,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 362.52,
+              "line_tops_mm": [
+                362.51
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "8,034 حالات مشتبه بها و27 وفاة",
+              "box_mm": {
+                "left": 14,
+                "top": 361.55,
+                "right": 49.82,
+                "bottom": 373.89,
+                "width": 35.82,
+                "height": 12.34
+              },
+              "text_bottom_mm": 372.48,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 362.52,
+              "line_tops_mm": [
+                362.51,
+                367.45
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "الحصبة",
+              "box_mm": {
+                "left": 74.29,
+                "top": 373.89,
+                "right": 94.34,
+                "bottom": 386.22,
+                "width": 20.04,
+                "height": 12.34
+              },
+              "text_bottom_mm": 379.88,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 374.85,
+              "line_tops_mm": [
+                374.86
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "اليمن",
+              "box_mm": {
+                "left": 49.82,
+                "top": 373.89,
+                "right": 74.29,
+                "bottom": 386.22,
+                "width": 24.48,
+                "height": 12.34
+              },
+              "text_bottom_mm": 379.88,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 374.85,
+              "line_tops_mm": [
+                374.86
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "22,800 حالة حصبة مشتبه بها و128 وفاة",
+              "box_mm": {
+                "left": 14,
+                "top": 373.89,
+                "right": 49.82,
+                "bottom": 386.22,
+                "width": 35.82,
+                "height": 12.34
+              },
+              "text_bottom_mm": 384.82,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 374.85,
+              "line_tops_mm": [
+                374.86,
+                379.78
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "الإسهال المائي الحاد",
+              "box_mm": {
+                "left": 74.29,
+                "top": 386.22,
+                "right": 94.34,
+                "bottom": 398.56,
+                "width": 20.04,
+                "height": 12.34
+              },
+              "text_bottom_mm": 397.15,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 387.19,
+              "line_tops_mm": [
+                387.19,
+                392.11
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "أوبوك، جيبوتي",
+              "box_mm": {
+                "left": 49.82,
+                "top": 386.22,
+                "right": 74.29,
+                "bottom": 398.56,
+                "width": 24.48,
+                "height": 12.34
+              },
+              "text_bottom_mm": 392.22,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 387.19,
+              "line_tops_mm": [
+                387.19
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            },
+            {
+              "element": "td",
+              "text": "44 حالة إسهال مائي حاد ووفاة واحدة",
+              "box_mm": {
+                "left": 14,
+                "top": 386.22,
+                "right": 49.82,
+                "bottom": 398.56,
+                "width": 35.82,
+                "height": 12.34
+              },
+              "text_bottom_mm": 397.15,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 387.19,
+              "line_tops_mm": [
+                387.19,
+                392.11
+              ],
+              "range_heights_mm": [
+                5.03
+              ],
+              "font_pt": 10,
+              "line_height_mm": 4.94,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 1.1,
+              "padding_bottom_mm": 1.1,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "F-footer",
+          "box_mm": {
+            "left": 14,
+            "top": 409.98,
+            "right": 265,
+            "bottom": 417.98,
+            "width": 251,
+            "height": 8
+          },
+          "content_bottom_mm": 416.74,
+          "needed_height_mm": 6.76,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 1.24,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "p.page-number",
+              "text": "1",
+              "box_mm": {
+                "left": 14,
+                "top": 412.24,
+                "right": 15.33,
+                "bottom": 416.68,
+                "width": 1.33,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.74,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.97,
+              "line_tops_mm": [
+                411.98
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "p.page-number",
+              "text": "1",
+              "box_mm": {
+                "left": 14,
+                "top": 412.24,
+                "right": 15.33,
+                "bottom": 416.68,
+                "width": 1.33,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.74,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.97,
+              "line_tops_mm": [
+                411.98
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        }
+      ],
+      "grids": [
+        {
+          "element": "section.sheet.front",
+          "box_mm": {
+            "left": 0,
+            "top": 0,
+            "right": 279,
+            "bottom": 432,
+            "width": 279,
+            "height": 432
+          },
+          "rows_mm": [
+            44,
+            9,
+            19,
+            108,
+            201,
+            8
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 3,
+          "children": [
+            {
+              "element": "header.masthead",
+              "slot": "F-masthead",
+              "box_mm": {
+                "left": 14,
+                "top": 14,
+                "right": 265,
+                "bottom": 58,
+                "width": 251,
+                "height": 44
+              }
+            },
+            {
+              "element": "h2.summary-title",
+              "slot": "F-summary",
+              "box_mm": {
+                "left": 14,
+                "top": 60.99,
+                "right": 265,
+                "bottom": 69.99,
+                "width": 251,
+                "height": 9
+              }
+            },
+            {
+              "element": "section.opening",
+              "slot": "F-opening",
+              "box_mm": {
+                "left": 14,
+                "top": 72.99,
+                "right": 265,
+                "bottom": 91.99,
+                "width": 251,
+                "height": 19
+              }
+            },
+            {
+              "element": "article.lead",
+              "slot": "F-lead",
+              "box_mm": {
+                "left": 14,
+                "top": 94.99,
+                "right": 265,
+                "bottom": 202.99,
+                "width": 251,
+                "height": 108
+              }
+            },
+            {
+              "element": "section.headlines.sixcol",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 205.98,
+                "right": 265,
+                "bottom": 406.98,
+                "width": 251,
+                "height": 201
+              }
+            },
+            {
+              "element": "footer.footer",
+              "slot": "F-footer",
+              "box_mm": {
+                "left": 14,
+                "top": 409.98,
+                "right": 265,
+                "bottom": 417.98,
+                "width": 251,
+                "height": 8
+              }
+            }
+          ]
+        },
+        {
+          "element": "article.lead",
+          "box_mm": {
+            "left": 14,
+            "top": 94.99,
+            "right": 265,
+            "bottom": 202.99,
+            "width": 251,
+            "height": 108
+          },
+          "rows_mm": [
+            26.6,
+            75.41
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 4,
+          "children": [
+            {
+              "element": "h2",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 96.98,
+                "right": 265,
+                "bottom": 123.58,
+                "width": 251,
+                "height": 26.6
+              }
+            },
+            {
+              "element": "figure",
+              "slot": null,
+              "box_mm": {
+                "left": 142,
+                "top": 127.58,
+                "right": 265,
+                "bottom": 202.99,
+                "width": 123,
+                "height": 75.41
+              }
+            },
+            {
+              "element": "div.copy",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 127.58,
+                "right": 137,
+                "bottom": 202.99,
+                "width": 123,
+                "height": 75.41
+              }
+            }
+          ]
+        },
+        {
+          "element": "section.headlines.sixcol",
+          "box_mm": {
+            "left": 14,
+            "top": 205.98,
+            "right": 265,
+            "bottom": 406.98,
+            "width": 251,
+            "height": 201
+          },
+          "rows_mm": [
+            10,
+            93.38,
+            88.1
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 3,
+          "children": [
+            {
+              "element": "h2.section-title",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 209.51,
+                "right": 265,
+                "bottom": 219.5,
+                "width": 251,
+                "height": 10
+              }
+            },
+            {
+              "element": "section.brief",
+              "slot": "F-brief-1",
+              "box_mm": {
+                "left": 184.67,
+                "top": 222.5,
+                "right": 265,
+                "bottom": 315.88,
+                "width": 80.33,
+                "height": 93.38
+              }
+            },
+            {
+              "element": "section.brief",
+              "slot": "F-brief-2",
+              "box_mm": {
+                "left": 99.33,
+                "top": 222.5,
+                "right": 179.67,
+                "bottom": 315.88,
+                "width": 80.33,
+                "height": 93.38
+              }
+            },
+            {
+              "element": "section.brief",
+              "slot": "F-brief-3",
+              "box_mm": {
+                "left": 14,
+                "top": 222.5,
+                "right": 94.34,
+                "bottom": 315.88,
+                "width": 80.34,
+                "height": 93.38
+              }
+            },
+            {
+              "element": "section.brief",
+              "slot": "F-brief-4",
+              "box_mm": {
+                "left": 184.67,
+                "top": 318.88,
+                "right": 265,
+                "bottom": 406.98,
+                "width": 80.33,
+                "height": 88.1
+              }
+            },
+            {
+              "element": "section.brief",
+              "slot": "F-brief-5",
+              "box_mm": {
+                "left": 99.33,
+                "top": 318.88,
+                "right": 179.67,
+                "bottom": 406.98,
+                "width": 80.33,
+                "height": 88.1
+              }
+            },
+            {
+              "element": "section.surveillance",
+              "slot": "F-surveillance",
+              "box_mm": {
+                "left": 14,
+                "top": 318.88,
+                "right": 94.34,
+                "bottom": 406.98,
+                "width": 80.34,
+                "height": 88.1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "side": "back",
+      "height_mm": 432,
+      "safe_bottom_mm": 418,
+      "slots": [
+        {
+          "slot": "B-masthead",
+          "box_mm": {
+            "left": 14,
+            "top": 14,
+            "right": 265,
+            "bottom": 32,
+            "width": 251,
+            "height": 18
+          },
+          "content_bottom_mm": 25.38,
+          "needed_height_mm": 11.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.62,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h2",
+              "text": "رادار صحة · أخبار ومعرفة",
+              "box_mm": {
+                "left": 189.4,
+                "top": 14,
+                "right": 265,
+                "bottom": 25.36,
+                "width": 75.6,
+                "height": 11.36
+              },
+              "text_bottom_mm": 25.38,
+              "text_overflow_bottom_mm": 0.02,
+              "text_top_mm": 13.73,
+              "line_tops_mm": [
+                13.75
+              ],
+              "range_heights_mm": [
+                11.64
+              ],
+              "font_pt": 23,
+              "line_height_mm": 11.36,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "11 إلى 17 أكتوبر",
+              "box_mm": {
+                "left": 14,
+                "top": 14,
+                "right": 36.27,
+                "bottom": 22.2,
+                "width": 22.27,
+                "height": 8.21
+              },
+              "text_bottom_mm": 21.82,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 16.26,
+              "line_tops_mm": [
+                16.26
+              ],
+              "range_heights_mm": [
+                5.56
+              ],
+              "font_pt": 11,
+              "line_height_mm": 6.21,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 2,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h2",
+              "text": "رادار صحة · أخبار ومعرفة",
+              "box_mm": {
+                "left": 189.4,
+                "top": 14,
+                "right": 265,
+                "bottom": 25.36,
+                "width": 75.6,
+                "height": 11.36
+              },
+              "text_bottom_mm": 25.38,
+              "text_overflow_bottom_mm": 0.02,
+              "text_top_mm": 13.73,
+              "line_tops_mm": [
+                13.75
+              ],
+              "range_heights_mm": [
+                11.64
+              ],
+              "font_pt": 23,
+              "line_height_mm": 11.36,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "11 إلى 17 أكتوبر",
+              "box_mm": {
+                "left": 14,
+                "top": 14,
+                "right": 36.27,
+                "bottom": 22.2,
+                "width": 22.27,
+                "height": 8.21
+              },
+              "text_bottom_mm": 21.82,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 16.26,
+              "line_tops_mm": [
+                16.26
+              ],
+              "range_heights_mm": [
+                5.56
+              ],
+              "font_pt": 11,
+              "line_height_mm": 6.21,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 2,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-main",
+          "box_mm": {
+            "left": 142,
+            "top": 38,
+            "right": 265,
+            "bottom": 200,
+            "width": 123,
+            "height": 162
+          },
+          "content_bottom_mm": 199.28,
+          "needed_height_mm": 161.28,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.72,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h2",
+              "text": "إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+              "box_mm": {
+                "left": 142,
+                "top": 38,
+                "right": 265,
+                "bottom": 76.52,
+                "width": 123,
+                "height": 38.52
+              },
+              "text_bottom_mm": 76.64,
+              "text_overflow_bottom_mm": 0.12,
+              "text_top_mm": 37.73,
+              "line_tops_mm": [
+                37.74,
+                50.58,
+                63.41
+              ],
+              "range_heights_mm": [
+                13.23
+              ],
+              "font_pt": 26,
+              "line_height_mm": 12.84,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 4,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "figure",
+              "text": "",
+              "box_mm": {
+                "left": 215.8,
+                "top": 80.52,
+                "right": 265,
+                "bottom": 108.2,
+                "width": 49.2,
+                "height": 27.69
+              },
+              "text_bottom_mm": 80.52,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": null,
+              "line_tops_mm": [],
+              "range_heights_mm": [],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 3,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "right"
+            },
+            {
+              "element": "div.copy",
+              "text": "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن هيئة الخدمات الصحية الوطنية يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.بلغ عدد مراجعي أقسام الطوارئ الحوادث والطوارئ نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت هيئة الخدمات الصحية الوطنية في إنجلترا إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.المصدر: The Guardian",
+              "box_mm": {
+                "left": 142,
+                "top": 80.52,
+                "right": 265,
+                "bottom": 199.28,
+                "width": 123,
+                "height": 118.76
+              },
+              "text_bottom_mm": 199.28,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 80.78,
+              "line_tops_mm": [
+                80.79,
+                88.12,
+                95.45,
+                102.78,
+                110.11,
+                117.46,
+                124.79,
+                132.12,
+                141.46,
+                148.79,
+                156.12,
+                163.45,
+                170.78,
+                178.13,
+                185.46,
+                194.51
+              ],
+              "range_heights_mm": [
+                6.61,
+                4.76
+              ],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h2",
+              "text": "إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+              "box_mm": {
+                "left": 142,
+                "top": 38,
+                "right": 265,
+                "bottom": 76.52,
+                "width": 123,
+                "height": 38.52
+              },
+              "text_bottom_mm": 76.64,
+              "text_overflow_bottom_mm": 0.12,
+              "text_top_mm": 37.73,
+              "line_tops_mm": [
+                37.74,
+                50.58,
+                63.41
+              ],
+              "range_heights_mm": [
+                13.23
+              ],
+              "font_pt": 26,
+              "line_height_mm": 12.84,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 4,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أعلنت وزيرة الصحة إيفيت كوبر تخصيص 140 مليون جنيه إسترليني إضافية للرعاية العاجلة في إنجلترا، عبر 14 مشروعًا تشمل مراكز جديدة للرعاية العاجلة، وأساطيل سيارات إسعاف، وتحديثات لأقسام الطوارئ. وقالت إن هيئة الخدمات الصحية الوطنية يستعد منذ يوليو لتأثير الأمراض الموسمية، محذرة من أن الشتاء سيكون أكثر صعوبة بعد صيف شديد القسوة.",
+              "box_mm": {
+                "left": 142,
+                "top": 80.52,
+                "right": 265,
+                "bottom": 139.19,
+                "width": 123,
+                "height": 58.67
+              },
+              "text_bottom_mm": 138.73,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 80.78,
+              "line_tops_mm": [
+                80.79,
+                88.12,
+                95.45,
+                102.78,
+                110.11,
+                117.46,
+                124.79,
+                132.12
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "بلغ عدد مراجعي أقسام الطوارئ الحوادث والطوارئ نحو 7.3 مليون شخص بين يونيو وأغسطس، وهو أعلى رقم لفترة صيفية، بحسب المصدر. وحذّر خبراء في سبتمبر من «أزمة مزدوجة» تجمع آثار درجات الحرارة القياسية وأمراض الشتاء، مثل الإنفلونزا والنوروفيروس. وقالت هيئة الخدمات الصحية الوطنية في إنجلترا إن الاستثمار في رعاية الطوارئ في اليوم نفسه ومراكز العلاج العاجل سيساعد المرضى على تلقي الرعاية المناسبة في المكان والوقت المناسبين.",
+              "box_mm": {
+                "left": 142,
+                "top": 141.18,
+                "right": 265,
+                "bottom": 192.52,
+                "width": 123,
+                "height": 51.34
+              },
+              "text_bottom_mm": 192.07,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 141.45,
+              "line_tops_mm": [
+                141.46,
+                148.79,
+                156.12,
+                163.45,
+                170.78,
+                178.13,
+                185.46
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.source",
+              "text": "المصدر: The Guardian",
+              "box_mm": {
+                "left": 142,
+                "top": 194.52,
+                "right": 265,
+                "bottom": 199.28,
+                "width": 123,
+                "height": 4.76
+              },
+              "text_bottom_mm": 199.28,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 194.52,
+              "line_tops_mm": [
+                194.51
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.76,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-support",
+          "box_mm": {
+            "left": 14,
+            "top": 38,
+            "right": 137,
+            "bottom": 200,
+            "width": 123,
+            "height": 162
+          },
+          "content_bottom_mm": 171.19,
+          "needed_height_mm": 133.19,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 28.81,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h2",
+              "text": "705 مريض فقط يستخدمون حقن إنقاص الوزن عبر هيئة الخدمات الصحية الوطنية في اسكتلندا",
+              "box_mm": {
+                "left": 14,
+                "top": 38,
+                "right": 137,
+                "bottom": 56.76,
+                "width": 123,
+                "height": 18.76
+              },
+              "text_bottom_mm": 56.9,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 37.73,
+              "line_tops_mm": [
+                37.74,
+                47.11
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 3,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "figure",
+              "text": "",
+              "box_mm": {
+                "left": 78,
+                "top": 59.75,
+                "right": 137,
+                "bottom": 92.96,
+                "width": 59,
+                "height": 33.2
+              },
+              "text_bottom_mm": 59.75,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": null,
+              "line_tops_mm": [],
+              "range_heights_mm": [],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 3,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "right"
+            },
+            {
+              "element": "div.copy",
+              "text": "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر هيئة الخدمات الصحية الوطنية في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن الببتيد الشبيه بالغلوكاغون-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.المصدر: BBC News",
+              "box_mm": {
+                "left": 14,
+                "top": 59.75,
+                "right": 137,
+                "bottom": 171.19,
+                "width": 123,
+                "height": 111.43
+              },
+              "text_bottom_mm": 171.19,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 60.02,
+              "line_tops_mm": [
+                60.02,
+                67.35,
+                74.68,
+                82.03,
+                89.36,
+                96.69,
+                104.02,
+                111.35,
+                120.69,
+                128.02,
+                135.35,
+                142.68,
+                150.03,
+                157.36,
+                166.44
+              ],
+              "range_heights_mm": [
+                6.61,
+                4.76
+              ],
+              "font_pt": 12,
+              "line_height_mm": null,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h2",
+              "text": "705 مريض فقط يستخدمون حقن إنقاص الوزن عبر هيئة الخدمات الصحية الوطنية في اسكتلندا",
+              "box_mm": {
+                "left": 14,
+                "top": 38,
+                "right": 137,
+                "bottom": 56.76,
+                "width": 123,
+                "height": 18.76
+              },
+              "text_bottom_mm": 56.9,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 37.73,
+              "line_tops_mm": [
+                37.74,
+                47.11
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 3,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أظهر تحقيق لهيئة BBC أن 705 مرضى تلقوا حقن إنقاص الوزن عبر هيئة الخدمات الصحية الوطنية في اسكتلندا حتى سبتمبر 2026، رغم اعتماد Mounjaro لهذا الغرض منذ 2023 وWegovy منذ 2024. وتقدم خمس جهات صحية العلاج ضمن مشروعات تجريبية محدودة، فيما لا تصفه تسع جهات أخرى بأنه وصف روتيني لإنقاص الوزن.",
+              "box_mm": {
+                "left": 14,
+                "top": 59.75,
+                "right": 137,
+                "bottom": 118.43,
+                "width": 123,
+                "height": 58.67
+              },
+              "text_bottom_mm": 117.97,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 60.02,
+              "line_tops_mm": [
+                60.02,
+                67.35,
+                74.68,
+                82.03,
+                89.36,
+                96.69,
+                104.02,
+                111.35
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "يُصنَّف ثلث سكان اسكتلندا ضمن السمنة، المرتبطة بمضاعفات منها أمراض القلب والأوعية الدموية والسرطان والسكري. وتثبط حقن الببتيد الشبيه بالغلوكاغون-1 الشهية لكنها ليست مناسبة للجميع وقد تسبب آثاراً جانبية. وقالت الحكومة الاسكتلندية إن إتاحة الأدوية من مسؤولية الجهات الصحية الفردية، وفق إدخال تدريجي يستند إلى مؤشر كتلة الجسم والحالات المرتبطة بالسمنة.",
+              "box_mm": {
+                "left": 14,
+                "top": 120.42,
+                "right": 137,
+                "bottom": 164.43,
+                "width": 123,
+                "height": 44
+              },
+              "text_bottom_mm": 163.97,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 120.69,
+              "line_tops_mm": [
+                120.69,
+                128.02,
+                135.35,
+                142.68,
+                150.03,
+                157.36
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.source",
+              "text": "المصدر: BBC News",
+              "box_mm": {
+                "left": 14,
+                "top": 166.42,
+                "right": 137,
+                "bottom": 171.19,
+                "width": 123,
+                "height": 4.76
+              },
+              "text_bottom_mm": 171.19,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 166.42,
+              "line_tops_mm": [
+                166.44
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.76,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-section-1",
+          "box_mm": {
+            "left": 184.67,
+            "top": 224.52,
+            "right": 265,
+            "bottom": 271.22,
+            "width": 80.33,
+            "height": 46.71
+          },
+          "content_bottom_mm": 268.23,
+          "needed_height_mm": 43.71,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "رقم يهمك",
+              "box_mm": {
+                "left": 187.66,
+                "top": 227.51,
+                "right": 262,
+                "bottom": 236.89,
+                "width": 74.34,
+                "height": 9.38
+              },
+              "text_bottom_mm": 237.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 227.25,
+              "line_tops_mm": [
+                227.24
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أكثر من 2.8 مليون حياة سنوياً — هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط.",
+              "box_mm": {
+                "left": 187.66,
+                "top": 238.89,
+                "right": 262,
+                "bottom": 268.23,
+                "width": 74.34,
+                "height": 29.34
+              },
+              "text_bottom_mm": 267.77,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 239.15,
+              "line_tops_mm": [
+                239.14,
+                246.5,
+                253.83,
+                261.16
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "رقم يهمك",
+              "box_mm": {
+                "left": 187.66,
+                "top": 227.51,
+                "right": 262,
+                "bottom": 236.89,
+                "width": 74.34,
+                "height": 9.38
+              },
+              "text_bottom_mm": 237.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 227.25,
+              "line_tops_mm": [
+                227.24
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أكثر من 2.8 مليون حياة سنوياً — هذا هو عدد الوفيات السنوية التي تعزوها منظمة الصحة العالمية إلى الأمراض غير السارية في إقليم شرق المتوسط.",
+              "box_mm": {
+                "left": 187.66,
+                "top": 238.89,
+                "right": 262,
+                "bottom": 268.23,
+                "width": 74.34,
+                "height": 29.34
+              },
+              "text_bottom_mm": 267.77,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 239.15,
+              "line_tops_mm": [
+                239.14,
+                246.5,
+                253.83,
+                261.16
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-section-2",
+          "box_mm": {
+            "left": 99.33,
+            "top": 224.52,
+            "right": 179.67,
+            "bottom": 279.9,
+            "width": 80.33,
+            "height": 55.38
+          },
+          "content_bottom_mm": 271.05,
+          "needed_height_mm": 46.53,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 8.85,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "دراسة على الماشي",
+              "box_mm": {
+                "left": 99.33,
+                "top": 224.52,
+                "right": 179.67,
+                "bottom": 233.9,
+                "width": 80.33,
+                "height": 9.38
+              },
+              "text_bottom_mm": 234.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 224.25,
+              "line_tops_mm": [
+                224.25
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 235.89,
+                "right": 179.67,
+                "bottom": 265.23,
+                "width": 80.33,
+                "height": 29.34
+              },
+              "text_bottom_mm": 264.77,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 236.16,
+              "line_tops_mm": [
+                236.15,
+                243.48,
+                250.84,
+                258.17
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: BBC News",
+              "box_mm": {
+                "left": 153.88,
+                "top": 266.29,
+                "right": 179.67,
+                "bottom": 271.05,
+                "width": 25.79,
+                "height": 4.76
+              },
+              "text_bottom_mm": 271.05,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 266.29,
+              "line_tops_mm": [
+                266.29
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.76,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "دراسة على الماشي",
+              "box_mm": {
+                "left": 99.33,
+                "top": 224.52,
+                "right": 179.67,
+                "bottom": 233.9,
+                "width": 80.33,
+                "height": 9.38
+              },
+              "text_bottom_mm": 234.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 224.25,
+              "line_tops_mm": [
+                224.25
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "أظهرت دراسة لدى 122 طفلاً في العناية المركزة بلندن أن اختبار التسلسل الميتاجينومي في اليوم نفسه كشف كائنات لم ترصدها الفحوص الروتينية وأثر في قرارات الأدوية في ربع الحالات.",
+              "box_mm": {
+                "left": 99.33,
+                "top": 235.89,
+                "right": 179.67,
+                "bottom": 265.23,
+                "width": 80.33,
+                "height": 29.34
+              },
+              "text_bottom_mm": 264.77,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 236.16,
+              "line_tops_mm": [
+                236.15,
+                243.48,
+                250.84,
+                258.17
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "small.source",
+              "text": "المصدر: BBC News",
+              "box_mm": {
+                "left": 153.88,
+                "top": 266.29,
+                "right": 179.67,
+                "bottom": 271.05,
+                "width": 25.79,
+                "height": 4.76
+              },
+              "text_bottom_mm": 271.05,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 266.29,
+              "line_tops_mm": [
+                266.29
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.76,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 2,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-section-3",
+          "box_mm": {
+            "left": 14,
+            "top": 224.52,
+            "right": 94.34,
+            "bottom": 279.9,
+            "width": 80.34,
+            "height": 55.38
+          },
+          "content_bottom_mm": 279.9,
+          "needed_height_mm": 55.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "معلومة طبية",
+              "box_mm": {
+                "left": 14,
+                "top": 224.52,
+                "right": 94.34,
+                "bottom": 233.9,
+                "width": 80.34,
+                "height": 9.38
+              },
+              "text_bottom_mm": 234.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 224.25,
+              "line_tops_mm": [
+                224.25
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "الحصبة مرض شديد العدوى، والوقاية الأكثر فاعلية منه هي التطعيم. توصي منظمة الصحة العالمية بجرعتين من لقاح الحصبة لضمان المناعة والحد من الفاشيات؛ لا تكفي الجرعة الأولى لتوليد المناعة لدى الجميع. المصدر: منظمة الصحة العالمية",
+              "box_mm": {
+                "left": 14,
+                "top": 235.89,
+                "right": 94.34,
+                "bottom": 279.9,
+                "width": 80.34,
+                "height": 44
+              },
+              "text_bottom_mm": 279.44,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 236.16,
+              "line_tops_mm": [
+                236.15,
+                243.48,
+                250.84,
+                258.17,
+                265.5,
+                272.83
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "معلومة طبية",
+              "box_mm": {
+                "left": 14,
+                "top": 224.52,
+                "right": 94.34,
+                "bottom": 233.9,
+                "width": 80.34,
+                "height": 9.38
+              },
+              "text_bottom_mm": 234.04,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 224.25,
+              "line_tops_mm": [
+                224.25
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "الحصبة مرض شديد العدوى، والوقاية الأكثر فاعلية منه هي التطعيم. توصي منظمة الصحة العالمية بجرعتين من لقاح الحصبة لضمان المناعة والحد من الفاشيات؛ لا تكفي الجرعة الأولى لتوليد المناعة لدى الجميع. المصدر: منظمة الصحة العالمية",
+              "box_mm": {
+                "left": 14,
+                "top": 235.89,
+                "right": 94.34,
+                "bottom": 279.9,
+                "width": 80.34,
+                "height": 44
+              },
+              "text_bottom_mm": 279.44,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 236.16,
+              "line_tops_mm": [
+                236.15,
+                243.48,
+                250.84,
+                258.17,
+                265.5,
+                272.83
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-section-4",
+          "box_mm": {
+            "left": 142,
+            "top": 284.89,
+            "right": 265,
+            "bottom": 346.27,
+            "width": 123,
+            "height": 61.38
+          },
+          "content_bottom_mm": 343.27,
+          "needed_height_mm": 58.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "نصيحة موسمية",
+              "box_mm": {
+                "left": 145,
+                "top": 287.89,
+                "right": 262,
+                "bottom": 297.27,
+                "width": 117.01,
+                "height": 9.38
+              },
+              "text_bottom_mm": 297.42,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 287.63,
+              "line_tops_mm": [
+                287.62
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "مع بدء موسم العدوى التنفسية، احجز لقاح الإنفلونزا الموسمية، خصوصاً للحامل، ومن تجاوزوا 50 عاماً، والأطفال من 6 أشهر إلى 5 سنوات، وذوي الأمراض المزمنة أو ضعف المناعة، والعاملين الصحيين. تساعد التهوية الجيدة وغسل اليدين والبقاء في المنزل عند المرض على تقليل انتقال العدوى. المصدر: وزارة الصحة السعودية ومنظمة الصحة العالمية",
+              "box_mm": {
+                "left": 145,
+                "top": 299.27,
+                "right": 262,
+                "bottom": 343.27,
+                "width": 117.01,
+                "height": 44
+              },
+              "text_bottom_mm": 342.82,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 299.53,
+              "line_tops_mm": [
+                299.52,
+                306.88,
+                314.21,
+                321.53,
+                328.86,
+                336.19
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "نصيحة موسمية",
+              "box_mm": {
+                "left": 145,
+                "top": 287.89,
+                "right": 262,
+                "bottom": 297.27,
+                "width": 117.01,
+                "height": 9.38
+              },
+              "text_bottom_mm": 297.42,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 287.63,
+              "line_tops_mm": [
+                287.62
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "مع بدء موسم العدوى التنفسية، احجز لقاح الإنفلونزا الموسمية، خصوصاً للحامل، ومن تجاوزوا 50 عاماً، والأطفال من 6 أشهر إلى 5 سنوات، وذوي الأمراض المزمنة أو ضعف المناعة، والعاملين الصحيين. تساعد التهوية الجيدة وغسل اليدين والبقاء في المنزل عند المرض على تقليل انتقال العدوى. المصدر: وزارة الصحة السعودية ومنظمة الصحة العالمية",
+              "box_mm": {
+                "left": 145,
+                "top": 299.27,
+                "right": 262,
+                "bottom": 343.27,
+                "width": 117.01,
+                "height": 44
+              },
+              "text_bottom_mm": 342.82,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 299.53,
+              "line_tops_mm": [
+                299.52,
+                306.88,
+                314.21,
+                321.53,
+                328.86,
+                336.19
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-section-5",
+          "box_mm": {
+            "left": 14,
+            "top": 284.89,
+            "right": 137,
+            "bottom": 331.6,
+            "width": 123,
+            "height": 46.71
+          },
+          "content_bottom_mm": 328.6,
+          "needed_height_mm": 43.71,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "h3",
+              "text": "في مثل هذا الأسبوع",
+              "box_mm": {
+                "left": 17,
+                "top": 287.89,
+                "right": 134,
+                "bottom": 297.27,
+                "width": 117.01,
+                "height": 9.38
+              },
+              "text_bottom_mm": 297.42,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 287.63,
+              "line_tops_mm": [
+                287.62
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "في 15 أكتوبر من كل عام يُحتفل باليوم العالمي لغسل اليدين. غسل اليدين بالماء والصابون، خاصة قبل إعداد الطعام أو تناوله وبعد استخدام دورة المياه، إجراء بسيط يساعد على الحد من انتقال العدوى. المصدر: منظمة الصحة العالمية واليونيسف",
+              "box_mm": {
+                "left": 17,
+                "top": 299.27,
+                "right": 134,
+                "bottom": 328.6,
+                "width": 117.01,
+                "height": 29.34
+              },
+              "text_bottom_mm": 328.15,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 299.53,
+              "line_tops_mm": [
+                299.52,
+                306.88,
+                314.21,
+                321.53
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "h3",
+              "text": "في مثل هذا الأسبوع",
+              "box_mm": {
+                "left": 17,
+                "top": 287.89,
+                "right": 134,
+                "bottom": 297.27,
+                "width": 117.01,
+                "height": 9.38
+              },
+              "text_bottom_mm": 297.42,
+              "text_overflow_bottom_mm": 0.14,
+              "text_top_mm": 287.63,
+              "line_tops_mm": [
+                287.62
+              ],
+              "range_heights_mm": [
+                9.79
+              ],
+              "font_pt": 19,
+              "line_height_mm": 9.38,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 2,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p",
+              "text": "في 15 أكتوبر من كل عام يُحتفل باليوم العالمي لغسل اليدين. غسل اليدين بالماء والصابون، خاصة قبل إعداد الطعام أو تناوله وبعد استخدام دورة المياه، إجراء بسيط يساعد على الحد من انتقال العدوى. المصدر: منظمة الصحة العالمية واليونيسف",
+              "box_mm": {
+                "left": 17,
+                "top": 299.27,
+                "right": 134,
+                "bottom": 328.6,
+                "width": 117.01,
+                "height": 29.34
+              },
+              "text_bottom_mm": 328.15,
+              "text_overflow_bottom_mm": 0,
+              "text_top_mm": 299.53,
+              "line_tops_mm": [
+                299.52,
+                306.88,
+                314.21,
+                321.53
+              ],
+              "range_heights_mm": [
+                6.61
+              ],
+              "font_pt": 13,
+              "line_height_mm": 7.34,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        },
+        {
+          "slot": "B-footer",
+          "box_mm": {
+            "left": 14,
+            "top": 409.99,
+            "right": 265,
+            "bottom": 417.99,
+            "width": 251,
+            "height": 8
+          },
+          "content_bottom_mm": 416.75,
+          "needed_height_mm": 6.76,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 1.24,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0,
+          "children": [
+            {
+              "element": "p.disclaimer",
+              "text": "هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.",
+              "box_mm": {
+                "left": 195.82,
+                "top": 412.25,
+                "right": 265,
+                "bottom": 416.7,
+                "width": 69.18,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.75,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.99,
+              "line_tops_mm": [
+                412
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.page-number",
+              "text": "2",
+              "box_mm": {
+                "left": 14,
+                "top": 412.25,
+                "right": 16.01,
+                "bottom": 416.7,
+                "width": 2.01,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.75,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.99,
+              "line_tops_mm": [
+                412
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ],
+          "leaves": [
+            {
+              "element": "p.disclaimer",
+              "text": "هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.",
+              "box_mm": {
+                "left": 195.82,
+                "top": 412.25,
+                "right": 265,
+                "bottom": 416.7,
+                "width": 69.18,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.75,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.99,
+              "line_tops_mm": [
+                412
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            },
+            {
+              "element": "p.page-number",
+              "text": "2",
+              "box_mm": {
+                "left": 14,
+                "top": 412.25,
+                "right": 16.01,
+                "bottom": 416.7,
+                "width": 2.01,
+                "height": 4.44
+              },
+              "text_bottom_mm": 416.75,
+              "text_overflow_bottom_mm": 0.05,
+              "text_top_mm": 411.99,
+              "line_tops_mm": [
+                412
+              ],
+              "range_heights_mm": [
+                4.76
+              ],
+              "font_pt": 9,
+              "line_height_mm": 4.45,
+              "font_family": "\"Print Digits\", \"Print Text\"",
+              "font_weight": "600",
+              "column_count": "auto",
+              "margin_top_mm": 0,
+              "margin_bottom_mm": 0,
+              "padding_top_mm": 0,
+              "padding_bottom_mm": 0,
+              "float": "none"
+            }
+          ]
+        }
+      ],
+      "grids": [
+        {
+          "element": "section.sheet.back",
+          "box_mm": {
+            "left": 0,
+            "top": 0,
+            "right": 279,
+            "bottom": 432,
+            "width": 279,
+            "height": 432
+          },
+          "rows_mm": [
+            18,
+            162,
+            198,
+            8
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 6,
+          "children": [
+            {
+              "element": "header.back-head",
+              "slot": "B-masthead",
+              "box_mm": {
+                "left": 14,
+                "top": 14,
+                "right": 265,
+                "bottom": 32,
+                "width": 251,
+                "height": 18
+              }
+            },
+            {
+              "element": "article.back-main",
+              "slot": "B-main",
+              "box_mm": {
+                "left": 142,
+                "top": 38,
+                "right": 265,
+                "bottom": 200,
+                "width": 123,
+                "height": 162
+              }
+            },
+            {
+              "element": "article.back-support",
+              "slot": "B-support",
+              "box_mm": {
+                "left": 14,
+                "top": 38,
+                "right": 137,
+                "bottom": 200,
+                "width": 123,
+                "height": 162
+              }
+            },
+            {
+              "element": "section.knowledge.sixcol",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 205.99,
+                "right": 265,
+                "bottom": 403.99,
+                "width": 251,
+                "height": 198
+              }
+            },
+            {
+              "element": "footer.footer",
+              "slot": "B-footer",
+              "box_mm": {
+                "left": 14,
+                "top": 409.99,
+                "right": 265,
+                "bottom": 417.99,
+                "width": 251,
+                "height": 8
+              }
+            }
+          ]
+        },
+        {
+          "element": "section.knowledge.sixcol",
+          "box_mm": {
+            "left": 14,
+            "top": 205.99,
+            "right": 265,
+            "bottom": 403.99,
+            "width": 251,
+            "height": 198
+          },
+          "rows_mm": [
+            10,
+            55.38,
+            119.1
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 5,
+          "children": [
+            {
+              "element": "h2.section-title",
+              "slot": null,
+              "box_mm": {
+                "left": 14,
+                "top": 209.52,
+                "right": 265,
+                "bottom": 219.52,
+                "width": 251,
+                "height": 10
+              }
+            },
+            {
+              "element": "section.knowledge-item.number",
+              "slot": "B-section-1",
+              "box_mm": {
+                "left": 184.67,
+                "top": 224.52,
+                "right": 265,
+                "bottom": 271.22,
+                "width": 80.33,
+                "height": 46.71
+              }
+            },
+            {
+              "element": "section.knowledge-item.study",
+              "slot": "B-section-2",
+              "box_mm": {
+                "left": 99.33,
+                "top": 224.52,
+                "right": 179.67,
+                "bottom": 279.9,
+                "width": 80.33,
+                "height": 55.38
+              }
+            },
+            {
+              "element": "section.knowledge-item",
+              "slot": "B-section-3",
+              "box_mm": {
+                "left": 14,
+                "top": 224.52,
+                "right": 94.34,
+                "bottom": 279.9,
+                "width": 80.34,
+                "height": 55.38
+              }
+            },
+            {
+              "element": "section.knowledge-item.seasonal",
+              "slot": "B-section-4",
+              "box_mm": {
+                "left": 142,
+                "top": 284.89,
+                "right": 265,
+                "bottom": 346.27,
+                "width": 123,
+                "height": 61.38
+              }
+            },
+            {
+              "element": "section.knowledge-item.history",
+              "slot": "B-section-5",
+              "box_mm": {
+                "left": 14,
+                "top": 284.89,
+                "right": 137,
+                "bottom": 331.6,
+                "width": 123,
+                "height": 46.71
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "images": [
+    {
+      "element": "img.logo",
+      "alt": "رادار صحة",
+      "intrinsic_px": [
+        734,
+        235
+      ],
+      "placed_mm": [
+        99,
+        31.69
+      ],
+      "fit": "fill",
+      "background": "rgb(3, 18, 28)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        123,
+        69.22
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        49.2,
+        27.69
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        59,
+        33.2
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    }
+  ],
+  "font_metrics": [
+    {
+      "element": "p",
+      "font_pt": 15,
+      "line_height_mm": 8.73,
+      "font_ascent_mm": 5.56,
+      "font_descent_mm": 2.12,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.34,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.34,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p.source",
+      "font_pt": 9,
+      "line_height_mm": 4.76,
+      "font_ascent_mm": 3.44,
+      "font_descent_mm": 1.32,
+      "actual_ascent_mm": 2.38,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 15.999975000000001,
+      "line_height_mm": 7.9,
+      "font_ascent_mm": 5.82,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.11,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 15.999975000000001,
+      "line_height_mm": 7.9,
+      "font_ascent_mm": 5.82,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.11,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 15.999975000000001,
+      "line_height_mm": 7.9,
+      "font_ascent_mm": 5.82,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.11,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 15.999975000000001,
+      "line_height_mm": 7.9,
+      "font_ascent_mm": 5.82,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.11,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 15.999975000000001,
+      "line_height_mm": 7.9,
+      "font_ascent_mm": 5.82,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 3.97,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "p",
+      "font_pt": 12.999975000000001,
+      "line_height_mm": 7.11,
+      "font_ascent_mm": 4.76,
+      "font_descent_mm": 1.85,
+      "actual_ascent_mm": 3.44,
+      "actual_descent_mm": 0
+    },
+    {
+      "element": "h3",
+      "font_pt": 17.000025,
+      "line_height_mm": null,
+      "font_ascent_mm": 6.35,
+      "font_descent_mm": 2.38,
+      "actual_ascent_mm": 4.23,
+      "actual_descent_mm": 0
+    }
+  ],
+  "validation_errors": [],
+  "used_fonts_custom": {
+    "thmanyah sans": true,
+    "Arsenica Arabic Antiqua Trial DemiBd": true
+  },
+  "source_sha256": {
+    "deployment/print-weekly/issue.json": "1f3b2419267b5ab487c6aa91df5cb2fe84bc96f5f898e2c5bb5176b9fca10792",
+    "deployment/print-weekly/prototype.html": "b76198b8047ff91e4fcff79c9981feab3401c2c4317bfb581b4a0b66ccc3964a",
+    "tests/newsletter/check_print_weekly.py": "c2a2cadc0859acf691d35d30c454a484d0cc509bd70b4b6c49cd3bb6327fde40",
+    "backend/newsletter/editorial.py": "cb6424d2e67a710dac7b64eb7f3f6c0eaaabf8cb603234eb7f2197c34d0b02f6",
+    "backend/newsletter/editorial-medical.json": "28793b0d9008b26962aa9a91430f03dc8efdc74655ed32774a66c570877a92e2",
+    "backend/newsletter/editorial-numbers.json": "95747fdbc09b3ac4eff9e21635b2bdfffaa2eb66077e2929ac35bc3c47f8b507",
+    "docs/brand/seharadar-logo-horizontal-dark.png": "7208cc57d274d8059435cb5041be45be8e7557c07382d9ab9d66d1c2154c858f",
+    "deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf": "f24fd11ba5e758aaab1743628dce187463c75acc4c23fd13517d8805f5ba0918",
+    "deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2": "90f7c5b4c796e102eee70e20a9346fe680c8bfe38289932b5e94290d9f150fb7",
+    "deployment/print-weekly/assets/article-02.png": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
+    "deployment/print-weekly/assets/article-01.png": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
+    "deployment/print-weekly/assets/article-10.png": "26b0adec0c52b98a8268928bea7ba83cd71d2df281b7b820f35ac0a563a8d80c"
+  },
+  "final_layout_ids": {
+    "lead": "article-02",
+    "back_main": "article-01",
+    "back_support": "article-10"
+  },
+  "logo_dark_bytes_verified": true
+}

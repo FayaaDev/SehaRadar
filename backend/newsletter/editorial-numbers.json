@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "digits": "0123456789",
+  "thousands_separator": ",",
+  "rules": [
+    "Use Western digits 0-9. Group integer quantities in threes with commas, including quantities originally grouped with spaces.",
+    "Do not group years, dates, identifiers, model or trial names. Preserve decimal precision and decimal separators; never round or change values.",
+    "Write year ranges oldest first (2024-2025), isolated left-to-right in RTL text. Preserve full dates and identifiers.",
+    "When the response schema requires an exact copied figure, copy that figure verbatim; these formatting rules apply to prose, not IDs or URLs."
+  ],
+  "quantity_units": [
+    "حالة", "حالات", "إصابة", "إصابات", "وفاة", "وفيات",
+    "شخص", "شخصاً", "شخصًا", "أشخاص", "مريض", "مريضاً", "مريضًا", "مرضى",
+    "جرعة", "جرعات", "طفل", "طفلاً", "طفلًا", "أطفال",
+    "بالغ", "بالغاً", "بالغًا", "مشارك", "مشاركاً", "مشاركًا", "مشاركين",
+    "امرأة", "نساء", "رجل", "رجال", "دولار", "ريال", "جنيه",
+    "cases", "deaths", "people", "patients", "doses", "participants"
+  ],
+  "identifier_labels": ["ID", "رقم", "معرف", "معرّف", "رمز", "code", "ISBN", "ISSN", "NCT"]
+}

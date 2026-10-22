@@ -1,33 +1,54 @@
-# Review artifacts — physicalv2, week 41
+# Review artifacts — physical weekly, week 41
 
-Actual captured **MMWR week 41, 11–17 October 2026** redesign; not approved for
-publication/distribution. Replaces the Ministry-reference five-slot sample.
+**Layout exploration is ongoing; no layout has been selected or approved.**
+This directory contains the baseline prototype. See the
+[layout alternatives](layouts/README.md) for the different directions under review.
 
-- [Two-page PDF](prototype.pdf) — front then back, white 279 × 432 mm, 14 mm safe margins, zero bleed.
-- [Front](front.png), [back](back.png), [paired review](pair.png) — 120 dpi previews derived from the PDF.
-- [Standalone HTML](prototype.html) — embedded assets; screen-only review note/guides and scaling.
-- [Mechanical evidence](checks.json) — geometry, copy, fonts, image DPI, input hashes and 15 negative checks.
-- [Design, selection/capture provenance, exact CSS allocations and Docker reproduction](../../deployment/print-weekly/README.md).
+**Regenerated and verified on 2026-10-22** in the independent
+`epinews-physical-smoke` print job. Full renderer, self-check and final diagnostics
+passed; front/back/paired PNGs were opened and visually inspected.
 
-Final three articles: **02 front lead, 01 back main, 04 back support**, from the
-seeded four-article draw among five image-bearing candidates. Article 10 was
-excluded for fit with source JSON intact. The actual opening, all five highlights
-and six supporting sections survive uncondensed. Original 1672 × 941 images retain
-their AI-illustration labels, proportions and sharp rectangular edges, without
-crops or cards; placed DPI is approximately 256/529 (logo 188). Body is 13 pt.
+- [Two-page PDF](prototype.pdf) — front then back, 279 × 432 mm, 14 mm margins.
+- [Front](front.png), [back](back.png), [pair](pair.png) — PDF-derived 120 dpi previews.
+- [Standalone HTML](prototype.html) — embedded fonts/images, screen-only scaling.
+- [Mechanical evidence](checks.json) — generated checks and input hashes.
+- [Final diagnostic summary](diagnostic-summary.json) — measured allocations and zero validation errors.
+- [Source contract and isolated Docker commands](../../deployment/print-weekly/README.md).
+- [Review record](REVIEW.md) — current verification and historical independent verdict.
 
-Headers read «من 11 إلى 17 أكتوبر 2026». Plain-text article credits show their
-source only. Print font aliases map to existing Arsenica/Thmanyah; degraded alias/review-tint
-detector findings are advisory alongside actual font and print checks.
+The current baseline selects **02 front lead, 01 back main, 10 back support**.
+The saved paediatric study appears only in **«دراسة على الماشي»**, with a BBC
+credit; missing eligible evidence leaves an empty study body. Captured `issue.json`
+and raw assets remain unchanged. Shared editable medical/numeric dictionaries
+standardize rendered copy and are recorded with SHA-256 hashes.
 
-Correction regeneration and the fresh full isolated Docker check passed.
-The updated report records PDF size **10,671,213 bytes**. The corrective reviewer
-reopened all three previews and inspected the script and evidence without
-rerunning tests; checks use the isolated standalone Docker job.
+The centered banner now stacks large **41** above **2026**, with side date
+**«11 إلى 17 أكتوبر»** inside the masthead. Centered **«ملخص الاسبوع»** and a
+opening brief are followed by a full-width separator before the news. Every article/highlight/study credit
+starts with **«المصدر:»**; existing inline advice labels are preserved. The exact
+image caption **«رسم توضيحي مولّد بالذكاء الاصطناعي»** is omitted only in print;
+other captions, saved alt text and capture/image provenance remain intact.
+Other changes: natural-final-line justified prose, main rules at **206 mm** on
+both sides, page numbers, **«رصد الاسبوع»**, **«معرفة»**,
+**«رقم يهمك»**, and the exact disclaimer
+**«هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.»**
 
-Independent review initially returned **FIX**; the corrective verdict is
-**SHIP at prototype-presentation scope**, with attribution, date and cyan-panel
-spacing findings resolved. See [review evidence](REVIEW.md).
-Explicit user editorial approval and actual-printer
-**100% / Actual size, long-edge duplex** readability/orientation approval remain
-pending. Prototype SHIP is not distribution approval; Ghost integration remains gated.
+Paper, margins, fonts and original-image bytes remain unchanged. Back stories
+now have equal three-column widths, with uncropped floated images. Image DPI:
+**345.3 lead / 863.2 main / 719.8 support**, logo **188.3**.
+
+**Results:** 18 recorded positive checks, 45 negative mutations, five study
+scenarios; full self-check passed. Final diagnostics have zero validation errors.
+Two caption checks verify other captions and saved alt/capture preservation;
+mutations reject reintroducing the omitted label or changing alt text.
+Separators measure **205.982 / 205.995 mm**; front lead has **6.18 mm**, tightest
+brief **0.56 mm** remaining bottom space, back main **0.72 mm**. Chrome **153.0.8010.36** produced
+the **10,269,284-byte**, two-page PDF; both custom fonts are embedded and
+1440/390 px preview checks passed. Future copy changes require a fresh fit check.
+
+Print checks ran with `--no-deps`. A separate portless PostgreSQL and disposable
+editorial-check service in the same new project passed **56 editorial/digest tests**.
+The existing smoke project was untouched. Physical actual-size/long-edge-duplex
+approval remains pending; no commit or deployment was performed.
+
+![Revised front and back](pair.png)
