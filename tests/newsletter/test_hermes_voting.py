@@ -44,7 +44,7 @@ class Handler:
 
 
 class Filter:
-    def __init__(self, label):
+    def __init__(self, label="image-reply"):
         self.label = label
 
     def __and__(self, other):
@@ -80,7 +80,7 @@ def telegram_modules():
     telegram.InlineKeyboardButton, telegram.InlineKeyboardMarkup = Button, Markup
     ext = ModuleType("telegram.ext")
     ext.CommandHandler = ext.CallbackQueryHandler = ext.MessageHandler = Handler
-    ext.filters = NS(UpdateType=NS(MESSAGE=Filter("new-message")),
+    ext.filters = NS(UpdateType=NS(MESSAGE=Filter("new-message")), MessageFilter=Filter,
                      Regex=lambda pattern: Filter(("text", pattern)),
                      CaptionRegex=lambda pattern: Filter(("caption", pattern)))
     errors = ModuleType("telegram.error")
@@ -601,10 +601,11 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(handlers[0].args[0], "votes")
             self.assertEqual(handlers[1].args[0], "stats")
             self.assertEqual(handlers[2].kwargs, {"pattern": r"^seha_vote:"})
-            self.assertEqual(app.add_handler.call_count, 4)
-            self.assertEqual(handlers[3].args[0].label, ("and", "new-message", ("or",
+            self.assertEqual(app.add_handler.call_count, 5)
+            self.assertEqual(handlers[3].args[1].__name__, "image")
+            self.assertEqual(handlers[4].args[0].label, ("and", "new-message", ("or",
                 ("text", plugin.SOURCE_PATTERN), ("caption", plugin.SOURCE_PATTERN))))
-            self.assertEqual(handlers[3].args[1].__name__, "source")
+            self.assertEqual(handlers[4].args[1].__name__, "source")
             ctx.spawn_task.assert_called_once()
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()

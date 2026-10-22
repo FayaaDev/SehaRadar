@@ -29,6 +29,14 @@ from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, 
 from newsletter.services import ServiceError, SourceFreshnessError, require_fresh_source
 from newsletter.screening import check_relevance, relevance_configuration, RELEVANCE_VERSION, MIN_HEALTH_CONFIDENCE
 
+SOURCE_IMAGE_POLICIES = ("source-first-v1", "telegram-upload-v1")
+
+
+def source_image_caption(row):
+    if row.get("image_policy") == "telegram-upload-v1":
+        return "<br>".join(html.escape(row.get(key) or "") for key in ("caption", "credit") if row.get(key))
+    return "المصدر: " + html.escape(row["source_title"])
+
 
 def enabled():
     return os.getenv("GHOST_PUBLISHING_ENABLED", "false").lower() == "true"
@@ -250,7 +258,7 @@ def prepare_image(db, client, row, token):
     if row.get("source_image_rejected"):
         return True
     if row["generated_image"] is None:
-        if row.get("image_policy") == "source-first-v1":
+        if row.get("image_policy") in SOURCE_IMAGE_POLICIES:
             if row.get("source_image") is None:
                 # AI fallback waits for confirmed publication, including fast-track posts.
                 return True
@@ -280,7 +288,7 @@ def prepare_image(db, client, row, token):
         try:
             url = upload_image(client, row)
         except GhostError as exc:
-            if not (exc.definitive and row.get("image_policy") == "source-first-v1" and row.get("source_image") is not None):
+            if not (exc.definitive and row.get("image_policy") in SOURCE_IMAGE_POLICIES and row.get("source_image") is not None):
                 raise
             saved = db.execute("""UPDATE newsletter_publications SET source_image_rejected=true,
                 generated_image=NULL,image_mime=NULL,image_url=NULL
@@ -387,7 +395,7 @@ def finish(db, row, token, post):
             RETURNING previous.delivered_at,previous.ghost_status,previous.ghost_id,previous.published_revision""",
                    (row["story_id"], post["id"], post["url"], revision, token)).fetchone()
         if finished:
-            if row.get("image_policy") == "source-first-v1" and row.get("has_source_image") and row.get("image_url"):
+            if row.get("image_policy") in SOURCE_IMAGE_POLICIES and row.get("has_source_image") and row.get("image_url"):
                 db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
             if (row.get("delivered_at") is None and finished["delivered_at"] is None
                     and finished["ghost_id"] is None and finished["published_revision"] == 0
@@ -470,7 +478,8 @@ def process_publication(story_id=None):
                         raise GhostError("Fast-track managed identity is not published; inspect Ghost, existing identities are never recreated")
                     finish(db, row, token, post)
                     return True
-                job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
+                job = db.execute("""SELECT j.*,i.caption,i.credit FROM newsletter_jobs j
+                    LEFT JOIN newsletter_fast_track_images i ON i.job_id=j.id WHERE j.id=%s""", (row["job_id"],)).fetchone()
                 source_policy = job["assessment_policy"] == source_assessment.POLICY
                 if not fast_track and not source_policy and hold_legacy_delivery(db, row, token):
                     return True
@@ -561,7 +570,8 @@ def process_publication(story_id=None):
                 row.update(story)
                 row.update({key: job[key] for key in
                             ("image_policy", "source_image", "source_image_mime", "source_image_url")})
-                if (not fast_track or row["image_policy"] == "source-first-v1") and not prepare_image(db, client, row, token):
+                row.update(caption=job.get("caption"), credit=job.get("credit"))
+                if (not fast_track or row["image_policy"] in SOURCE_IMAGE_POLICIES) and not prepare_image(db, client, row, token):
                     return True
                 # Persist exactly which revision is sent before crossing the HTTP boundary.
                 # Lock snapshot then outbox before recording the creation barrier.
@@ -613,11 +623,11 @@ def process_publication(story_id=None):
                     tags.append({"name": topic})
                 payload = {"title": row["headline"], "html": "<!--kg-card-begin: html-->" + content + "<!--kg-card-end: html-->",
                            "status": row["ghost_status"], "visibility": "public", "tags": tags}
-                if row["image_url"] and (not fast_track or row["image_policy"] == "source-first-v1"):
-                    source_image = row["image_policy"] == "source-first-v1" and row["source_image"] is not None
+                if row["image_url"] and (not fast_track or row["image_policy"] in SOURCE_IMAGE_POLICIES):
+                    source_image = row["image_policy"] in SOURCE_IMAGE_POLICIES and row["source_image"] is not None
                     payload.update(feature_image=row["image_url"],
                                    feature_image_alt=(row["headline"] if source_image else ILLUSTRATION_LABEL + ": " + row["headline"])[:191],
-                                   feature_image_caption=("المصدر: " + html.escape(row["source_title"]) if source_image
+                                   feature_image_caption=(source_image_caption(row) if source_image
                                                           else ILLUSTRATION_LABEL))
                 mutation_attempted = True
                 posts = request(client, "POST", "",
@@ -651,7 +661,12 @@ def process_publication(story_id=None):
 
 
 def process_published_image(story_id=None):
-    """One optional AI attempt after publication; never change a draft or editor image."""
+    """Attach saved uploads or one optional AI image, preserving known image ownership.
+
+    An all-null native removal without our image checkpoints is indistinguishable
+    from never having an image. Ghost's include=post_revisions is not a complete
+    history: revisions are sampled and pruned to 25 in the pinned Ghost version.
+    """
     if not enabled() or configuration_error():
         return False
     from newsletter.digest import GhostText
@@ -659,9 +674,11 @@ def process_published_image(story_id=None):
         if not db.execute("SELECT pg_try_advisory_lock(710306) AS locked").fetchone()["locked"]:
             return False
         # ponytail: scan delivered prospective posts each poll; batch by check time if volume grows.
-        rows = db.execute("""SELECT p.* FROM newsletter_publications p
+        rows = db.execute("""SELECT p.*,j.image_policy,j.source_image,j.source_image_mime,i.caption,i.credit
+            FROM newsletter_publications p
             JOIN newsletter_stories s ON s.id=p.story_id JOIN newsletter_jobs j ON j.id=s.job_id
-            WHERE j.image_policy='source-first-v1' AND p.delivered_at IS NOT NULL
+            LEFT JOIN newsletter_fast_track_images i ON i.job_id=j.id
+            WHERE j.image_policy IN ('source-first-v1','telegram-upload-v1') AND p.delivered_at IS NOT NULL
             AND p.status='published' AND NOT p.image_completed
             AND NOT EXISTS (SELECT 1 FROM newsletter_draft_actions a
                 WHERE a.ghost_post_id=p.ghost_id AND a.action='delete')
@@ -684,20 +701,30 @@ def process_published_image(story_id=None):
                     if post.get("feature_image"):
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                         continue
+                    uploaded = row.get("image_policy") == "telegram-upload-v1"
+                    if uploaded and (row["source_image_rejected"] or post.get("feature_image_alt")
+                                     or post.get("feature_image_caption")):
+                        db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
+                        continue
                     if row["generated_image"] is None:
-                        if row["image_attempted"]:
-                            # A crash/lost provider result must not buy another image.
-                            db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
-                            continue
-                        parser = GhostText()
-                        parser.feed(post["html"])
-                        db.execute("UPDATE newsletter_publications SET image_attempted=true WHERE story_id=%s", (row["story_id"],))
-                        try:
-                            data, mime = generate_image(client, {"headline": post["title"], "body": "".join(parser.parts)})
-                        except ServiceError:
-                            db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
-                            logging.warning("Optional published illustration unavailable; leaving article without an image")
-                            return True
+                        if uploaded:
+                            if row["source_image"] is None:
+                                continue
+                            data, mime = bytes(row["source_image"]), row["source_image_mime"]
+                        else:
+                            if row["image_attempted"]:
+                                # A crash/lost provider result must not buy another image.
+                                db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
+                                continue
+                            parser = GhostText()
+                            parser.feed(post["html"])
+                            db.execute("UPDATE newsletter_publications SET image_attempted=true WHERE story_id=%s", (row["story_id"],))
+                            try:
+                                data, mime = generate_image(client, {"headline": post["title"], "body": "".join(parser.parts)})
+                            except ServiceError:
+                                db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
+                                logging.warning("Optional published illustration unavailable; leaving article without an image")
+                                return True
                         db.execute("UPDATE newsletter_publications SET generated_image=%s,image_mime=%s WHERE story_id=%s",
                                    (data, mime, row["story_id"]))
                         row.update(generated_image=data, image_mime=mime)
@@ -707,6 +734,9 @@ def process_published_image(story_id=None):
                     # Refetch after slow generation: never replace an editor's intervening image.
                     current = lookup(client, row)
                     if current is None or current.get("feature_image"):
+                        db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
+                        return True
+                    if uploaded and (current.get("feature_image_alt") or current.get("feature_image_caption")):
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                         return True
                     if current.get("status") != "published" or current["updated_at"] != post["updated_at"]:
@@ -723,8 +753,8 @@ def process_published_image(story_id=None):
                     db.execute("UPDATE newsletter_publications SET image_mutation_pending=true WHERE story_id=%s", (row["story_id"],))
                     request(client, "PUT", current["id"] + "/", json={"posts": [{
                         "updated_at": current["updated_at"], "feature_image": validate_image_url(row["image_url"]),
-                        "feature_image_alt": (ILLUSTRATION_LABEL + ": " + current["title"])[:191],
-                        "feature_image_caption": ILLUSTRATION_LABEL}]})
+                        "feature_image_alt": (current["title"] if uploaded else ILLUSTRATION_LABEL + ": " + current["title"])[:191],
+                        "feature_image_caption": source_image_caption(row) if uploaded else ILLUSTRATION_LABEL}]})
                     db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                     return True
                 except ServiceError:

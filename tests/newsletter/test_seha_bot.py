@@ -1,15 +1,261 @@
 """Acquisition-contract regressions using the existing offline native plugin harness."""
 import asyncio
+import base64
 import copy
+import hashlib
+from io import BytesIO
 import sqlite3
 import unittest
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
+from urllib.error import HTTPError
 
 import test_hermes_voting as harness
 
 
 plugin = harness.plugin
+
+
+class ReplyImagePluginTests(unittest.IsolatedAsyncioTestCase):
+    setUp = harness.FastTrackTests.setUp
+    rows = harness.FastTrackTests.rows
+    ready = harness.FastTrackTests.ready
+
+    async def prepare(self, *, photo=True, source_state="downloading"):
+        self.message.text, self.message.caption = None, "#source"
+        self.message.document = NS(file_id="source-file", file_name="report.md", file_size=100)
+        await self.voting.source(self.update, self.context)
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE source_intake SET state=?", (source_state,))
+        self.source = copy.copy(self.message)
+        self.message.message_id = 18
+        self.message.reply_to_message = self.source
+        self.message.caption = None  # No hashtag or caption needed on the image.
+        self.raw = b"\xff\xd8\xffsynthetic-jpeg"
+        small = NS(file_id="small", file_size=5)
+        large = NS(file_id="large", file_size=len(self.raw))
+        self.message.photo = [small, large] if photo else []
+        self.message.document = None if photo else NS(file_id="original", file_size=len(self.raw),
+                                                     file_name="photo.png", mime_type="image/png")
+
+        async def download(output, **kwargs):
+            output.write(self.raw)
+
+        self.file = NS(file_size=len(self.raw), download_to_memory=AsyncMock(side_effect=download))
+        self.bot.get_file = AsyncMock(return_value=self.file)
+
+        async def request(method, path, payload):
+            self.calls.append((method, path, copy.deepcopy(payload)))
+            return {"job_id": 42, "message_id": payload["message_id"],
+                    "source_message_id": payload["source_message_id"],
+                    "image_sha256": hashlib.sha256(base64.b64decode(payload["image_base64"])).hexdigest(),
+                    "status": "accepted"}
+
+        self.request.side_effect = request
+
+    def restart(self):
+        harness.FastTrackTests.restart(self)
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE image_intake SET retry_at=0")
+
+    async def tick(self, active=lambda: True):
+        await self.voting.image_tick(self.bot, active)
+        await self.voting.source_deliver(self.bot, active)
+
+    async def test_largest_photo_durable_before_download_and_exact_payload(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.calls[0], ("POST", "/api/telegram/fast-track/image", {
+            "bot_id": 987, "telegram_chat_id": plugin.CHAT_ID, "telegram_user_id": 321,
+            "message_id": 18, "source_message_id": 17,
+            "image_base64": base64.b64encode(self.raw).decode(), "image_mime": "image/jpeg"}))
+        self.bot.get_file.assert_awaited_once_with("large", read_timeout=20, connect_timeout=10)
+        self.assertIn("لم يُؤكّد إرفاقها", self.bot.send_message.call_args.kwargs["text"])
+        self.assertEqual(self.bot.send_message.call_args.kwargs["reply_to_message_id"], 18)
+        self.message.photo[-1].file_id = "replacement"
+        await self.voting.image(self.update, self.context)
+        self.restart()
+        await self.tick()
+        self.assertEqual(len(self.calls), 1)
+        self.bot.send_message.assert_awaited_once()
+        self.assertEqual(self.rows("image_intake")[0]["file_id"], "large")
+
+    async def test_original_document_signature_overrides_mime_and_published_source(self):
+        await self.prepare(photo=False, source_state="done")
+        await self.voting.image(self.update, self.context)
+        await self.tick()
+        self.bot.get_file.assert_awaited_once_with("original", read_timeout=20, connect_timeout=10)
+        self.assertEqual(self.calls[0][2]["image_mime"], "image/jpeg")
+        self.assertEqual(self.rows("source_intake")[0]["state"], "done")
+
+    async def test_ambiguous_post_replays_identical_hash_without_download(self):
+        await self.prepare()
+        normal = self.request.side_effect
+        self.request.side_effect = ConnectionError("secret")
+        await self.voting.image(self.update, self.context)
+        await self.tick()
+        payload = copy.deepcopy(self.request.call_args.args[2])
+        self.assertEqual(self.rows("image_intake")[0]["state"], "pending")
+        self.restart()
+        self.request.side_effect = normal
+        await self.tick()
+        self.assertEqual(self.calls[0][2], payload)
+        self.bot.get_file.assert_awaited_once()
+        self.assertEqual(self.bot.send_message.await_count, 2)  # One deferred notice, one receipt.
+        self.assertNotIn("secret", str(self.bot.send_message.call_args_list))
+
+    async def test_only_exact_not_ready_conflict_retries(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        self.request.side_effect = plugin.BackendRejected(409, detail="Source attachment not ready")
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "pending")
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.bot.send_message.await_count, 1)
+        self.restart()
+        self.request.side_effect = plugin.BackendRejected(409, detail="Other conflict")
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "rejected")
+        count = self.request.await_count
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.request.await_count, count)
+
+    async def test_download_timeout_and_cancellation_resume(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        self.bot.get_file.side_effect = harness.TimedOut("secret")
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "downloading")
+        self.restart()
+        self.bot.get_file.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await self.tick()
+        self.restart()
+        self.bot.get_file.side_effect = None
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "done")
+
+    async def test_invalid_size_signature_and_bounded_download(self):
+        await self.prepare()
+        for index, kind in enumerate(("declared", "file", "overflow", "signature")):
+            self.message.message_id = 100 + index
+            self.message.photo[-1].file_size = plugin.IMAGE_FILE_BYTES + 1 if kind == "declared" else 10
+            self.file.file_size = plugin.IMAGE_FILE_BYTES + 1 if kind == "file" else 10
+            self.raw = b"x" * (plugin.IMAGE_FILE_BYTES + 1) if kind == "overflow" else b"not an image"
+            await self.voting.image(self.update, self.context)
+            await self.tick()
+            self.assertEqual(self.rows("image_intake")[-1]["state"], "rejected")
+        self.assertEqual(self.bot.get_file.await_count, 3)
+        self.request.assert_not_awaited()
+
+    async def test_actor_chat_edits_reply_and_durable_association(self):
+        await self.prepare()
+        for obj, name, invalid in ((self.actor, "is_bot", True), (self.message.chat, "id", -1),
+                (self.message, "edit_date", 1), (self.source, "caption", "ordinary"),
+                (self.source.document, "file_name", "other.pdf"), (self.source, "message_id", 999)):
+            original = getattr(obj, name)
+            setattr(obj, name, invalid)
+            await self.voting.image(self.update, self.context)
+            setattr(obj, name, original)
+        self.bot.get_chat_member.return_value = NS(status="left")
+        await self.voting.image(self.update, self.context)
+        self.bot.get_chat_member.return_value = NS(status="member")
+        self.update.message = None
+        await self.voting.image(self.update, self.context)
+        self.assertEqual(self.rows("image_intake"), [])
+        self.bot.get_file.assert_not_awaited()
+
+    async def test_preserved_and_strict_receipt_recovery(self):
+        await self.prepare()
+        normal = self.request.side_effect
+
+        async def malformed(*args):
+            return dict(await normal(*args), image_sha256="wrong")
+
+        self.request.side_effect = malformed
+        await self.voting.image(self.update, self.context)
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "pending")
+
+        async def preserved(*args):
+            return dict(await normal(*args), status="preserved")
+
+        self.request.side_effect = preserved
+        self.restart()
+        await self.tick()
+        self.assertIn("لم تُستبدل", self.bot.send_message.call_args.kwargs["text"])
+
+    async def test_auth_server_and_invalid_json_defer_but_permission_rejects(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        for error in (plugin.BackendRejected(401), plugin.BackendRejected(500), ValueError("invalid JSON")):
+            self.request.side_effect = error
+            self.restart()
+            await self.tick()
+            self.assertEqual(self.rows("image_intake")[0]["state"], "pending")
+        self.assertEqual(self.bot.send_message.await_count, 1)
+        self.request.side_effect = plugin.BackendRejected(403)
+        self.restart()
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "rejected")
+        self.assertIn("رفضت الخدمة", self.bot.send_message.call_args.kwargs["text"])
+
+    async def test_reply_send_ambiguity_never_resends_and_connection_guard(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        await self.tick(lambda: False)
+        self.bot.get_file.assert_not_awaited()
+        self.bot.send_message.side_effect = harness.TimedOut("secret")
+        await self.tick()
+        self.assertEqual(self.rows("source_replies")[0]["state"], "uncertain")
+        self.restart()
+        await self.tick()
+        self.bot.send_message.assert_awaited_once()
+        self.request.assert_awaited_once()
+
+    async def test_image_upload_413_is_terminal_with_one_too_large_notice(self):
+        await self.prepare()
+        await self.voting.image(self.update, self.context)
+        self.request.side_effect = plugin.BackendRejected(413)
+        await self.tick()
+        self.assertEqual(self.rows("image_intake")[0]["state"], "rejected")
+        text = self.bot.send_message.call_args.kwargs["text"]
+        self.assertIn("حجم طلب الصورة أكبر من الحد المسموح", text)
+        self.assertIn("10 ميبيبايت", text)
+        self.assertIn("توقّفت المحاولات", text)
+        self.assertNotIn("ستُعاد المحاولة", text)
+        await self.voting.image(self.update, self.context)
+        self.restart()
+        await self.tick()
+        self.request.assert_awaited_once()
+        self.bot.get_file.assert_awaited_once()
+        self.bot.send_message.assert_awaited_once()
+
+    def test_signature_parity_and_exact_size_limit(self):
+        for raw, mime in ((b"\x89PNG\r\n\x1a\n", "image/png"),
+                          (b"\xff\xd8\xff", "image/jpeg"), (b"RIFF1234WEBP", "image/webp")):
+            self.assertEqual(plugin.image_type(raw), mime)
+        with plugin.ImageFile() as output:
+            output.write(b"x" * plugin.IMAGE_FILE_BYTES)
+            with self.assertRaises(ValueError):
+                output.write(b"x")
+
+    def test_api_exposes_only_exact_retryable_image_detail(self):
+        api = plugin.API("https://seharadar.com", "dedicated-test-token")
+        for path, raw, expected in (("/api/telegram/fast-track/image", b'{"detail":"Source attachment not ready"}',
+                                    "Source attachment not ready"),
+                ("/api/telegram/fast-track/image", b'{"detail":"secret"}', None),
+                ("/api/telegram/fast-track/image", b'[]', None),
+                ("/api/telegram/fast-track", b'{"detail":"Source attachment not ready"}', None)):
+            opener = Mock()
+            opener.open.side_effect = HTTPError("https://seharadar.com", 409, "conflict", {}, BytesIO(raw))
+            with patch.object(plugin, "build_opener", return_value=opener), self.assertRaises(plugin.BackendRejected) as error:
+                api.request("POST", path, {})
+            self.assertEqual(error.exception.detail, expected)
 
 
 class AttachmentPluginTests(unittest.IsolatedAsyncioTestCase):

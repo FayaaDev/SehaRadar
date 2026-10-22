@@ -29,20 +29,28 @@ or recover recorded failed/retired acquisition jobs without capture, generation,
 story or active claim. Recovery preserves identity, provenance and attempt history;
 conflicting captures and unsafe jobs return 409.
 """
-from typing import Annotated
+import base64
+import binascii
+import hashlib
+import re
+from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from newsletter.articles import article_url
-from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, connect, record_event
+from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS, connect, record_event
 from newsletter.telegram_feedback import authorize, allowed_chat, private
+from newsletter.images import image_type
+from newsletter.services import ServiceError
 
 POLICY = "telegram-source-v1"
 PositiveId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 ChatId = Annotated[int, Field(strict=True, ge=-9223372036854775808, lt=0)]
 router = APIRouter(prefix="/api/telegram", dependencies=[Depends(authorize)])
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+UPLOAD_POLICY = "telegram-upload-v1"
 
 
 def normalize_url(value):
@@ -84,6 +92,97 @@ class Submission(BaseModel):
     def valid_url(cls, value):
         normalize_url(value)
         return value
+
+
+class ImageSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bot_id: PositiveId
+    telegram_user_id: PositiveId
+    telegram_chat_id: ChatId
+    message_id: PositiveId
+    source_message_id: PositiveId
+    image_base64: Annotated[str, StringConstraints(strict=True, min_length=1,
+        max_length=4 * ((MAX_UPLOAD_BYTES + 2) // 3))]
+    image_mime: Literal["image/jpeg", "image/png", "image/webp"]
+
+
+def markdown_image_metadata(text):
+    """Read single-line document fields as text, never as caller-supplied HTML."""
+    fields = {}
+    for match in re.finditer(r"(?im)^\s*Image (caption|credit):[^\S\r\n]*([^\r\n]*)", text):
+        fields.setdefault(match[1].lower(), match[2].strip())
+    return fields.get("caption", ""), fields.get("credit", "")
+
+
+@router.post("/fast-track/image")
+def submit_image(payload: ImageSubmission):
+    allowed_chat(payload)
+    if payload.message_id == payload.source_message_id:
+        raise HTTPException(422, "Image must reply to a source attachment")
+    try:
+        data = base64.b64decode(payload.image_base64, validate=True)
+        if not data or len(data) > MAX_UPLOAD_BYTES or image_type(data) != payload.image_mime:
+            raise ValueError
+    except (ValueError, binascii.Error, ServiceError):
+        raise HTTPException(422, "Invalid JPEG, PNG or WebP image (maximum 10 MB)") from None
+    digest = hashlib.sha256(data).hexdigest()
+    with connect() as db, db.transaction():
+        # Same intake lock as source submission; image/publication session locks fence
+        # checkpoints without ever performing network work inside this transaction.
+        for lock in (710309, 710304, 710306):
+            db.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
+        previous = db.execute("""SELECT * FROM newsletter_fast_track_images
+            WHERE bot_id=%s AND telegram_chat_id=%s AND message_id=%s""",
+            (payload.bot_id, payload.telegram_chat_id, payload.message_id)).fetchone()
+        if previous:
+            if (previous["telegram_user_id"], previous["source_message_id"], previous["image_sha256"],
+                    previous["image_mime"]) != (payload.telegram_user_id, payload.source_message_id, digest, payload.image_mime):
+                raise HTTPException(409, "Telegram image identity already used")
+            return private({key: previous[key] for key in
+                ("job_id", "message_id", "source_message_id", "image_sha256", "status")})
+        sources = db.execute("""SELECT f.id,f.job_id,j.raw_content,j.article_captured_at,
+            j.acquisition_policy,j.acquisition_method,j.source_image,j.status,j.attempts,
+            j.lease_until>clock_timestamp() AS claim_active FROM newsletter_fast_track f
+            JOIN newsletter_jobs j ON j.id=f.job_id WHERE f.bot_id=%s AND f.telegram_chat_id=%s
+            AND f.message_id=%s FOR UPDATE OF j""",
+            (payload.bot_id, payload.telegram_chat_id, payload.source_message_id)).fetchall()
+        if not sources:
+            raise HTTPException(409, "Source attachment not ready")
+        if len(sources) != 1:
+            raise HTTPException(409, "Source attachment must identify exactly one article")
+        source = sources[0]
+        publication = db.execute("""SELECT p.* FROM newsletter_publications p
+            JOIN newsletter_stories s ON s.id=p.story_id WHERE s.job_id=%s FOR UPDATE OF p""",
+            (source["job_id"],)).fetchone()
+        if not publication or publication.get("delivered_at") is None:
+            generating = source["status"] in ("pending", "processing", "failed") and (
+                source["attempts"] < MAX_GENERATION_ATTEMPTS
+                or (source["status"] == "processing" and source["claim_active"]))
+            publishing = source["status"] == "complete" and publication is not None
+            if not generating and not publishing:
+                raise HTTPException(409, "Source article has no active generation or delivery")
+        if source["article_captured_at"] is None or not source["raw_content"]:
+            raise HTTPException(409, "Source attachment not ready")
+        if source["acquisition_policy"] != ACQUISITION_POLICY or source["acquisition_method"] is not None:
+            raise HTTPException(422, "Source attachment must contain supplied Markdown text")
+        if source["source_image"] is not None or db.execute(
+                "SELECT 1 FROM newsletter_fast_track_images WHERE job_id=%s", (source["job_id"],)).fetchone():
+            raise HTTPException(409, "Source article already has an image submission")
+        # Never reset previous image ownership, attempts or uncertain writes.
+        preserve = publication is not None and any(publication[key] for key in
+            ("generated_image", "image_url", "image_attempted", "image_completed", "image_mutation_pending"))
+        status = "preserved" if preserve else "accepted"
+        caption, credit = markdown_image_metadata(source["raw_content"])
+        db.execute("""INSERT INTO newsletter_fast_track_images
+            (job_id,source_submission_id,bot_id,telegram_chat_id,telegram_user_id,message_id,source_message_id,
+             image_sha256,image_mime,caption,credit,status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (source["job_id"], source["id"], payload.bot_id, payload.telegram_chat_id, payload.telegram_user_id,
+             payload.message_id, payload.source_message_id, digest, payload.image_mime, caption, credit, status))
+        db.execute("""UPDATE newsletter_jobs SET source_image=%s,source_image_mime=%s,
+            image_policy=CASE WHEN %s THEN image_policy ELSE %s END WHERE id=%s""",
+            (data, payload.image_mime, preserve, UPLOAD_POLICY, source["job_id"]))
+        return private({"job_id": source["job_id"], "message_id": payload.message_id,
+            "source_message_id": payload.source_message_id, "image_sha256": digest, "status": status})
 
 
 def items(db, bot_id, chat_id, message_id=None, submission_id=None, *, acquisition_version=None):

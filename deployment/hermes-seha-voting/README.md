@@ -267,6 +267,61 @@ with different text or a URL-only capture returns 409: the plugin visibly report
 that the original request is unchanged, stops retrying, and preserves its saved
 payload. It never resets the original backend job.
 
+### Reply with an article image
+
+Reply to the **original `#source` Markdown/text document message** with a new
+photo or image document. No hashtag is needed on the image. The source must
+already have a durable document intake record for this bot and group; unrelated
+replies stay with Hermes' ordinary handlers. The same current-human membership,
+group and new-message checks apply. Edits never replace saved images. This works
+while the article is pending and after publication.
+
+Use these single-line fields in the original document for the image metadata:
+
+```text
+Image caption: Description of the photo
+Image credit: Photographer / organization
+```
+
+The backend reads these fields from its saved text. Image-message captions do
+not override them. The plugin sends uploaded bytes, never an image URL. Telegram
+photos use the largest supplied size; image documents retain the original file.
+JPEG, PNG and WebP signatures are checked against actual bytes, independent of
+the filename/MIME declaration. Both Telegram file sizes and streamed output are
+bounded to **10 MiB (10485760 bytes)**.
+The exact public reverse-proxy route `/api/telegram/fast-track/image` permits a
+**14 MiB request body**, accommodating base64 for up to 10 MiB of image bytes
+plus JSON fields. The decoded-image limit remains 10 MiB.
+
+The native reply-image handler precedes `#source` and ordinary native catchalls.
+The existing supervised loop processes additive SQLite `image_intake` records:
+bot/chat/image-message/source-message/actor/file identity commits before download;
+base64 bytes, detected MIME and SHA-256 commit before POST. Preserve this table
+with `source_intake` and `source_replies`. Reconnects and ambiguous backend outcomes
+retry the identical payload/hash without downloading again. Duplicate native
+updates cannot change the association, repeat a completed POST or add replies.
+Timeouts/transient download failures retry after 30 seconds; invalid or oversized
+files stop with a fixed Arabic rejection. An interrupted download resumes.
+
+POST `/api/telegram/fast-track/image` uses the existing scoped credential with
+exactly `bot_id`, `telegram_user_id`, `telegram_chat_id`, `message_id` (image),
+`source_message_id` (original document), `image_base64`, `image_mime`. The strictly
+validated 200 receipt contains exactly `job_id`, `message_id`, `source_message_id`,
+`image_sha256`, `status` (`accepted` or `preserved`). Exact replay returns the same
+receipt. Only 409 with exact detail `Source attachment not ready` retries; other
+409 responses and 400/403/413/422 stop. HTTP 413 produces a fixed Arabic too-large
+notice asking for a smaller image (at most 10 MiB), with no automatic upload retry.
+Authentication/server/transport failures and
+malformed receipts remain deferred. Backend details are never shown to the group.
+
+`accepted` replies say the image was accepted **for processing, with attachment
+not yet confirmed**. `preserved` replies say the current image/processing state
+was preserved, without claiming replacement. Existing images and uncertain writes
+remain backend-owned. There is no image-completion status endpoint, so the plugin
+cannot confirm eventual attachment; ordinary source publication monitoring stays
+unchanged. Durable image notices reuse the existing `source_replies` send barriers:
+ambiguous Telegram delivery is never resent; definite failures retry only the notice.
+
 Focused offline checks (UV; no Docker or Telegram/network connection):
 
 ```sh

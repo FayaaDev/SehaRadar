@@ -1,5 +1,136 @@
 # EpiNews on FayaaLink
 
+## Telegram reply images — deployed 2026-10-22 (SehaRadar-5fe7)
+
+User authorized implementation and deployment, explicitly continuing the staging
+skip; no commit/push. A current human group member can reply with a JPEG, PNG or
+WebP photo/original image file (maximum 10 MiB decoded) to the successfully accepted
+`#source` `.md`/`.txt` document. The image reply needs no `#source`. Native Telegram
+membership and same-bot/chat durable document identity are verified by the plugin.
+Caption/credit come from saved single-line `Image caption:` / `Image credit:`
+document fields. Receipt acceptance does not prove eventual Ghost attachment.
+
+**Target readiness:** read-only production inspection found story **813**, job
+**1148**, complete and delivered, with no source image, image attempt, completed
+image checkpoint or uncertain image write. Successful supplied-document intake is
+**Telegram message 826** (`done`, file identity recorded); earlier message813 is
+the URL-only intake and is not the image-reply target. Both provenance rows and
+all job/story/publication/event fingerprints remained identical during deployment.
+Read-only Ghost Admin GET confirmed the existing target is published with no
+feature image, alt or caption.
+These current facts supersede the retired/uncaptured checkpoint below. No job was
+manually recovered and no existing article was manually edited.
+
+### Backup and exact runtime scope
+
+- Coordinated backup: `/srv/backups/epinews-reply-image-20261022-5fe7/` (private).
+  Held worker, backend, seha-bot/profile dashboard, Ghost and ChangeDetection.
+  Verified PostgreSQL custom dump/listing, MySQL dump, Ghost content archive,
+  profile archive, integrity-checked SQLite backup, affected canonical source,
+  installed plugin, deployed private config, runtime hashes and container/gateway
+  inventory; immutable backup manifest verified. Ghost/CD resumed with original
+  container IDs. Restore databases only as a separately scoped data-recovery task.
+- Backend/worker share image
+  `sha256:b2176621f5cc5a1765d0d4651cab125e4b8cfc70ae5012382ed38ac32853f1da`.
+  Retained rollback tag `epinews-backend:before-reply-image-5fe7` is
+  `sha256:786a39a7660b779645ddc65beb4deba556712094fc3768aec82f808be58209c5`.
+  Compared all24 Python module hashes: only `fast_track.py`, `publication.py`,
+  and `db.py` changed. Prior canonical fast_track/publication matched old runtime.
+  Runtime db is **old runtime plus exactly19 additive receipt-DDL lines**; hash
+  `4e54dfa8cc895fe7fd8c0d23ee6597fcde512dd41d75d3b781da5a5482bc3e4d`.
+  Old `digest.py` remains byte-identical. Full intended canonical db source was
+  synced, but its extra `newsletter_digests.first_published_at` initializer was
+  not released; the already-existing nullable column remains all NULL.
+  Use backup `surgical-build.yml` with explicit production Compose/env, not a full
+  canonical build. Its additional build context contains only patched runtime db.
+- UI image
+  `sha256:b769afd082b77200f4401d98bdbbcb61718ef53b4943101da536399f708a214e`.
+  Retained `epinews-ui:before-reply-image-5fe7` is
+  `sha256:2137d63d34c2bd7f59337897c06516144ce5c9850d237baf35457f14a3c819e6`.
+  Surgical image changes only nginx template: exact
+  `/api/telegram/fast-track/image` location accepts14 MiB HTTP bodies; unrelated
+  API requests retain128 KiB. Source/runtime comparison proved the only template
+  difference is that five-line route; public Content API and query-key access/error
+  log redaction remain intact. No public-reader Worker deployment.
+- Installed/canonical plugin SHA-256:
+  `3908fa4ef77d34512482e89565b950143c29c14424d5589e6e7eb1bcf3c0bd50`.
+  PostgreSQL `newsletter_fast_track_images` is append-only; SQLite adds
+  `image_intake` and `source_replies`. All prior SQLite table/column values match
+  the held backup; integrity `ok`. No rows were replayed or removed.
+
+### Verification and operational result
+
+- Final-image network-none regression: **34 passed**,85 SQL/real-integration checks
+  skipped (119 discovered). Then **33 passed**, no skips, with disposable SQL
+  schemas against live PostgreSQL while worker/bot were held:17 reply-image checks
+  (including four SQL lifecycle/concurrency/replay/initial-and-late-image checks)
+  plus16 legacy/source-first image regressions. Ghost/model transports were mocked;
+  no live providers, image writes or publication occurred. Original30 public-table
+  fingerprints matched after tests and recreation (digest fingerprint omits the
+  separately-verified NULL column); new31st receipt table remained empty. No
+  `assessment_schema_*` or `publication_test_*` schemas remain. The outer SSH call
+  timed out during the combined deployment command; remote tests completed green
+  and the post-test preservation snapshot was saved. No duplicate fixture run.
+- Native runtime Python3.14.7/PTB22.8: **70 voting +31 source/image plugin tests
+  passed**. Offline Hermes discovery/doctor/named-profile tools, real PTB
+  first-match source/photo/original-file routing, bounded downloads, replay and
+  supervised task reconnect/unload passed. Native import reran with isolated
+  `HERMES_HOME`; expected non-profile doctor tool warning and Python SQLite
+  ResourceWarnings remain. Named-profile registration separately passed.
+- Final UI image network-none nginx fixture: syntax passed;200 KiB,10 MiB decoded
+  base64 JSON and exactly14 MiB requests passed;14 MiB+1 returned413. Unrelated API
+  128 KiB passed and128 KiB+1 failed413; trailing-slash/suffixed image paths retained
+  the default limit. Fixture/container cleaned up. No staging Compose startup.
+- **21 live route/auth/validation checks passed**:16 existing public/health/status/
+  operator/bot boundaries plus image anonymous401 at public/origin/internal nginx,
+  operator credential401, and scoped-bot200 KiB dummy JSON422 through nginx. The
+  latter contains no image and is invalid before DB access. This validates the
+  larger route without creating a receipt or changing an article.
+- Shared Hermes gateway PID **789541** remained intact; idirs stayed connected.
+  An attempted reload while seha-bot was held returned `home is not served` without
+  side effects. Served only seha-bot, then profile-scoped live reload acknowledged
+  `adapters_rewired=2`, then profile-only reconnect bound the updated factory/task.
+  Fresh successful announcement polls advanced **0→2→3**, later **36→38→40**.
+  Dashboard restored; worker resumed only after polling and preservation checks,
+  with identical environment, mounts and persistent Compose configuration.
+- All **eight production services** running, healthy where checked, zero restarts;
+  no backend/worker traceback. All **44 other running-container markers** retained
+  ID/start/restart values (includes existing server smoke containers; none started
+  by this task). Only backend/worker/UI recreated; Ghost/CD deliberately stopped
+  and started for backup. Ghost posts INSERT data matched held MySQL dump; **413
+  non-log Ghost content files** matched archive bytes. Logs naturally advanced.
+  Both PostgreSQL and SQLite image receipt queues remain empty. Normal Mac stack
+  and smoke Compose untouched. No `shom.md`, real image/article/message submission
+  or manual existing-post edit; no commit/push.
+
+`source-first-v1` source/AI behavior is unchanged. `telegram-upload-v1` uses only
+the supplied bytes, without AI fallback, and preserves existing feature images,
+remnant alt/caption metadata and recorded completed/rejected/uncertain checkpoints.
+**Known limit:** a historical native image removal with all image fields NULL and
+no recorded backend evidence cannot be distinguished from never having an image;
+Ghost's sampled/pruned revision history is not a complete removal ledger. Do not
+claim all historical removals are detectable. Human receipt and actual eventual
+Ghost association remain unverified until the user sends the reply image.
+
+Evidence in the backup: `surgical-build.yml`, `runtime-{before,after}.json`,
+`runtime-db{,-before}.py`, `nginx-before.conf`, `offline-regression.log`,
+`isolated-sql.log`, `proxy-check.log`, `plugin-*.log`, `native-registration.log`,
+`postgres-{before,after-held}.json`, `protected-{before,after}.json`,
+`ghost-preservation.json`, `target-readiness.json`, `image-routes.json`,
+`routes-schema.json`, `reload-live.json`, `reconnect-*.json`, `polling.json`,
+`verification.json`, manifests and `deployment-helper.py`.
+
+### Code rollback
+
+Hold worker/backend and only seha-bot/profile dashboard. Restore affected canonical
+source and installed plugin from backup, retag both retained before-reply-image
+images to `epinews-backend:fayaalink` / `epinews-ui:fayaalink`, then recreate only
+backend/UI and refresh held worker using the explicit deployed root/overlay/env
+files from `/srv/docker/epinews`. Serve seha-bot, profile-only reload/reconnect,
+require fresh successful polls, then resume worker with unchanged configuration.
+Preserve current PostgreSQL/SQLite state, additive tables and image-write barriers;
+do not clear receipts or recreate existing posts. No shared-gateway restart.
+
 ## Supplied-text acquisition recovery — deployed 2026-10-22 (SehaRadar-uqnz)
 
 User authorized only this fix/deployment, carrying forward the staging skip.

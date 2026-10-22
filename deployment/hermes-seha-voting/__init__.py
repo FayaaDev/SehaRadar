@@ -1,5 +1,7 @@
 """Native Hermes Telegram adapter. No extra Telegram consumer or Ghost credentials."""
 import asyncio
+import base64
+import hashlib
 from contextlib import suppress
 from datetime import datetime
 from html.parser import HTMLParser
@@ -33,6 +35,8 @@ ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserv
 SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
 SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
 SOURCE_FILE_BYTES = 400000
+IMAGE_FILE_BYTES = 10 * 1024 * 1024
+IMAGE_FILE_ERROR = "تعذّر قبول الصورة: أرسل JPEG أو PNG أو WebP بحد أقصى 10 ميبيبايت رداً على ملف المصدر الأصلي."
 SOURCE_FILE_ERROR = "تعذّر قبول الملف: أرسل ملف .md أو .txt بترميز UTF-8، بحد أقصى 400000 بايت و100000 حرف، مع Source: ورابط HTTP(S) ونص مقال غير فارغ."
 SOURCE_PHASES = ("acquisition", "acquisition_retry", "acquisition_failed", "generation", "publishing", "published")
 SOURCE_FAILURES = {
@@ -120,10 +124,40 @@ def source_url(value):
 
 
 class SourceFile(BytesIO):
+    limit = SOURCE_FILE_BYTES
+
     def write(self, data):
-        if self.tell() + len(data) > SOURCE_FILE_BYTES:
+        if self.tell() + len(data) > self.limit:
             raise ValueError("Source file too large")
         return super().write(data)
+
+
+class ImageFile(SourceFile):
+    limit = IMAGE_FILE_BYTES
+
+
+def image_type(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise ValueError("Unsupported image")
+
+
+def image_reply(message):
+    reply = getattr(message, "reply_to_message", None)
+    document = getattr(reply, "document", None)
+    image = getattr(message, "document", None)
+    media = (getattr(message, "photo", None) or image is not None and (
+        str(getattr(image, "mime_type", "")).startswith("image/")
+        or Path(getattr(image, "file_name", None) or "").suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")))
+    return (reply is not None and positive(reply.message_id) and document is not None
+            and isinstance(document.file_name, str)
+            and Path(document.file_name).suffix.lower() in (".md", ".txt")
+            and source_urls(reply) is not None
+            and bool(media))
 
 
 def source_document(raw):
@@ -204,10 +238,11 @@ def source_notice(item):
 
 
 class BackendRejected(ValueError):
-    def __init__(self, status, code=None):
+    def __init__(self, status, code=None, *, detail=None):
         super().__init__("Backend rejected request")
         self.status = status
         self.code = code
+        self.detail = detail
 
 
 def positive(value):
@@ -381,7 +416,15 @@ class API:
                     raise ValueError("Invalid backend response")
                 return json.loads(raw)
         except HTTPError as exc:
-            raise BackendRejected(exc.code, exc.headers.get("X-EpiNews-Error")) from None
+            detail = None
+            if path == "/api/telegram/fast-track/image" and exc.code == 409:
+                try:
+                    raw = exc.read(4097)
+                    if len(raw) <= 4096 and json.loads(raw).get("detail") == "Source attachment not ready":
+                        detail = "Source attachment not ready"
+                except (ValueError, AttributeError, OSError, IncompleteRead):
+                    pass
+            raise BackendRejected(exc.code, exc.headers.get("X-EpiNews-Error"), detail=detail) from None
         except (URLError, OSError, IncompleteRead):
             raise ConnectionError("Backend transport unavailable") from None
 
@@ -418,6 +461,10 @@ class Voting:
             for column in ("file_id", "source_text", "source_title"):
                 if column not in columns:
                     db.execute("ALTER TABLE source_intake ADD COLUMN " + column + " TEXT")
+            db.execute("CREATE TABLE IF NOT EXISTS image_intake (bot INTEGER, chat INTEGER, message INTEGER, "
+                       "source_message INTEGER NOT NULL, actor INTEGER NOT NULL, file_id TEXT, state TEXT NOT NULL, "
+                       "image_base64 TEXT, image_mime TEXT, image_sha256 TEXT, result TEXT, "
+                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message))")
 
     @staticmethod
     def source_reply(db, row, phase, text):
@@ -462,6 +509,97 @@ class Voting:
                     self.source_reply(db, row, "invalid", "رابط غير صالح؛ لم يُقبل للنشر:\n" + clean(url, 500))
                 db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state) VALUES (?,?,?,?,?,?)",
                            (context.bot.id, CHAT_ID, message.message_id, url, update.effective_user.id, state))
+
+    async def image(self, update, context):
+        message = getattr(update, "message", None)
+        if (message is None or getattr(message, "edit_date", None) is not None
+                or not positive(message.message_id) or not positive(context.bot.id)
+                or not image_reply(message) or not await self.allowed(update, context)):
+            return
+        reply = message.reply_to_message
+        if reply.chat.id != CHAT_ID or reply.message_id == message.message_id:
+            return
+        photos = getattr(message, "photo", None)
+        file = photos[-1] if photos else message.document
+        valid = (isinstance(file.file_id, str) and bool(file.file_id)
+                 and type(file.file_size) is int and 0 < file.file_size <= IMAGE_FILE_BYTES)
+        row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": "image"}
+        with sqlite3.connect(self.database) as db:
+            source = db.execute("SELECT state FROM source_intake WHERE bot=? AND chat=? AND message=? "
+                                "AND file_id IS NOT NULL", (context.bot.id, CHAT_ID, reply.message_id)).fetchall()
+            if len(source) != 1 or source[0][0] == "rejected":
+                return
+            inserted = db.execute("INSERT OR IGNORE INTO image_intake "
+                "(bot,chat,message,source_message,actor,file_id,state) VALUES (?,?,?,?,?,?,?)",
+                (context.bot.id, CHAT_ID, message.message_id, reply.message_id, update.effective_user.id,
+                 file.file_id if valid else None, "downloading" if valid else "rejected")).rowcount
+            if inserted and not valid:
+                self.source_reply(db, row, "invalid", IMAGE_FILE_ERROR)
+
+    async def image_tick(self, bot, active):
+        from telegram.error import BadRequest
+
+        with sqlite3.connect(self.database) as db:
+            db.row_factory = sqlite3.Row
+            rows = [dict(row) for row in db.execute("SELECT * FROM image_intake WHERE bot=? AND chat=? "
+                "AND state IN ('downloading','pending') AND retry_at<=? ORDER BY rowid", (bot.id, CHAT_ID, time.time()))]
+        for row in rows:
+            if not active():
+                return
+            identity = (bot.id, CHAT_ID, row["message"])
+            notice = dict(row, url="image")
+            try:
+                if row["state"] == "downloading":
+                    file = await bot.get_file(row["file_id"], read_timeout=20, connect_timeout=10)
+                    if type(file.file_size) is not int or not 0 < file.file_size <= IMAGE_FILE_BYTES:
+                        raise ValueError("Invalid image size")
+                    with ImageFile() as output:
+                        await file.download_to_memory(output, read_timeout=20, connect_timeout=10)
+                        data = output.getvalue()
+                    mime = image_type(data)
+                    encoded, digest = base64.b64encode(data).decode("ascii"), hashlib.sha256(data).hexdigest()
+                    with sqlite3.connect(self.database) as db:
+                        db.execute("UPDATE image_intake SET state='pending',image_base64=?,image_mime=?,image_sha256=? "
+                                   "WHERE bot=? AND chat=? AND message=?", (encoded, mime, digest, *identity))
+                    row.update(state="pending", image_base64=encoded, image_mime=mime, image_sha256=digest)
+                if not active():
+                    return
+                result = await self.request("POST", "/api/telegram/fast-track/image", {
+                    "bot_id": bot.id, "telegram_chat_id": CHAT_ID, "telegram_user_id": row["actor"],
+                    "message_id": row["message"], "source_message_id": row["source_message"],
+                    "image_base64": row["image_base64"], "image_mime": row["image_mime"]})
+                if (not isinstance(result, dict) or set(result) != {
+                        "job_id", "message_id", "source_message_id", "image_sha256", "status"}
+                        or not positive(result["job_id"]) or type(result["message_id"]) is not int
+                        or type(result["source_message_id"]) is not int
+                        or result["message_id"] != row["message"]
+                        or result["source_message_id"] != row["source_message"]
+                        or result["image_sha256"] != row["image_sha256"]
+                        or result["status"] not in ("accepted", "preserved")):
+                    raise RuntimeError("Invalid image receipt")
+                text = ("تم قبول الصورة للمعالجة؛ لم يُؤكّد إرفاقها بالمقال بعد."
+                        if result["status"] == "accepted" else
+                        "تم استلام الصورة مع الحفاظ على صورة المقال أو حالة معالجتها الحالية؛ لم تُستبدل الصورة.")
+                with sqlite3.connect(self.database) as db:
+                    db.execute("UPDATE image_intake SET state='done',result=? WHERE bot=? AND chat=? AND message=?",
+                               (json.dumps(result), *identity))
+                    self.source_reply(db, notice, "receipt", text)
+            except Exception as exc:
+                rejected = (row["state"] == "downloading" and isinstance(exc, (ValueError, BadRequest))
+                            or isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 413, 422)
+                            and not (exc.status == 409 and exc.detail == "Source attachment not ready"))
+                if isinstance(exc, BackendRejected) and exc.status == 413:
+                    text = "حجم طلب الصورة أكبر من الحد المسموح؛ توقّفت المحاولات. أرسل صورة أصغر بحد أقصى 10 ميبيبايت رداً على ملف المصدر الأصلي."
+                elif rejected:
+                    text = ("رفضت الخدمة طلب الصورة؛ لم يُؤكّد إرفاقها ولم يتغيّر الطلب الأصلي."
+                            if isinstance(exc, BackendRejected) else IMAGE_FILE_ERROR)
+                else:
+                    text = "تعذّر تأكيد قبول الصورة؛ حُفظ الطلب وستُعاد المحاولة تلقائياً، دون تأكيد الإرفاق بعد."
+                with sqlite3.connect(self.database) as db:
+                    db.execute("UPDATE image_intake SET state=?,retry_at=? WHERE bot=? AND chat=? AND message=?",
+                               ("rejected" if rejected else row["state"], time.time() + 30, *identity))
+                    self.source_reply(db, notice, "rejected" if rejected else "deferred", text)
+                log.warning(SOURCE_WARNING)
 
     async def source_tick(self, bot, active):
         if not active():
@@ -558,6 +696,7 @@ class Voting:
                     self.source_reply(db, row, "rejected" if rejected else "deferred",
                                       reason + "\n" + clean(row["url"], 500))
                 log.warning(SOURCE_WARNING)
+        await self.image_tick(bot, active)
         await self.source_deliver(bot, active)
 
     async def source_deliver(self, bot, active):
@@ -1068,6 +1207,17 @@ def register(ctx):
         application.add_handler(CommandHandler("stats", stats.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
         if ctx.profile_name == "seha-bot":
+            class ImageReplyFilter(filters.MessageFilter):
+                def filter(self, message):
+                    if message.chat.id != CHAT_ID or not image_reply(message):
+                        return False
+                    with sqlite3.connect(voting.database) as db:
+                        rows = db.execute("SELECT state FROM source_intake WHERE bot=? AND chat=? AND message=? "
+                            "AND file_id IS NOT NULL", (application.bot.id, CHAT_ID,
+                            message.reply_to_message.message_id)).fetchall()
+                    return len(rows) == 1 and rows[0][0] != "rejected"
+
+            application.add_handler(MessageHandler(filters.UpdateType.MESSAGE & ImageReplyFilter(), voting.image))
             application.add_handler(MessageHandler(filters.UpdateType.MESSAGE & (
                 filters.Regex(SOURCE_PATTERN) | filters.CaptionRegex(SOURCE_PATTERN)), voting.source))
         # Resolve this callable at menu-click time, after native factories are wired.

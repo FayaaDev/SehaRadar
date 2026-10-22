@@ -272,6 +272,25 @@ def initialize():
             DROP TRIGGER IF EXISTS newsletter_fast_track_frozen ON newsletter_fast_track;
             CREATE TRIGGER newsletter_fast_track_frozen BEFORE UPDATE OR DELETE ON newsletter_fast_track
                 FOR EACH ROW EXECUTE FUNCTION newsletter_fast_track_frozen();
+            CREATE TABLE IF NOT EXISTS newsletter_fast_track_images (
+                job_id bigint PRIMARY KEY REFERENCES newsletter_jobs(id),
+                source_submission_id bigint NOT NULL REFERENCES newsletter_fast_track(id),
+                bot_id bigint NOT NULL CHECK (bot_id>0),
+                telegram_chat_id bigint NOT NULL CHECK (telegram_chat_id<0),
+                telegram_user_id bigint NOT NULL CHECK (telegram_user_id>0),
+                message_id bigint NOT NULL CHECK (message_id>0),
+                source_message_id bigint NOT NULL CHECK (source_message_id>0),
+                image_sha256 text NOT NULL CHECK (image_sha256 ~ '^[0-9a-f]{64}$'),
+                image_mime text NOT NULL CHECK (image_mime IN ('image/jpeg','image/png','image/webp')),
+                caption text NOT NULL,
+                credit text NOT NULL,
+                status text NOT NULL CHECK (status IN ('accepted','preserved')),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                UNIQUE (bot_id,telegram_chat_id,message_id)
+            );
+            DROP TRIGGER IF EXISTS newsletter_fast_track_images_frozen ON newsletter_fast_track_images;
+            CREATE TRIGGER newsletter_fast_track_images_frozen BEFORE UPDATE OR DELETE ON newsletter_fast_track_images
+                FOR EACH ROW EXECUTE FUNCTION newsletter_fast_track_frozen();
             ALTER TABLE newsletter_jobs ALTER COLUMN captured_at DROP NOT NULL;
             CREATE UNIQUE INDEX IF NOT EXISTS newsletter_jobs_article
                 ON newsletter_jobs(source_id,article_url) WHERE article_url IS NOT NULL;

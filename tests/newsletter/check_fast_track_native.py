@@ -5,6 +5,8 @@ Needs snapshot-compatible PyYAML, dotenv, rich, requests and python-telegram-bot
 No application stores or credentials are needed; socket connections are blocked.
 """
 import asyncio
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,10 +53,17 @@ class TelegramFixture(BaseRequest):
         elif endpoint == 'getChatMember':
             result = {'status': 'member', 'user': {'id': 456, 'is_bot': False, 'first_name': 'Fixture'}}
         elif endpoint == 'getFile':
-            result = {'file_id': 'document', 'file_unique_id': 'document', 'file_size': len(DOCUMENT),
-                      'file_path': 'documents/report.txt'}
+            image = request_data.parameters['file_id'] != 'document'
+            result = {'file_id': 'image' if image else 'document', 'file_unique_id': 'fixture',
+                      'file_size': len(IMAGE if image else DOCUMENT),
+                      'file_path': 'photos/image.png' if image else 'documents/report.txt'}
         elif endpoint == 'report.txt':
             return 200, DOCUMENT
+        elif endpoint == 'image.png':
+            return 200, IMAGE
+        elif endpoint == 'sendMessage':
+            result = {'message_id': 900, 'date': 1700000000,
+                      'chat': {'id': -5042654924, 'type': 'group'}, 'text': request_data.parameters['text']}
         else:
             raise AssertionError('Unexpected Telegram transport method: ' + endpoint)
         return 200, json.dumps({'ok': True, 'result': result}).encode()
@@ -68,9 +77,11 @@ def application():
 
 
 DOCUMENT = b'Headline: Offline report\nSource: https://example.test/document\nFull article body\nImage: https://example.test/image.png'
+IMAGE = b'\x89PNG\r\n\x1a\nsynthetic-offline'
 
 
-def update(bot, *, text=None, caption=None, edited=False, callback=None, message_id=701, document=False):
+def update(bot, *, text=None, caption=None, edited=False, callback=None, message_id=701, document=False,
+           image=None, source_message_id=703):
     message = {'message_id': message_id, 'date': 1700000000,
                'chat': {'id': -5042654924, 'type': 'group', 'title': 'Synthetic'},
                'from': {'id': 456, 'is_bot': False, 'first_name': 'Fixture'}}
@@ -84,6 +95,16 @@ def update(bot, *, text=None, caption=None, edited=False, callback=None, message
         message.pop('photo', None)
         message['document'] = {'file_id': 'document', 'file_unique_id': 'document',
                                'file_name': 'report.txt', 'file_size': len(DOCUMENT)}
+    if image:
+        message['reply_to_message'] = update(bot, caption='#source', document=True,
+                                             message_id=source_message_id).message.to_dict()
+        if image == 'photo':
+            message['photo'] = [{'file_id': 'small', 'file_unique_id': 'small', 'width': 1, 'height': 1, 'file_size': 8},
+                                {'file_id': 'largest', 'file_unique_id': 'largest', 'width': 10, 'height': 10,
+                                 'file_size': len(IMAGE)}]
+        else:
+            message['document'] = {'file_id': 'original-image', 'file_unique_id': 'image', 'file_name': 'photo.webp',
+                                   'mime_type': 'image/webp', 'file_size': len(IMAGE)}
     if callback is not None:
         payload = {'callback_query': {'id': 'offline-callback', 'from': message['from'],
                                      'chat_instance': 'offline', 'message': message, 'data': callback}}
@@ -126,8 +147,8 @@ async def main():
     with patch('hermes_cli.plugins.get_plugin_manager', return_value=manager):
         adapter._wire_plugin_handlers(app)
     adapter._register_handlers(app)
-    assert [type(handler) for handler in app.handlers[0]][:4] == [CommandHandler, CommandHandler, CallbackQueryHandler, MessageHandler]
-    source = app.handlers[0][3]
+    assert [type(handler) for handler in app.handlers[0]][:5] == [CommandHandler, CommandHandler, CallbackQueryHandler, MessageHandler, MessageHandler]
+    image_handler, source = app.handlers[0][3:5]
     voting = source.callback.__self__
     assert app.bot_data['seha_votes'].__self__ is voting
     await app.initialize()
@@ -165,6 +186,34 @@ async def main():
     print('PASS: native caption document dispatch, getFile/download_to_memory, verbatim source_text and title; Image URL remains metadata')
     print('PASS: real PTB 22.8 first-match dispatch; #source text/caption precede native catch-alls; ordinary text/media/commands/core callbacks preserved; edits excluded; SQLite intake saved')
 
+    for kind, mid in (('photo', 704), ('document', 705)):
+        event = update(app.bot, image=kind, message_id=mid)
+        assert first(app, event) is image_handler
+        await app.process_update(event)
+        await app.process_update(event)  # Native delivery replay is inert.
+        assert first(app, update(app.bot, image=kind, message_id=mid, edited=True)) is not image_handler
+        assert first(app, update(app.bot, image=kind, source_message_id=999)) is not image_handler
+
+    async def receipt(method, path, payload):
+        assert path == '/api/telegram/fast-track/image'
+        assert payload['source_message_id'] == 703
+        assert payload['image_mime'] == 'image/png'  # Real bytes override document metadata.
+        assert base64.b64decode(payload['image_base64']) == IMAGE
+        return {'job_id': 44, 'message_id': payload['message_id'], 'source_message_id': 703,
+                'image_sha256': hashlib.sha256(IMAGE).hexdigest(), 'status': 'accepted'}
+
+    voting.request = AsyncMock(side_effect=receipt)
+    await voting.image_tick(app.bot, lambda: True)
+    await voting.source_deliver(app.bot, lambda: True)
+    assert voting.request.await_count == 2
+    assert transport.calls.count('image.png') == 2
+    await voting.image_tick(app.bot, lambda: True)
+    assert voting.request.await_count == 2
+    with sqlite3.connect(voting.database) as db:
+        assert db.execute('SELECT message,source_message,state FROM image_intake ORDER BY message').fetchall() == [
+            (704, 703, 'done'), (705, 703, 'done')]
+    print('PASS: native photo/original image-document reply dispatch before media catchalls; untracked replies/edits ignored; bounded native downloads, signature MIME, durable replay and validated image receipts')
+
     tasks = [task for task in asyncio.all_tasks() if task.get_name() == 'seha-draft-announcements']
     assert len(tasks) == 1 and isinstance(tasks[0], asyncio.Task)
     task = tasks[0]
@@ -172,7 +221,7 @@ async def main():
     second, second_transport = application()
     with patch('hermes_cli.plugins.get_plugin_manager', return_value=manager):
         adapter._wire_plugin_handlers(second)
-    latest = second.handlers[0][3].callback.__self__
+    latest = second.handlers[0][4].callback.__self__
     event = asyncio.Event()
     latest.announcement_tick = AsyncMock()
     latest.source_tick = AsyncMock(side_effect=lambda *_: event.set())
