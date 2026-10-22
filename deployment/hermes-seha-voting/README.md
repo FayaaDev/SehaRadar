@@ -219,6 +219,66 @@ the handler additionally requires `update.message` and no `edit_date`. Edited
 messages/captions are ignored even when they add `#source` or new links.
 Replay of a saved message never adds links or changes its original actor.
 
+### Supplied Markdown/text attachments
+
+Send a **new document** named `.md` or `.txt` with caption `#source`. The
+current-human membership check runs before intake or download. The native
+caption handler above receives documents before Hermes' media catch-all; no
+separate consumer is needed. The document must be strict UTF-8, contain no NUL,
+and fit **400000 bytes and 100000 characters**. Telegram's declared message/file
+sizes and the downloaded output are bounded. Missing sizes and other extensions
+are rejected. MIME type is not trusted as proof of UTF-8.
+
+Example file:
+
+```text
+Headline: Public-health report
+Source: https://example.org/original-report
+Image: https://example.org/photo.jpg
+
+The full source article goes here.
+```
+
+Exactly one standalone `Source: HTTP(S)-URL` line is required, using the existing
+URL validation. `Headline:` supplies the optional title; otherwise the first
+`# heading` does. Titles must contain a letter/number and fit 500 characters.
+Metadata labels are case-insensitive. The body must contain letters/numbers
+outside Source/Headline/top-level-heading/Image metadata lines. The **entire
+decoded file is sent verbatim** as `source_text`, with optional `source_title`;
+it is not truncated or rewritten. Only the `Source:` URL is submitted. Image
+metadata and caption links do not become additional sources for a document.
+For a new URL the backend saves this capture without fetching the remote page.
+
+The existing SQLite message reservation commits the native `file_id` before
+download; additive `source_intake` columns retain `file_id`, `source_text`, and
+`source_title`. Download uses native `bot.get_file` and `File.download_to_memory`
+with timeouts and a bounded output buffer. Restart before download resumes that
+file; restart after capture retries the identical saved payload without another
+download. Edits and message replays cannot replace the file or payload. Invalid
+type/size/UTF-8, missing source, empty body, and download failures receive a fixed
+Arabic error reply through the existing durable reply barriers. A corrected file
+requires a new message. No raw exceptions, Telegram file paths or credentials
+are shown.
+
+Backend acceptance produces «تم قبول نص الملف للنشر المباشر» and the source
+link, followed by the existing generation/publication notifications. Exact saved
+text replay is accepted (with matching title when supplied). An existing URL
+with different text or a URL-only capture returns 409: the plugin visibly reports
+that the original request is unchanged, stops retrying, and preserves its saved
+payload. It never resets the original backend job.
+
+Focused offline checks (UV; no Docker or Telegram/network connection):
+
+```sh
+uv run --no-project python -m unittest discover -s tests/newsletter -p test_hermes_voting.py -q
+uv run --no-project python -m unittest discover -s tests/newsletter -p test_seha_bot.py -q
+PYTHONPATH=/path/to/hermes-agent uv run --no-project --with pyyaml --with python-dotenv --with rich --with requests --with 'python-telegram-bot==22.8' python tests/newsletter/check_fast_track_native.py
+```
+
+The native check creates/removes a temporary named profile, blocks socket
+connections, runs the real PluginManager/PTB dispatch, downloads a synthetic
+document through PTB's native file methods and checks its backend payload.
+
 The existing SQLite file gains `source_messages` (immutable message intake
 identity), `source_intake` (one row per distinct URL), and `source_replies`
 (per-URL acceptance/error/result send barriers). All message URLs commit before
@@ -246,7 +306,8 @@ Backend exception/error strings are not sent to the group.
 Authenticated API, using the existing `EPINEWS_TELEGRAM_FEEDBACK_TOKEN`:
 
 - POST `/api/telegram/fast-track` with `bot_id`, `telegram_user_id`,
-  `telegram_chat_id`, `message_id`, `url` → one submission result.
+  `telegram_chat_id`, `message_id`, `url`, and optional `source_text` and
+  `source_title` for supplied documents → one submission result.
 - GET `/api/telegram/fast-track?bot_id=...&telegram_chat_id=...&message_id=...`
   → `{items:[result]}` with every submission for that message. Omitting
   `message_id` returns only the latest 100 submissions for the bot/group.

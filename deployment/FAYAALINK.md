@@ -1,5 +1,163 @@
 # EpiNews on FayaaLink
 
+## Supplied-text acquisition recovery — deployed 2026-10-22 (SehaRadar-uqnz)
+
+User authorized only this fix/deployment, carrying forward the staging skip.
+New Telegram Markdown/text submissions can recover an existing recorded failed or
+retired `telegram-acquisition-v1` URL job only without saved capture, generation
+attempt/history, story/publication or claim/lease. Intake retains its identity lock
+and locks the job row against worker claims; stale workers remain token-fenced.
+Recovery saves supplied text/title/capture timestamps, switches to pending
+generation and clears the current error, preserving provenance, acquisition
+counters/failure code and append-only history. Identical-text replay is idempotent;
+captured/generated/delivered/uncertain identities cannot be overwritten.
+
+- Backup: `/srv/backups/epinews-supplied-recovery-20261022-uqnz/`. Retained image
+  `epinews-backend:before-recovery-uqnz` is
+  `sha256:9d397d3b1e62ae4fad8846b36f577ac762ca5e749777a388a39770051d156e28`.
+  Includes original canonical source/docs/tests, runtime hashes, deployed private
+  config, verified PostgreSQL custom dump/listing, online SQLite backup with
+  integrity `ok`, plugin copy, container/gateway inventory and verified manifest.
+  Worker was held; backend/bot stayed active. This is a scoped backup, not a
+  coordinated Ghost/MySQL/content snapshot.
+- Surgical build from that retained image copies **only `fast_track.py`**.
+  Backend/worker now share
+  `sha256:786a39a7660b779645ddc65beb4deba556712094fc3768aec82f808be58209c5`;
+  all 24 runtime hashes compared, only this module changed, matching canonical
+  SHA-256 `822ec3a1474b87b2104deb0168a122335d17cd27f0ab95133b972d3812090e65`.
+  Prior runtime `db.py`/`digest.py` are preserved; the additive digest column
+  remains all NULL. Use the backup's `surgical-build.yml`, not a full build.
+- Tests first reproduced 409 on safe recovery. Final **12 focused checks passed**
+  against the candidate and deployed image: eight disposable-schema SQL checks
+  plus four validation/mocked-worker checks. Coverage includes failed/retired
+  recovery through mocked generation without fetching, preserved history,
+  unsafe states/no changes, concurrent claim/intake, stale-token fencing,
+  idempotent replay, auth and existing supplied-capture/publication behavior.
+  All **30 public-table fingerprints matched** across isolated checks and service
+  recreation before worker resume; no test schemas remain. No staging started,
+  full application suite or live provider/publication test was run.
+- Job **1148 remains retired, uncaptured and unchanged**, including its two events
+  and intake identity; no story/publication exists. PostgreSQL and SQLite protected
+  before/after fingerprints match. The **one rejected `source_intake` row remains
+  rejected and unchanged**; plugin polling selects only downloading/pending/accepted
+  rows. New Telegram message identity is required; old attachment rows were not
+  replayed. No `shom.md`, manual job recovery, test article or test message submitted.
+- Only backend/worker recreated; worker resumed with identical environment and
+  persistent Compose configuration. Plugin bytes and shared gateway PID **789541**
+  are unchanged; no bot reload/reconnect. Fresh successful announcement polls
+  advanced **19 → 21 → 23**. Sixteen live public/health/status/auth checks passed;
+  eight production services running, healthy where checked, zero restarts and no
+  backend/worker traceback.
+- **Inventory exception:** 45 of 48 unrelated running-container markers were
+  preserved. Caddy and original cloudflared retained IDs but started again at
+  `16:42:06Z` / `16:42:07Z`; original `jabocr-jabocr-1` was no longer running at
+  final inspection. These changes occurred during the task; no deployment command
+  targeted them. Do not claim blanket unrelated-marker preservation. Public route
+  checks passed after those changes. See `verification.json` for exact markers.
+
+Evidence: backup `red.log`, `candidate.log`, `green.log`, `public-before-tests.json`,
+`protected-{before,after}.json`, `runtime-{before,after}.json`, `routes.json`,
+`polling.json`, `verification.json` and `deployment-helper.py`. Canonical source and
+focused tests synced only for this fix; docs prepended preserving existing text.
+No commit/push. User can now resend the `.md`/`.txt` as a **fresh message with
+`#source`**; human receipt/generation/publication is not live-verified here.
+
+Rollback: hold worker, restore the backed-up canonical `fast_track.py`, retag
+`epinews-backend:before-recovery-uqnz` to `epinews-backend:fayaalink`, recreate only
+backend/worker using explicit deployed Compose/env and resume worker. Preserve
+current database/SQLite state; do not replay rejected rows or restore databases
+to roll back code. No plugin change or reload is needed.
+
+## Telegram attachment intake — deployed 2026-10-22 (SehaRadar-nt6z)
+
+User authorized production deployment of source-complete `SehaRadar-ffok` and
+explicitly skipped staging. New human `#source` document captions accept bounded
+UTF-8 `.md`/`.txt` source text through the existing fast-track identity. Supplied
+text is saved verbatim without remote acquisition; conflicting existing captures
+return 409. Image metadata remains text. No live test article or message was sent.
+
+- Verified held-writer backup: `/srv/backups/epinews-attachments-20261022-nt6z/`.
+  Includes affected canonical files, installed plugin, full held bot profile,
+  integrity-checked SQLite, PostgreSQL custom dump/archive listing, deployed
+  configuration and checksummed manifest. Only backend/worker, seha-bot and its
+  dashboard were held; Ghost, ChangeDetection and other services stayed running.
+  This is a scoped PostgreSQL/plugin backup, not a Ghost/MySQL/content snapshot.
+- Backend/worker share image
+  `sha256:9d397d3b1e62ae4fad8846b36f577ac762ca5e749777a388a39770051d156e28`.
+  All 24 runtime module hashes were compared: **only `fast_track.py` differs**
+  from the retained production image. Its SHA-256 is
+  `e71a7169869f79c8855f628372a004f2e9c00e32d44248b7ebbf56ded63b117d`.
+  Canonical/installed plugin SHA-256 is
+  `fc9fb14f0a87244b631f6fcf2a3f820d598cf9b1d3fc787ba9ffe30b06061d96`.
+- **Build-scope finding:** the standard canonical build contained previously
+  undeployed `db.py`/`digest.py` changes. Backend startup added nullable
+  `newsletter_digests.first_published_at`; preservation checks caught this before
+  any worker/bot resume. All original digest fields match the dump and the new
+  column remains NULL. Retained the harmless additive column; deployed a surgical
+  image FROM `epinews-backend:before-attachments-nt6z` copying only canonical
+  `fast_track.py`. Build used `/srv/docker/epinews`, explicit deployed Compose/env,
+  processing profile and the canonical source context; exact additional build
+  override is `surgical-build.yml` in the backup. Future full builds must inventory
+  canonical/runtime drift rather than implicitly releasing those other modules.
+- Nine focused built-image tests passed, including five disposable-schema SQL
+  checks and all four validation checks. All 30 production table fingerprints
+  matched while held (accounting explicitly for the new NULL digest column);
+  no test schemas remain. Native Python 3.14.7/PTB 22.8: 70 voting plus 18 attachment
+  tests passed, and real offline doctor/PluginManager/dispatch/download/task
+  lifecycle checks passed. The fixture now explicitly creates its temporary named
+  profile for current Hermes. Python SQLite ResourceWarnings were observed;
+  doctor's non-profile tool warning is expected and named-profile registration
+  was separately asserted. Full application suite/staging was not run.
+- Native profile-only reload was acknowledged (`adapters_rewired=2`), followed by
+  seha-only reconnect to bind the refreshed factory/task. Shared gateway PID
+  **789541** and idirs remained intact. Fresh successful announcement-poll counts
+  increased **17 → 18 → 20** across observations. SQLite's three additive attachment
+  columns exist, integrity is `ok`, and every prior table/column value is preserved.
+- Worker resumed with environment identical to its prior container. All eight app
+  services run, healthy where checked, zero restarts. All **48** other running
+  container IDs/start times/restart counters were preserved. Sixteen live HTTP/
+  credential checks passed, including public news/weekly/archive/Ghost, health,
+  old/v1 status, operator/bot separation and wrong-chat denial. No backend/worker
+  traceback. Actual human attachment receipt, live generation/publication and
+  notification delivery remain untested. No commit/push; `shom.md` was not deployed.
+
+Rollback: hold affected writers/profile, restore backed-up `fast_track.py` and
+installed plugin, retag `epinews-backend:before-attachments-nt6z` as the deployed
+backend image and recreate only backend/worker with explicit Compose/env. Use
+profile-scoped reload/reconnect; preserve current PostgreSQL/SQLite identities,
+additive columns and send barriers. Do not restore old databases merely to roll
+back code. Evidence: `verification.json`, `routes-schema.json`, `bot-polling.json`,
+`*-hashes.json`, `postgres-*.json` and focused/native logs in the backup.
+
+## Cloudflare tunnel outage recovered — 2026-10-22 (SehaRadar-ziej)
+
+User authorized checking Fayaalink and restoring the tunnel. Cloudflare reported
+`fayaa92-tunnel` (`b7e1266e-5289-4ccd-8687-0bad03ed37c1`) disconnected since
+10:40:35 UTC; origin returned 1033 and the public reader returned 503. Application
+services were healthy. The original `cloudflared` container repeatedly timed out
+over QUIC; restarting it did not recover connectivity. Host IPv4 TCP probes to
+the global and US tunnel endpoints returned `No route to host`, while host IPv6
+TCP probes to both global endpoint ranges succeeded. The Docker bridge had no
+IPv6 route. The cause of the IPv4 network-path failure remains unresolved.
+
+At 15:07:59 UTC, supplemental container `cloudflared-ipv6-recovery` connected on
+the same tunnel using the original image ID, host networking, `--edge-ip-version
+6 --protocol http2`, read-only `/srv/data/cloudflared` credentials/config mount,
+and `--restart unless-stopped`. Metrics listen only on `127.0.0.1:20242`.
+Existing ingress is preserved through extra hosts `caddy:127.0.0.1` and
+`postgres17:172.18.0.30`; **refresh the latter if PostgreSQL's container IP changes**.
+The original connector remains running with its existing Compose configuration.
+No DNS, Worker, ingress, application or database changes were needed.
+
+Cloudflare and local readiness reported four healthy connections. Public news,
+weekly/latest/archive, Ghost, origin/app health and shared AiNews returned 200;
+root returned 301, unauthenticated sources 401, retired workspace 410 and Kanban
+its expected login redirect. Eight EpiNews services remained running, healthy
+where checked. Follow-up `SehaRadar-pgpj` tracks IPv4 repair and recovery removal.
+After the original connector is healthy, remove the workaround with
+`docker stop cloudflared-ipv6-recovery && docker rm cloudflared-ipv6-recovery`.
+Removing it before another connector is healthy restores the outage.
+
 ## Cloudflare reader merged and redeployed — 2026-10-22 (SehaRadar-8siq.7)
 
 Committed reader as `649f1ff`, merged/pushed `main` at `1eb0c19`, preserving

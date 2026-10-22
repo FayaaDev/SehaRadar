@@ -1,12 +1,159 @@
 """Acquisition-contract regressions using the existing offline native plugin harness."""
+import asyncio
 import copy
 import sqlite3
 import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
 
 import test_hermes_voting as harness
 
 
 plugin = harness.plugin
+
+
+class AttachmentPluginTests(unittest.IsolatedAsyncioTestCase):
+    setUp = harness.FastTrackTests.setUp
+    rows = harness.FastTrackTests.rows
+    ready = harness.FastTrackTests.ready
+    restart = harness.FastTrackTests.restart
+    tick = harness.FastTrackTests.tick
+
+    def attachment(self, raw=None, **metadata):
+        self.raw = raw if raw is not None else (
+            "# تقرير صحي\nSource: https://example.org/report\n"
+            "Image: https://example.org/photo.png\n\nنص التقرير كاملاً.\n").encode()
+        self.message.text, self.message.caption = None, "#source https://example.org/caption-image.png"
+        self.message.document = NS(file_id="native-file", file_name="report.md", file_size=len(self.raw))
+        for key, value in metadata.items():
+            setattr(self.message.document, key, value)
+
+        async def download(output, **kwargs):
+            output.write(self.raw)
+
+        self.file = NS(file_size=len(self.raw), download_to_memory=AsyncMock(side_effect=download))
+        self.bot.get_file = AsyncMock(return_value=self.file)
+
+    async def test_native_download_entire_payload_single_source_and_replay(self):
+        self.attachment()
+        await self.voting.source(self.update, self.context)
+        self.restart()  # File identity survives before download.
+        await self.tick()
+        payload = self.calls[0][2]
+        self.assertEqual(payload, {"bot_id": 987, "telegram_chat_id": plugin.CHAT_ID,
+            "telegram_user_id": 321, "message_id": 17, "url": "https://example.org/report",
+            "source_text": self.raw.decode(), "source_title": "تقرير صحي"})
+        self.bot.get_file.assert_awaited_once_with("native-file", read_timeout=20, connect_timeout=10)
+        self.file.download_to_memory.assert_awaited_once()
+        await self.voting.source(self.update, self.context)
+        self.restart()
+        await self.tick()
+        self.assertEqual([call[0] for call in self.calls], ["POST", "GET"])
+        self.assertEqual(len(self.rows("source_intake")), 1)
+        self.bot.get_file.assert_awaited_once()
+
+    async def test_saved_text_retries_identically_without_redownload(self):
+        self.attachment(b"Source: https://example.org/report\nHeadline: Health news\nFull article")
+        normal = self.request.side_effect
+        self.request.side_effect = ConnectionError("secret token")
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        original = self.request.call_args.args[2].copy()
+        self.restart()
+        self.request.side_effect = normal
+        await self.tick()
+        self.assertEqual(self.calls[0][2], original)
+        self.bot.get_file.assert_awaited_once()
+        self.assertEqual(original["source_title"], "Health news")
+
+    async def test_invalid_documents_visible_private_and_never_submitted(self):
+        cases = [(b"\xff", {}), (b"Source: https://example.org/\n\x00body", {}),
+                 (b"Article without source", {}), (b"Source: ftp://example.org/\nbody", {}),
+                 (b"Source: https://example.org/\n# Title\nImage: https://image.org/", {}),
+                 (b"Source: https://example.org/\n...", {}),
+                 (b"Source: https://example.org/\nbody", {"file_name": "image.png"}),
+                 (b"body", {"file_size": plugin.SOURCE_FILE_BYTES + 1}),
+                 (b"body", {"file_size": None}),
+                 (("Source: https://example.org/\n" + "a" * 100000).encode(), {}),
+                 (("Source: https://example.org/\nHeadline: " + "a" * 501 + "\nbody").encode(), {})]
+        for index, (raw, metadata) in enumerate(cases):
+            with self.subTest(index=index):
+                self.message.message_id = 100 + index
+                self.attachment(raw, **metadata)
+                await self.voting.source(self.update, self.context)
+                await self.tick()
+                self.assertEqual(self.rows("source_intake")[-1]["state"], "rejected")
+                self.assertEqual(self.bot.send_message.call_args.kwargs["text"], plugin.SOURCE_FILE_ERROR)
+        self.request.assert_not_awaited()
+
+    async def test_actual_download_bound_and_download_error(self):
+        for index, failure in enumerate((None, RuntimeError("secret https://api.telegram.org/token"))):
+            self.attachment()
+            self.message.message_id = 200 + index
+            self.file.file_size = 10
+            if failure:
+                self.bot.get_file.side_effect = failure
+            else:
+                self.raw = b"x" * (plugin.SOURCE_FILE_BYTES + 1)
+            await self.voting.source(self.update, self.context)
+            await self.tick()
+            self.assertEqual(self.rows("source_intake")[-1]["state"], "rejected")
+            self.assertEqual(self.bot.send_message.call_args.kwargs["text"], plugin.SOURCE_FILE_ERROR)
+        self.request.assert_not_awaited()
+
+    async def test_membership_and_edits_precede_download(self):
+        self.attachment()
+        self.bot.get_chat_member.return_value = NS(status="left")
+        await self.voting.source(self.update, self.context)
+        self.bot.get_chat_member.return_value = NS(status="member")
+        self.message.edit_date = 1
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(self.rows("source_messages"), [])
+        self.bot.get_file.assert_not_awaited()
+
+    async def test_conflict_is_visible_final_and_preserves_saved_text(self):
+        self.attachment()
+        self.request.side_effect = plugin.BackendRejected(409)
+        await self.voting.source(self.update, self.context)
+        await self.tick()
+        self.assertEqual(self.rows("source_intake")[0]["source_text"], self.raw.decode())
+        self.assertIn("لم يتغيّر الطلب الأصلي", self.bot.send_message.call_args.kwargs["text"])
+        self.restart()
+        await self.tick()
+        self.request.assert_awaited_once()
+
+    async def test_interrupted_download_resumes_from_durable_file_identity(self):
+        self.attachment(file_name="report.TXT")
+        await self.voting.source(self.update, self.context)
+        download = self.file.download_to_memory.side_effect
+        self.file.download_to_memory.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await self.tick()
+        self.assertEqual(self.rows("source_intake")[0]["state"], "downloading")
+        self.restart()
+        self.file.download_to_memory.side_effect = download
+        await self.tick()
+        self.assertEqual(self.calls[0][2]["source_text"], self.raw.decode())
+
+    async def test_declared_type_and_size_rejected_before_download(self):
+        for index, metadata in enumerate(({"file_name": "photo.jpg"}, {"file_size": 400001},
+                                         {"file_size": 0}, {"file_size": True})):
+            self.attachment(**metadata)
+            self.message.message_id = 300 + index
+            await self.voting.source(self.update, self.context)
+            await self.tick()
+            self.bot.get_file.assert_not_awaited()
+        self.request.assert_not_awaited()
+
+    def test_optional_title_and_metadata_validation(self):
+        self.assertEqual(plugin.source_document(b"Source: https://example.org/\nBody")[2], None)
+        self.assertEqual(plugin.source_document(b"# Heading\nHeadline: Preferred\nSource: https://example.org/\nBody")[2], "Preferred")
+        with self.assertRaises(ValueError):
+            plugin.source_document(b"Source: https://a.org/\nSource: https://b.org/\nBody")
+        prefix = "Source: https://example.org/\nHeadline: " + "a" * 500 + "\n"
+        text = prefix + "ع" * (100000 - len(prefix))
+        self.assertEqual(plugin.source_document(text.encode())[1], text)
 
 
 class AcquisitionPluginTests(unittest.IsolatedAsyncioTestCase):

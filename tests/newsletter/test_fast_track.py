@@ -1,13 +1,14 @@
-"""Fast-track contract and fenced SQL, run only in coordinator's isolated smoke."""
+"""Fast-track validation/intake checks and optional isolated PostgreSQL regressions."""
 import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 import psycopg
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from fixture import PNG
@@ -15,13 +16,91 @@ import test_assessment_schema as schema_checks
 from newsletter.app import app
 from newsletter.db import connect, initialize
 from newsletter.digest import local_today, stories_for
-from newsletter.fast_track import normalize_url
+from newsletter.fast_track import Submission, normalize_url, submit
 from newsletter.publication import process_publication
 from newsletter.services import ServiceError, StoryInput
 from newsletter.worker import process_one
 
 
 class FastTrackValidationTests(unittest.TestCase):
+    payload = {"bot_id": 123, "telegram_user_id": 456, "telegram_chat_id": -5042654924,
+               "message_id": 789, "url": "https://source.test/article"}
+
+    def test_supplied_source_validation_and_entire_document_preservation(self):
+        text = "# خبر المصدر\nSource: https://source.test/article\nImage: https://source.test/photo.png\n" + "أ" * 99900
+        for changes in ({}, {"source_text": None, "source_title": None},
+                        {"source_text": text, "source_title": "عنوان المصدر"},
+                        {"source_text": "أ" * 100000, "source_title": "أ" * 500}):
+            payload = Submission.model_validate(self.payload | changes)
+            self.assertEqual(payload.source_text, changes.get("source_text"))
+            self.assertEqual(payload.source_title, changes.get("source_title"))
+        for field, values in (("source_text", ("", " \n\t", "# ---", "\u200b", "text\x00", "text\ud800", "a" * 100001, 123)),
+                              ("source_title", ("", " \n", "title\x00", "title\ud800", "a" * 501, 123))):
+            for value in values:
+                with self.subTest(field=field, value=repr(value)[:80]), self.assertRaises(ValueError):
+                    Submission.model_validate(self.payload | {field: value})
+
+    def test_supplied_capture_insert_and_existing_identity_conflicts_without_database(self):
+        text = "# Source headline\n\nEntire supplied evidence.\nImage: https://source.test/photo.png"
+        title = "Source headline"
+        saved = {"job_id": 42, "raw_content": text, "source_title": title,
+                 "article_captured_at": datetime.now(timezone.utc)}
+        for existing in (None, saved, saved | {"article_captured_at": None},
+                         saved | {"raw_content": "Original evidence"}, saved | {"source_title": "Original title"}):
+            db = MagicMock()
+            db.execute.return_value.fetchone.side_effect = [None, existing, {"id": 42}, {"id": 43}]
+            with self.subTest(existing=existing), patch("newsletter.fast_track.connect") as connection, \
+                    patch("newsletter.fast_track.allowed_chat"), \
+                    patch("newsletter.fast_track.items", return_value=[{"job_id": 42}]) as result:
+                connection.return_value.__enter__.return_value = db
+                payload = Submission.model_validate(self.payload | {"source_text": text, "source_title": title})
+                if existing is not None and existing != saved:
+                    with self.assertRaises(HTTPException) as error:
+                        submit(payload)
+                    self.assertEqual(error.exception.status_code, 409)
+                    self.assertIn("existing job retained", error.exception.detail)
+                    result.assert_not_called()
+                else:
+                    self.assertEqual(json.loads(submit(payload).body), {"job_id": 42})
+                writes = [call for call in db.execute.call_args_list if "INSERT INTO newsletter_jobs" in call.args[0]]
+                self.assertEqual(len(writes), int(existing is None))
+                if writes:
+                    self.assertEqual(writes[0].args[1], ("telegram-source-v1", title, self.payload["url"], text,
+                        self.payload["url"], "telegram-acquisition-v1", "generation", True, True))
+                    self.assertIn("statement_timestamp()", writes[0].args[0])
+                self.assertFalse(any(call.args[0].startswith("UPDATE") for call in db.execute.call_args_list))
+
+    def test_worker_uses_supplied_capture_without_network_or_acquisition_attempt(self):
+        text = "# Source headline\n\nEntire supplied evidence."
+        job = {"id": 42, "source_id": None, "fast_track": True, "assessment_policy": None,
+               "acquisition_policy": "telegram-acquisition-v1", "article_captured_at": datetime.now(timezone.utc),
+               "article_url": self.payload["url"], "raw_content": text, "source_title": "Source headline",
+               "source_url": self.payload["url"], "attempts": 0}
+        db = MagicMock()
+        def execute(query, params=None):
+            row = job if "SELECT j.*,j.source_id" in query else {"id": 1, "created_at": datetime.now(timezone.utc), "revision": 1}
+            return MagicMock(fetchone=lambda: row, fetchall=lambda: [{"id": 1, "name": "Health", "description": "Health"}])
+        db.execute.side_effect = execute
+        def model(saved, columns):
+            self.assertEqual(saved["raw_content"], text)
+            self.assertEqual(saved["source_title"], job["source_title"])
+            return StoryInput(headline="خبر", body="الفقرة الأولى.\n\nالفقرة الثانية.", column_id=columns[0]["id"])
+        with patch("newsletter.worker.connect") as connection, \
+                patch("newsletter.worker.recover_claims"), patch("newsletter.worker.llm_configured", return_value=True), \
+                patch("newsletter.worker.record_event") as event, \
+                patch("newsletter.worker.generate_story", side_effect=model) as generate, \
+                patch("newsletter.worker.render_page", side_effect=AssertionError("supplied capture fetched")), \
+                patch("newsletter.worker.screen", side_effect=AssertionError("manual classifier")), \
+                patch("newsletter.worker.require_fresh_source", side_effect=AssertionError("manual freshness")):
+            connection.return_value.__enter__.return_value = db
+            self.assertTrue(process_one(job["id"], fast_track_only=True))
+            generate.assert_called_once()
+        acquisition = next(call for call in db.execute.call_args_list if "acquisition_attempts=acquisition_attempts+" in call.args[0])
+        self.assertEqual(acquisition.args[1], ("generation", 0, 0, job["id"]))
+        self.assertTrue(any("SET attempts=attempts+1" in call.args[0] for call in db.execute.call_args_list))
+        self.assertIn("generation_completed", [call.args[2] for call in event.call_args_list])
+        self.assertNotIn("acquisition_started", [call.args[2] for call in event.call_args_list])
+
     def test_url_identity_preserves_query_and_rejects_malformed_urls(self):
         self.assertEqual(normalize_url("HTTPS://Example.COM:443/a?x=1#part"), "https://example.com/a?x=1")
         self.assertNotEqual(normalize_url("https://example.com/a?x=1"), normalize_url("https://example.com/a?x=2"))
@@ -164,6 +243,160 @@ class FastTrackTests(unittest.TestCase):
         self.assertEqual(len(response.json()["items"]), 101)
         del params["message_id"]
         self.assertEqual(len(self.api.get(self.path, params=params).json()["items"]), 100)
+
+    def test_supplied_document_bypasses_fetch_and_preserves_publication_on_replay(self):
+        text = "# عنوان المصدر\nSource: https://source.test/article\nImage: https://source.test/photo.png\n" + "أ" * 99000
+        item = self.submit(source_text=text, source_title="عنوان المصدر")
+        with connect() as db:
+            saved = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+        self.assertEqual(saved["raw_content"], text)
+        self.assertEqual(saved["source_title"], "عنوان المصدر")
+        self.assertEqual(saved["source_url"], self.payload["url"])
+        self.assertIsNotNone(saved["article_captured_at"])
+        self.assertEqual(saved["captured_at"], saved["article_captured_at"])
+        self.assertEqual((saved["acquisition_phase"], saved["acquisition_attempts"], saved["attempts"]), ("generation", 0, 0))
+        self.assertIsNone(saved["acquisition_method"])
+        self.assertIsNone(saved["source_image"])
+        self.assertIsNone(saved["source_image_url"])
+        def model(job, columns):
+            self.assertEqual(job["raw_content"], text)
+            return StoryInput(headline="خبر", body="الفقرة الأولى.\n\nالفقرة الثانية.", column_id=columns[0]["id"])
+        with patch("newsletter.worker.render_page", side_effect=AssertionError("supplied text fetched")), \
+                patch("newsletter.worker.generate_story", side_effect=model), \
+                patch("newsletter.worker.screen", side_effect=AssertionError("manual classifier")), \
+                patch("newsletter.worker.require_fresh_source", side_effect=AssertionError("manual freshness")):
+            self.assertTrue(process_one(item["job_id"], fast_track_only=True))
+            self.assertFalse(process_one(item["job_id"], fast_track_only=True))
+        with connect() as db:
+            job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+            story = db.execute("SELECT * FROM newsletter_stories WHERE job_id=%s", (item["job_id"],)).fetchone()
+            db.execute("UPDATE newsletter_publications SET mutation_pending=true WHERE story_id=%s", (story["id"],))
+        self.assertEqual((job["attempts"], job["acquisition_attempts"]), (1, 0))
+        for delivered in (False, True):
+            with connect() as db:
+                if delivered:
+                    db.execute("""UPDATE newsletter_publications SET delivered_at=now(),status='published',
+                        mutation_pending=false,publication_url='https://public.test/article/' WHERE story_id=%s""", (story["id"],))
+                publication = db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone()
+            replay = self.submit(message_id=900, source_text=text, source_title="عنوان المصدر")
+            self.assertEqual(replay["job_id"], item["job_id"])
+            self.assertEqual(replay["status"], "published" if delivered else "uncertain")
+            response = self.api.post(self.path, json=self.payload | {"source_text": "Changed evidence"})
+            self.assertEqual(response.status_code, 409)
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone(), job)
+                self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), story)
+                self.assertEqual(db.execute("SELECT * FROM newsletter_publications WHERE story_id=%s", (story["id"],)).fetchone(), publication)
+
+    def test_supplied_text_rejects_existing_uncaptured_url_without_reset(self):
+        item = self.submit()
+        for status in ("pending", "processing", "failed", "retired"):
+            with connect() as db:
+                db.execute("UPDATE newsletter_jobs SET status=%s WHERE id=%s", (status, item["job_id"]))
+                before = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+            response = self.api.post(self.path, json=self.payload | {"message_id": 900, "source_text": "Supplied evidence"})
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertEqual(self.submit()["job_id"], item["job_id"])
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone(), before)
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_fast_track").fetchone()["n"], 1)
+
+    def acquisition_failure(self, status="retired", **changes):
+        item = self.submit(**changes)
+        with connect() as db:
+            db.execute("""UPDATE newsletter_jobs SET status=%s,acquisition_attempts=1,
+                acquisition_cycle_attempts=1,acquisition_failure_code='access_restricted',
+                error='Article acquisition failed: access_restricted' WHERE id=%s""", (status, item["job_id"]))
+            db.execute("""INSERT INTO newsletter_events(job_id,event,attempt,detail)
+                VALUES (%s,%s,1,'access_restricted')""",
+                (item["job_id"], "acquisition_retired" if status == "retired" else "acquisition_failed"))
+        return item
+
+    def test_supplied_text_recovers_failed_and_retired_acquisition_preserving_history(self):
+        for index, status in enumerate(("failed", "retired")):
+            item = self.acquisition_failure(status, url=f"https://source.test/recover/{index}")
+            with connect() as db:
+                before = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+                events = db.execute("SELECT * FROM newsletter_events WHERE job_id=%s ORDER BY id", (item["job_id"],)).fetchall()
+                provenance = db.execute("SELECT * FROM newsletter_fast_track WHERE job_id=%s", (item["job_id"],)).fetchone()
+            payload = {"url": item["url"], "message_id": 900 + index,
+                       "source_text": "# Supplied evidence\nEntire document.", "source_title": "Supplied title"}
+            recovered = self.submit(**payload)
+            self.assertEqual((recovered["job_id"], recovered["status"]), (item["job_id"], "pending"))
+            with connect() as db:
+                saved = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+                changed = {key for key in before if before[key] != saved[key]}
+                self.assertEqual(changed, {"status", "raw_content", "source_title", "captured_at",
+                                          "article_captured_at", "acquisition_phase", "available_at", "error"})
+                self.assertEqual(saved["raw_content"], payload["source_text"])
+                self.assertEqual(saved["captured_at"], saved["article_captured_at"])
+                self.assertEqual(saved["acquisition_phase"], "generation")
+                self.assertEqual(db.execute("SELECT * FROM newsletter_events WHERE job_id=%s ORDER BY id", (item["job_id"],)).fetchall()[:len(events)], events)
+                self.assertEqual(db.execute("SELECT * FROM newsletter_fast_track WHERE id=%s", (provenance["id"],)).fetchone(), provenance)
+            self.assertEqual(self.submit(**payload)["job_id"], item["job_id"])
+            with connect() as db:
+                self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone(), saved)
+            with patch("newsletter.worker.render_page", side_effect=AssertionError("recovered text fetched")), \
+                    patch("newsletter.worker.generate_story", side_effect=lambda job, columns: StoryInput(
+                        headline="خبر", body="الفقرة الأولى.\n\nالفقرة الثانية.", column_id=columns[0]["id"])):
+                self.assertTrue(process_one(item["job_id"], fast_track_only=True))
+            with connect() as db:
+                generated = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+                self.assertEqual((generated["status"], generated["attempts"], generated["acquisition_attempts"]), ("complete", 1, 1))
+                self.assertEqual(generated["raw_content"], payload["source_text"])
+
+    def test_supplied_recovery_rejects_unsafe_acquisition_states_without_changes(self):
+        assignments = ("raw_content='Existing evidence'", "article_captured_at=now()", "captured_at=now()",
+                       "attempts=1", "claim_token='00000000-0000-0000-0000-000000000001'",
+                       "lease_until=now()-interval '1 second'", "acquisition_phase='generation'",
+                       "acquisition_method='http'", "acquisition_failure_code=NULL",
+                       "status='processing'", "status='complete'")
+        for index, assignment in enumerate(assignments + ("llm_event", "story", "uncertain_publication", "no_failure_event")):
+            item = self.acquisition_failure(url=f"https://source.test/unsafe/{index}")
+            with connect() as db:
+                if assignment == "llm_event":
+                    db.execute("INSERT INTO newsletter_events(job_id,event) VALUES (%s,'llm_started')", (item["job_id"],))
+                elif assignment in ("story", "uncertain_publication"):
+                    story = db.execute("""INSERT INTO newsletter_stories(job_id,column_id,headline,body)
+                        SELECT %s,id,'Headline','Body' FROM newsletter_columns LIMIT 1 RETURNING id""", (item["job_id"],)).fetchone()
+                    if assignment == "uncertain_publication":
+                        db.execute("""INSERT INTO newsletter_publications(story_id,integration_id,mutation_pending)
+                            VALUES (%s,'00000000-0000-0000-0000-000000000001',true)""", (story["id"],))
+                elif assignment == "no_failure_event":
+                    # A matching, durable failure record is required, not just a status.
+                    db.execute("UPDATE newsletter_jobs SET acquisition_attempts=2 WHERE id=%s", (item["job_id"],))
+                else:
+                    db.execute("UPDATE newsletter_jobs SET " + assignment + " WHERE id=%s", (item["job_id"],))
+                before = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()
+            with self.subTest(assignment=assignment):
+                response = self.api.post(self.path, json=self.payload | {"url": item["url"], "message_id": 950, "source_text": "Supplied evidence"})
+                self.assertEqual(response.status_code, 409, response.text)
+                with connect() as db:
+                    self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone(), before)
+                    self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_fast_track WHERE job_id=%s", (item["job_id"],)).fetchone()["n"], 1)
+
+    def test_supplied_recovery_serializes_with_worker_claim_and_fences_old_token(self):
+        item = self.acquisition_failure("failed")
+        payload = self.payload | {"message_id": 900, "source_text": "Supplied evidence"}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            with connect() as db, db.transaction():
+                db.execute("SELECT id FROM newsletter_jobs WHERE id=%s FOR UPDATE", (item["job_id"],))
+                future = pool.submit(self.api.post, self.path, json=payload)
+                db.execute("""UPDATE newsletter_jobs SET status='processing',
+                    claim_token='00000000-0000-0000-0000-000000000001',lease_until=now()+interval '5 minutes'
+                    WHERE id=%s""", (item["job_id"],))
+            self.assertEqual(future.result(timeout=10).status_code, 409)
+        with connect() as db:
+            db.execute("UPDATE newsletter_jobs SET status='failed',claim_token=NULL,lease_until=NULL WHERE id=%s", (item["job_id"],))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = list(pool.map(lambda _: self.api.post(self.path, json=payload), range(4)))
+        self.assertEqual([r.status_code for r in responses], [200] * 4)
+        with connect() as db:
+            stale = db.execute("""UPDATE newsletter_jobs SET raw_content='stale worker capture'
+                WHERE id=%s AND claim_token='00000000-0000-0000-0000-000000000001'
+                AND status='processing' AND lease_until>clock_timestamp() RETURNING id""", (item["job_id"],)).fetchone()
+            self.assertIsNone(stale)
+            self.assertEqual(db.execute("SELECT raw_content FROM newsletter_jobs WHERE id=%s", (item["job_id"],)).fetchone()["raw_content"], payload["source_text"])
 
     def test_old_missing_future_dates_direct_publication_without_source_image_or_ai(self):
         for index, published in enumerate((None, date(2019, 1, 2), date(2099, 1, 2))):

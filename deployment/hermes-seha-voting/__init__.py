@@ -5,6 +5,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from http.client import IncompleteRead
 import ipaddress
+from io import BytesIO
 import json
 import logging
 import os
@@ -31,6 +32,8 @@ NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصوي�
 ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserved."
 SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
 SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
+SOURCE_FILE_BYTES = 400000
+SOURCE_FILE_ERROR = "تعذّر قبول الملف: أرسل ملف .md أو .txt بترميز UTF-8، بحد أقصى 400000 بايت و100000 حرف، مع Source: ورابط HTTP(S) ونص مقال غير فارغ."
 SOURCE_PHASES = ("acquisition", "acquisition_retry", "acquisition_failed", "generation", "publishing", "published")
 SOURCE_FAILURES = {
     "access_restricted": "الموقع يقيّد الوصول إلى المقال.",
@@ -114,6 +117,36 @@ def source_url(value):
     if parsed.port is not None and (parsed.scheme, parsed.port) not in (("http", 80), ("https", 443)):
         host += ":" + str(parsed.port)
     return urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", parsed.query, ""))
+
+
+class SourceFile(BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > SOURCE_FILE_BYTES:
+            raise ValueError("Source file too large")
+        return super().write(data)
+
+
+def source_document(raw):
+    text = raw.decode("utf-8", errors="strict")
+    if not text or len(text) > 100000 or "\0" in text:
+        raise ValueError("Invalid source text")
+    urls, headlines, headings, body = [], [], [], []
+    for line in text.splitlines():
+        if match := re.fullmatch(r"\s*Source:\s*(\S+)\s*", line, re.IGNORECASE):
+            urls.append(match[1])
+        elif match := re.fullmatch(r"\s*Headline:\s*(.*?)\s*", line, re.IGNORECASE):
+            headlines.append(match[1])
+        elif match := re.fullmatch(r"\s*#\s+(.+?)\s*", line):
+            headings.append(match[1])
+        elif not re.match(r"\s*Image:", line, re.IGNORECASE):
+            body.append(line)
+    if len(urls) != 1 or not any(c.isalnum() for c in "\n".join(body)):
+        raise ValueError("Missing source or article body")
+    source_url(urls[0])
+    title = (headlines or headings or [None])[0]
+    if title is not None and (len(title) > 500 or not any(c.isalnum() for c in title)):
+        raise ValueError("Invalid source title")
+    return urls[0], text, title
 
 
 def source_result(item):
@@ -380,7 +413,11 @@ class Voting:
                        "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url))")
             db.execute("CREATE TABLE IF NOT EXISTS source_replies (bot INTEGER, chat INTEGER, message INTEGER, "
                        "url TEXT, phase TEXT, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', "
-                       "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url,phase))")
+                        "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url,phase))")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(source_intake)")}
+            for column in ("file_id", "source_text", "source_title"):
+                if column not in columns:
+                    db.execute("ALTER TABLE source_intake ADD COLUMN " + column + " TEXT")
 
     @staticmethod
     def source_reply(db, row, phase, text):
@@ -401,6 +438,20 @@ class Voting:
                                   (context.bot.id, CHAT_ID, message.message_id, update.effective_user.id)).rowcount
             if not inserted:
                 return
+            document = getattr(message, "document", None)
+            if document is not None:
+                valid = (isinstance(document.file_name, str)
+                         and Path(document.file_name).suffix.lower() in (".md", ".txt")
+                         and type(document.file_size) is int and 0 < document.file_size <= SOURCE_FILE_BYTES
+                         and isinstance(document.file_id, str) and bool(document.file_id))
+                row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": ""}
+                db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state,file_id) "
+                           "VALUES (?,?,?,?,?,?,?)", (context.bot.id, CHAT_ID, message.message_id, "",
+                           update.effective_user.id, "downloading" if valid else "rejected",
+                           document.file_id if valid else None))
+                if not valid:
+                    self.source_reply(db, row, "invalid", SOURCE_FILE_ERROR)
+                return
             for url in urls or [""]:
                 row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": url}
                 try:
@@ -418,7 +469,7 @@ class Voting:
         with sqlite3.connect(self.database) as db:
             db.row_factory = sqlite3.Row
             rows = [dict(row) for row in db.execute("SELECT * FROM source_intake WHERE bot=? AND chat=? "
-                    "AND state IN ('pending','accepted') AND retry_at<=? ORDER BY rowid",
+                    "AND state IN ('downloading','pending','accepted') AND retry_at<=? ORDER BY rowid",
                     (bot.id, CHAT_ID, time.time()))]
         statuses = {}
         for row in rows:
@@ -426,16 +477,41 @@ class Voting:
                 return
             identity = (bot.id, CHAT_ID, row["message"], row["url"])
             try:
+                if row["state"] == "downloading":
+                    try:
+                        file = await bot.get_file(row["file_id"], read_timeout=20, connect_timeout=10)
+                        if type(file.file_size) is not int or not 0 < file.file_size <= SOURCE_FILE_BYTES:
+                            raise ValueError("Invalid source file size")
+                        with SourceFile() as output:
+                            await file.download_to_memory(output, read_timeout=20, connect_timeout=10)
+                            url, text, title = source_document(output.getvalue())
+                    except Exception:
+                        with sqlite3.connect(self.database) as db:
+                            db.execute("UPDATE source_intake SET state='rejected' "
+                                       "WHERE bot=? AND chat=? AND message=? AND url=?", identity)
+                            self.source_reply(db, row, "invalid", SOURCE_FILE_ERROR)
+                        continue
+                    with sqlite3.connect(self.database) as db:
+                        db.execute("UPDATE source_intake SET url=?,source_text=?,source_title=?,state='pending' "
+                                   "WHERE bot=? AND chat=? AND message=? AND url=?", (url, text, title, *identity))
+                    row.update(url=url, source_text=text, source_title=title, state="pending")
+                    identity = (bot.id, CHAT_ID, row["message"], url)
                 if row["state"] == "pending":
-                    item = source_result(await self.request("POST", "/api/telegram/fast-track?acquisition_version=1", {
+                    payload = {
                         "bot_id": bot.id, "telegram_chat_id": CHAT_ID, "message_id": row["message"],
-                        "telegram_user_id": row["actor"], "url": row["url"]}))
+                        "telegram_user_id": row["actor"], "url": row["url"]}
+                    if row["source_text"] is not None:
+                        payload["source_text"] = row["source_text"]
+                        if row["source_title"] is not None:
+                            payload["source_title"] = row["source_title"]
+                    item = source_result(await self.request("POST", "/api/telegram/fast-track?acquisition_version=1", payload))
                     if item["normalized_url"] != source_url(row["url"]):
                         raise ValueError("Mismatched source result")
                     with sqlite3.connect(self.database) as db:
                         db.execute("UPDATE source_intake SET state='accepted',result=? "
                                    "WHERE bot=? AND chat=? AND message=? AND url=?", (json.dumps(item), *identity))
-                        self.source_reply(db, row, "accepted", "تم قبول الرابط للنشر المباشر:\n" + clean(row["url"], 500))
+                        accepted = "تم قبول نص الملف للنشر المباشر:" if row["source_text"] is not None else "تم قبول الرابط للنشر المباشر:"
+                        self.source_reply(db, row, "accepted", accepted + "\n" + clean(row["url"], 500))
                     row["state"] = "accepted"
                 else:
                     if row["message"] not in statuses:
@@ -469,14 +545,18 @@ class Voting:
                                  or item.get("phase") == "acquisition_failed" else "accepted",
                                 json.dumps(item), time.time() + 2, *identity))
             except Exception as exc:
+                rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 422)
+                reason = "تعذّر تأكيد الطلب؛ محفوظ للمتابعة تلقائياً:"
+                if rejected:
+                    reason = "رفضت الخدمة الرابط:"
+                    if exc.status == 409 and row["source_text"] is not None:
+                        reason = "الرابط محفوظ سابقاً بمحتوى مختلف؛ لم يتغيّر الطلب الأصلي:"
                 with sqlite3.connect(self.database) as db:
-                    rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 422)
                     db.execute("UPDATE source_intake SET state=?,retry_at=? "
                                "WHERE bot=? AND chat=? AND message=? AND url=?",
                                ("rejected" if rejected else row["state"], time.time() + 30, *identity))
                     self.source_reply(db, row, "rejected" if rejected else "deferred",
-                                      ("رفضت الخدمة الرابط:\n" if rejected else "تعذّر تأكيد الطلب؛ محفوظ للمتابعة تلقائياً:\n")
-                                      + clean(row["url"], 500))
+                                      reason + "\n" + clean(row["url"], 500))
                 log.warning(SOURCE_WARNING)
         await self.source_deliver(bot, active)
 

@@ -2,7 +2,8 @@
 
 POST /api/telegram/fast-track: JSON {bot_id: positive int,
 telegram_user_id: positive int, telegram_chat_id: negative int,
-message_id: positive int, url: HTTP(S) string}. One request per URL; no callback.
+message_id: positive int, url: HTTP(S) string, source_text?: string|null,
+source_title?: string|null}. One request per URL; no callback.
 The plugin verifies current human membership and ignores edits before submission.
 GET /api/telegram/fast-track?bot_id=...&telegram_chat_id=...&message_id=...
 returns {items: [...]}; all message results, or latest 100 when message_id is absent.
@@ -18,6 +19,15 @@ Policy is server-fixed telegram-source-v1, never accepted from the caller.
 New jobs also freeze telegram-acquisition-v1; existing URL identities retain their policy.
 GET/POST ?acquisition_version=1 adds phase, failure_code, retry_at (ISO or null),
 and cumulative acquisition_attempts. Without negotiation the original shape is retained.
+Supplied source_text is the plugin's entire cleaned UTF-8 document, at most 100000
+characters with at least one letter or number; source_title is at most 500 characters.
+Both reject NUL/non-UTF-8 strings. Text is saved verbatim as an already captured
+job, bypassing network acquisition; title defaults to normalized URL. Image metadata
+remains text, not an uploaded image. Generation retains its existing 40000-character
+input limit. Existing URLs accept identical captured text (and title if supplied),
+or recover recorded failed/retired acquisition jobs without capture, generation,
+story or active claim. Recovery preserves identity, provenance and attempt history;
+conflicting captures and unsafe jobs return 409.
 """
 from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
@@ -26,7 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from newsletter.articles import article_url
-from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, connect
+from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, connect, record_event
 from newsletter.telegram_feedback import authorize, allowed_chat, private
 
 POLICY = "telegram-source-v1"
@@ -54,6 +64,20 @@ class Submission(BaseModel):
     telegram_chat_id: ChatId
     message_id: PositiveId
     url: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=4096)]
+    source_text: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=100000)] | None = None
+    source_title: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=500)] | None = None
+
+    @field_validator("source_text", "source_title")
+    @classmethod
+    def valid_source(cls, value):
+        if value is not None:
+            if "\x00" in value or not any(char.isalnum() for char in value):
+                raise ValueError("Source must contain meaningful text without NUL")
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("Source must be valid UTF-8") from None
+        return value
 
     @field_validator("url")
     @classmethod
@@ -126,16 +150,51 @@ def submit(payload: Submission, acquisition_version: Annotated[int | None, Query
             (payload.bot_id, payload.telegram_chat_id, payload.message_id)).fetchone()
         if previous and previous["telegram_user_id"] != payload.telegram_user_id:
             raise HTTPException(409, "Telegram message identity already used")
-        existing = db.execute("""SELECT job_id FROM newsletter_fast_track
-            WHERE telegram_chat_id=%s AND normalized_url=%s LIMIT 1""",
+        existing = db.execute("""SELECT f.job_id,j.raw_content,j.source_title,j.article_captured_at
+            FROM newsletter_fast_track f JOIN newsletter_jobs j ON j.id=f.job_id
+            WHERE f.telegram_chat_id=%s AND f.normalized_url=%s LIMIT 1 FOR UPDATE OF j""",
             (payload.telegram_chat_id, normalized)).fetchone()
         if existing:
             job_id = existing["job_id"]
+            if payload.source_text is not None and existing["article_captured_at"] is None and not existing["raw_content"]:
+                recovered = db.execute("""UPDATE newsletter_jobs j SET raw_content=%s,source_title=%s,
+                    captured_at=statement_timestamp(),article_captured_at=statement_timestamp(),
+                    acquisition_phase='generation',status='pending',available_at=clock_timestamp(),error=NULL
+                    WHERE j.id=%s AND j.source_id IS NULL AND j.acquisition_policy=%s
+                    AND j.status IN ('failed','retired') AND j.acquisition_phase='acquisition'
+                    AND j.attempts=0 AND j.article_captured_at IS NULL AND j.captured_at IS NULL
+                    AND j.raw_content='' AND j.acquisition_method IS NULL
+                    AND j.claim_token IS NULL AND j.lease_until IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM newsletter_stories WHERE job_id=j.id)
+                    AND NOT EXISTS (SELECT 1 FROM newsletter_events WHERE job_id=j.id
+                        AND event IN ('capture_saved','generation_started','llm_started','generation_completed',
+                            'publication_queued','publication_write_started','publication_published'))
+                    AND EXISTS (SELECT 1 FROM newsletter_events WHERE job_id=j.id
+                        AND event=CASE WHEN j.status='retired' THEN 'acquisition_retired' ELSE 'acquisition_failed' END
+                        AND attempt=j.acquisition_attempts AND detail=j.acquisition_failure_code)
+                    RETURNING acquisition_attempts,acquisition_failure_code""",
+                    (payload.source_text, payload.source_title or normalized, job_id, ACQUISITION_POLICY)).fetchone()
+                if recovered:
+                    record_event(db, job_id, "acquisition_recovery_requested",
+                                 attempt=recovered["acquisition_attempts"], detail=recovered["acquisition_failure_code"])
+                    record_event(db, job_id, "capture_saved")
+                    existing = existing | {"raw_content": payload.source_text,
+                        "source_title": payload.source_title or normalized, "article_captured_at": True}
+            if payload.source_text is not None and (
+                    existing["article_captured_at"] is None
+                    or existing["raw_content"] != payload.source_text
+                    or (payload.source_title is not None and existing["source_title"] != payload.source_title)):
+                raise HTTPException(409, "Source text conflicts with existing URL identity; existing job retained")
         else:
             job_id = db.execute("""INSERT INTO newsletter_jobs
-                (source_id,snapshot_id,source_title,source_url,raw_content,article_url,acquisition_policy,acquisition_phase)
-                VALUES (NULL,%s,%s,%s,'',%s,%s,'acquisition') RETURNING id""",
-                (POLICY, normalized, normalized, normalized, ACQUISITION_POLICY)).fetchone()["id"]
+                (source_id,snapshot_id,source_title,source_url,raw_content,article_url,
+                 acquisition_policy,acquisition_phase,article_captured_at,captured_at)
+                VALUES (NULL,%s,%s,%s,%s,%s,%s,%s,
+                    CASE WHEN %s THEN statement_timestamp() END,
+                    CASE WHEN %s THEN statement_timestamp() END) RETURNING id""",
+                (POLICY, payload.source_title or normalized, normalized, payload.source_text or "", normalized,
+                 ACQUISITION_POLICY, "generation" if payload.source_text is not None else "acquisition",
+                 payload.source_text is not None, payload.source_text is not None)).fetchone()["id"]
         row = db.execute("""INSERT INTO newsletter_fast_track
             (bot_id,telegram_user_id,telegram_chat_id,message_id,original_url,normalized_url,job_id)
             VALUES (%s,%s,%s,%s,%s,%s,%s)
