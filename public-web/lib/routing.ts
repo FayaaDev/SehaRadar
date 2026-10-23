@@ -12,7 +12,7 @@ export async function handleRequest(request: Request, env: RoutingEnv, render: (
   const lower = path.toLowerCase()
   if (/^\/admin(?:\/|$)/.test(lower)) return new Response(null, { status: isRsc ? 404 : 308, headers: isRsc ? noStore : { ...noStore, Location: `/ghost/${url.search}` } })
   if (/^\/ghost\/(?:staff-weekly|staff-data|staff-preview)(?:\/|$)/.test(lower) || /^\/api\/staff\/weekly(?:\/|$)/.test(lower)) return new Response(null, { status: 410, headers: noStore })
-  const proxy = /^\/(?:ghost|api|health|changedetection|assets|public|content\/(?:images|media|files))(?:\/|$)/.test(lower) || lower === "/favicon.ico" || (isRsc && lower === "/favicon.ico/")
+  const proxy = /^\/(?:monitoring|ghost|api|health|changedetection|assets|public|content\/(?:images|media|files))(?:\/|$)/.test(lower) || lower === "/favicon.ico" || (isRsc && lower === "/favicon.ico/")
   if (proxy) {
     if (isRsc) return new Response(null, { status: 404, headers: noStore })
     try {

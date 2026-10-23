@@ -8,8 +8,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=dependencies /install /usr/local
 RUN useradd --uid 10001 --create-home epinews \
-    && mkdir -p /data/editorial-memory \
-    && chown epinews:epinews /data/editorial-memory
+    && mkdir -p /data/editorial-memory /var/lib/epinews-monitor /var/log/epinews-monitor \
+    && chown epinews:epinews /data/editorial-memory /var/lib/epinews-monitor /var/log/epinews-monitor
 COPY backend/newsletter/ ./newsletter/
 USER epinews
 EXPOSE 8000
@@ -21,7 +21,15 @@ COPY deployment/fetch_guard.py /app/fetch_guard.py
 COPY deployment/epinews_render.py /app/epinews_render.py
 CMD ["python", "/app/epinews-bootstrap.py"]
 
+FROM oven/bun:1.4.0-alpine AS monitoring-build
+WORKDIR /build
+COPY monitoring-web/package.json monitoring-web/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY monitoring-web/ ./
+RUN bun run build
+
 FROM nginxinc/nginx-unprivileged:1.28.0-alpine AS ui
+COPY --from=monitoring-build /build/dist/ /usr/share/nginx/html/monitoring/
 COPY deployment/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chmod=755 deployment/19-ghost-origin.envsh /docker-entrypoint.d/19-ghost-origin.envsh
 USER root

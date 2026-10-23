@@ -283,7 +283,8 @@ class ImageReuseTests(unittest.TestCase):
                     digest.refresh_digest(db, row)
                 if not change:
                     request.assert_not_called()
-                    self.assertNotIn("selection_inputs=%s", db.execute.call_args.args[0])
+                    self.assertFalse(any("selection_inputs=%s" in call.args[0]
+                                         for call in db.execute.call_args_list))
                     continue
                 self.assertEqual([call.args[1] for call in request.call_args_list], ["GET", "PUT"])
                 frozen = next(call.args[1][0].obj for call in db.execute.call_args_list
@@ -291,8 +292,10 @@ class ImageReuseTests(unittest.TestCase):
                 self.assertEqual(frozen["inputs"]["stories"], [current])
                 self.assertEqual(frozen["section"], section)
                 self.assertEqual(frozen["revision"], 2)
-                self.assertIn("selection_inputs=%s", db.execute.call_args.args[0])
-                self.assertEqual(db.execute.call_args.args[1][0].obj["stories"], [current])
+                finished = next(call for call in db.execute.call_args_list
+                                if "UPDATE newsletter_digests" in call.args[0] and "selection_inputs=%s" in call.args[0])
+                self.assertIn("selection_inputs=%s", finished.args[0])
+                self.assertEqual(finished.args[1][0].obj["stories"], [current])
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required for PostgreSQL integration")

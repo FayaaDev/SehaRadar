@@ -9,6 +9,11 @@
 !docs/tham/
 !docs/tham/*.woff2
 !Dockerfile
+!monitoring-web/
+!monitoring-web/**
+monitoring-web/node_modules/
+monitoring-web/dist/
+monitoring-web/.env*
 **/__pycache__/
 **/*.pyc
 **/.DS_Store

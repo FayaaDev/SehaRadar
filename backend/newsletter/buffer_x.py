@@ -35,6 +35,7 @@ from psycopg.types.json import Jsonb
 
 from newsletter import publication
 from newsletter.db import connect
+from newsletter.monitoring_observations import heartbeat, observe
 from newsletter.digest import current_content
 from newsletter.images import bounded_json, image_type
 from newsletter.services import ServiceError
@@ -223,7 +224,7 @@ def validate_image(client, url):
 def finish(db, row, token, status, reason=None, *, post=None, delay=60):
     """All checkpoints are fenced; a stale worker cannot clear a newer claim."""
     with db.transaction():
-        return db.execute("""UPDATE newsletter_buffer_x_outbox SET status=%s,reason_code=%s,
+        saved = db.execute("""UPDATE newsletter_buffer_x_outbox SET status=%s,reason_code=%s,
             buffer_post_id=COALESCE(%s,buffer_post_id),buffer_status=COALESCE(%s,buffer_status),
             external_link=COALESCE(%s,external_link),
             submitted_at=CASE WHEN %s::text IS NOT NULL THEN COALESCE(submitted_at,clock_timestamp()) ELSE submitted_at END,
@@ -234,6 +235,17 @@ def finish(db, row, token, status, reason=None, *, post=None, delay=60):
             AND status='processing' AND lease_until>clock_timestamp() RETURNING story_id""",
             (status, reason, post and post["id"], post and post["status"], post and post.get("externalLink"),
              post and post["id"], status, post and post["id"], delay, row["story_id"], token)).fetchone()
+        if saved:
+            outcome = {"failed": "failure", "error": "failure", "held": "attention",
+                       "sent": "success", "submitted": "success"}.get(status, "expected")
+            if status == "held" and row.get("mutation_pending") and not post:
+                outcome = "failure" if reason == "buffer_create_rejected" else "uncertain"
+            observe("buffer", "submission" if status == "submitted" else "delivery", outcome, conn=db, attempt_id=token,
+                    scope={"kind": "task", "id": "buffer:" + str(row["story_id"])},
+                    references={"story_id": row["story_id"], "buffer_id": post and post["id"],
+                                "evidence": {"table": "newsletter_buffer_x_outbox", "key": {"story_id": str(row["story_id"])}}},
+                    code="buffer_" + status, progress=status in ("submitted", "sent"))
+        return saved
 
 
 def validated_result(post):
@@ -275,18 +287,33 @@ def process_buffer_x():
             configuration()
             with httpx.Client(timeout=30, follow_redirects=False) as client:
                 state = activate(db, client)
+                observe("buffer", "activation_check", "success", conn=db)
                 db.execute("""UPDATE newsletter_buffer_x_state SET error=NULL,checked_at=clock_timestamp()
                     WHERE id=1""")
                 db.execute("""INSERT INTO newsletter_buffer_x_outbox(story_id)
                     SELECT story_id FROM newsletter_publications
                     WHERE ghost_id IS NOT NULL OR delivered_at IS NOT NULL OR published_revision>0
                     ON CONFLICT DO NOTHING""")
-                db.execute("""UPDATE newsletter_buffer_x_outbox SET
-                    status=CASE WHEN mutation_pending THEN 'held' WHEN buffer_post_id IS NOT NULL
-                        THEN 'submitted' ELSE 'failed' END,
-                    reason_code=CASE WHEN mutation_pending THEN 'create_outcome_unknown' ELSE 'claim_expired' END,
-                    claim_token=NULL,lease_until=NULL
-                    WHERE status='processing' AND lease_until<clock_timestamp()""")
+                with db.transaction():
+                    expired = db.execute("""WITH expired AS (
+                        SELECT story_id,claim_token FROM newsletter_buffer_x_outbox
+                        WHERE status='processing' AND lease_until<clock_timestamp() FOR UPDATE)
+                        UPDATE newsletter_buffer_x_outbox b SET
+                        status=CASE WHEN b.mutation_pending THEN 'held' WHEN b.buffer_post_id IS NOT NULL
+                            THEN 'submitted' ELSE 'failed' END,
+                        reason_code=CASE WHEN b.mutation_pending THEN 'create_outcome_unknown' ELSE 'claim_expired' END,
+                        claim_token=NULL,lease_until=NULL FROM expired
+                        WHERE b.story_id=expired.story_id
+                        RETURNING b.story_id,b.mutation_pending,b.buffer_post_id,expired.claim_token""").fetchall()
+                    for lost in expired:
+                        scope = {"kind": "task", "id": "buffer:" + str(lost["story_id"])}
+                        refs = {"story_id": lost["story_id"], "buffer_id": lost["buffer_post_id"],
+                                "evidence": {"table": "newsletter_buffer_x_outbox", "key": {"story_id": str(lost["story_id"])}}}
+                        observe("buffer", "delivery", "failure", code="claim_expired", conn=db,
+                                scope=scope, references=refs, attempt_id=lost["claim_token"])
+                        if lost["mutation_pending"]:
+                            observe("buffer", "delivery", "uncertain", code="buffer_held", conn=db,
+                                    scope=scope, references=refs, attempt_id=lost["claim_token"])
                 token = uuid4()
                 with db.transaction():
                     row = db.execute("""SELECT b.*,p.integration_id,p.ghost_id FROM newsletter_buffer_x_outbox b
@@ -370,6 +397,7 @@ def process_buffer_x():
                            delay=min(3600, 30 * 2 ** min(row["attempts"], 7)))
                 return True
         except ServiceError as exc:
+            observe("buffer", "activation_check", "failure")
             reason = str(exc) if isinstance(exc, BufferError) else "ghost_baseline_unavailable"
             db.execute("""UPDATE newsletter_buffer_x_state SET error=%s,checked_at=clock_timestamp()
                 WHERE id=1""", (reason,))
@@ -378,11 +406,15 @@ def process_buffer_x():
 
 def buffer_loop(interval):
     while True:
+        heartbeat("buffer")
         try:
             for _ in range(10):
                 if not process_buffer_x():
                     break
         except Exception:
+            observe("buffer", "loop", "failure", code="loop_failed")
             # DB failure after a create leaves its persisted barrier intact.
             logging.warning("Buffer X processing unavailable; saved barriers retained")
+        else:
+            observe("buffer", "loop", "expected", code="loop_pass_completed")
         time.sleep(interval)

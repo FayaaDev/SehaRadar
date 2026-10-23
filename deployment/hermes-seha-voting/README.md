@@ -4,6 +4,20 @@ Install this directory as `plugins/seha-voting/` **inside the seha-bot profile**
 (`/home/fayaalink/.hermes/profiles/seha-bot`), using Hermes' native plugin
 installation/enable flow. This source change does not install or enable it.
 
+Include the sibling `monitoring_logging.py` when installing/copying `__init__.py`;
+it is a standalone stdlib copy of `backend/newsletter/monitoring_logging.py`.
+Keep the two copies byte-for-byte synchronized when changing the shared handler.
+Optional profile `MONITORING_LOG_PATH` enables identity-only JSONL logging at
+plugin import; missing/broken setup emits one fixed stderr diagnostic and leaves
+the plugin running. Use one writer per persistent log path. Mount its directory
+read-only into the monitor and configure a `MONITORING_PROBES` `kind: "log"`
+entry for the file. Optional `MONITORING_LOG_GROUP` supplies the monitor's readable
+GID (producer must belong to it); pre-existing directories must be traversable.
+The handler owns size rotation within its 4 MiB producer budget, with no age-based expiry.
+Independent `source_task`, `image_task`, `announcement_task` and `reply_task`
+heartbeats mean their actual pass completed, not successful delivery. Native
+Telegram polling health remains unavailable here: the poller belongs to Hermes.
+
 Profile environment:
 
 ```text

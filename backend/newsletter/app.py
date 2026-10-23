@@ -1,9 +1,11 @@
 import hmac
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
-from uuid import UUID
+from urllib.parse import quote
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -11,6 +13,8 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Qu
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.errors import ServerErrorMiddleware
 
 from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
@@ -24,6 +28,8 @@ from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, feedback_state, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
 from newsletter.fast_track import router as fast_track_router
+from newsletter.monitoring import router as monitoring_router
+from newsletter.monitoring_observations import observe
 
 
 @asynccontextmanager
@@ -35,6 +41,82 @@ async def lifespan(app):
 
 
 app = FastAPI(title="EpiNews", lifespan=lifespan)
+
+
+class RequestObservations:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        # Generate locally: caller-controlled IDs cannot inject identities or credentials.
+        request_id = str(uuid4())
+        scope.setdefault("state", {})["request_id"] = request_id
+        status = 500
+        failed = False
+
+        async def respond(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                message = {**message, "headers": [
+                    (key, value) for key, value in message.get("headers", [])
+                    if key.lower() != b"x-request-id"
+                ] + [(b"x-request-id", request_id.encode())]}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, respond)
+        except Exception:
+            failed = True
+            raise
+        finally:
+            if failed or status >= 400:
+                route = getattr(scope.get("route"), "path", "unmatched")
+                method = scope.get("method")
+                method = method if method in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"} else "OTHER"
+                # Encode code-owned templates into the existing identity validator's alphabet.
+                operation = method + ":" + quote(route, safe="")
+                if len(operation) > 200:
+                    operation = method + ":unmatched"
+                if failed:
+                    code = "request_unhandled"
+                elif status in (401, 403):
+                    code = "request_auth_denied"
+                elif status >= 500:
+                    code = "request_failed"
+                else:
+                    code = "request_rejected"
+                try:
+                    if route == "/monitoring/api/telemetry":
+                        # A broken sink reports locally, never back into its own sink.
+                        logging.getLogger(__name__).warning("monitoring_telemetry_request_failed")
+                    else:
+                        result = await run_in_threadpool(observe, "api", operation,
+                            "failure" if failed or status >= 500 else "expected",
+                            scope={"kind": "request", "id": request_id},
+                            references={"request_id": request_id}, operation_id=request_id,
+                            code=code, detail={"http_status": status})
+                        if result == "dropped":
+                            logging.getLogger(__name__).warning("monitoring_request_observation_dropped")
+                except Exception:
+                    # No exception text, traceback, request metadata or recursive observation.
+                    try:
+                        logging.getLogger(__name__).warning("monitoring_request_observation_failed")
+                    except Exception:
+                        pass
+
+
+app.add_middleware(RequestObservations)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request, exc):
+    # Retain Starlette's default 500 body and its re-raise to the server.
+    response = ServerErrorMiddleware(app).error_response(request, exc)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
 
 
 def authorize(authorization: str | None = Header(default=None)):
@@ -718,3 +800,4 @@ def job_events(job_id: int):
 app.include_router(api)
 app.include_router(telegram_router)
 app.include_router(fast_track_router)
+app.include_router(monitoring_router)

@@ -17,6 +17,41 @@ describe("readerPath", () => {
   })
 })
 describe("Worker boundary", () => {
+  test("monitoring shell, assets, deep links and API forward Access JWT uncached", async () => {
+    const unexpected = async () => { throw Error("unexpected public dispatch") }
+    for (const path of ["/monitoring", "/monitoring/", "/monitoring/jobs/42", "/monitoring/assets/app.js", "/monitoring/api/overview", "/monitoring/api/missing", "/%6donitoring/api/events"]) {
+      for (const status of [200, 401, 403, 404, 503]) {
+        let proxied = false
+        const response = await handleRequest(request(path, { headers: { "Cf-Access-Jwt-Assertion": "synthetic-jwt" } }),
+          { ...env, ASSETS: { fetch: unexpected } }, unexpected, async (input, init) => {
+            proxied = true
+            expect(input.url).toBe(`https://origin.seharadar.com${path}`)
+            expect(input.headers.get("Cf-Access-Jwt-Assertion")).toBe("synthetic-jwt")
+            expect(init?.cache).toBe("no-store")
+            return new Response("private", { status, headers: { "Cache-Control": "public, max-age=86400" } })
+          })
+        expect(proxied).toBe(true)
+        expect(response.status).toBe(status)
+        for (const header of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]) expect(response.headers.get(header)).toContain("no-store")
+      }
+    }
+    for (const path of ["/monitoring.rsc", "/monitoring/api/overview.rsc", "/monitoring/assets/app.js.rsc"]) {
+      expect((await handleRequest(request(path), { ...env, ASSETS: { fetch: unexpected } }, unexpected, unexpected)).status).toBe(404)
+    }
+  })
+  test("monitoring telemetry preserves body and absent credentials stay absent", async () => {
+    const response = await handleRequest(request("/monitoring/api/telemetry", {
+      method: "POST", headers: { "Content-Type": "application/json", Origin: "https://seharadar.com" }, body: '{"kind":"request"}',
+    }), env, async () => { throw Error("unexpected render") }, async input => {
+      expect(input.headers.has("Cf-Access-Jwt-Assertion")).toBe(false)
+      expect(input.headers.get("Origin")).toBe("https://seharadar.com")
+      expect(input.method).toBe("POST")
+      expect(await input.text()).toBe('{"kind":"request"}')
+      return new Response(null, { status: 401 })
+    })
+    expect(response.status).toBe(401)
+    expect(response.headers.get("Cache-Control")).toContain("private")
+  })
   test("redirects and retired/private routes retain status without rendering", async () => {
     for (const [path, code] of [["/", 301], ["/admin/foo", 308], ["/ghost/staff-data/", 410], ["/api/staff/weekly", 410], ["/rss/", 404], ["/members/", 404], ["/tag/private/", 404]] as const) {
       const r = await handleRequest(request(path), env, async () => { throw Error("unexpected render") })

@@ -30,6 +30,19 @@ if os.getenv("EPINEWS_ALLOW_PRIVATE_SOURCES") != "true":
 import changedetectionio
 from changedetectionio import flask_app
 from epinews_render import EpiNewsRender
+from epinews_render import log as renderer_log
+
+try:
+    from monitoring_logging import configure_producer_logging
+except ImportError:
+    # Compatibility with root-Dockerfile builds that do not install the helper.
+    if os.environ.get("MONITORING_LOG_PATH"):
+        try:
+            os.write(2, b'{"monitoring_error":"producer_log_setup_unavailable"}\n')
+        except OSError:
+            pass
+else:
+    configure_producer_logging(renderer_log)
 
 original_app = changedetectionio.changedetection_app
 

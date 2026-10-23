@@ -41,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from newsletter.articles import article_url
 from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS, connect, record_event
+from newsletter.monitoring_observations import observe
 from newsletter.telegram_feedback import authorize, allowed_chat, private
 from newsletter.images import image_type
 from newsletter.services import ServiceError
@@ -116,6 +117,8 @@ def markdown_image_metadata(text):
 
 @router.post("/fast-track/image")
 def submit_image(payload: ImageSubmission):
+    refs = {"bot_id": payload.bot_id, "chat_id": payload.telegram_chat_id, "message_id": payload.message_id}
+    scope = {"kind": "request", "id": f"{payload.bot_id}:{payload.telegram_chat_id}:{payload.message_id}"}
     allowed_chat(payload)
     if payload.message_id == payload.source_message_id:
         raise HTTPException(422, "Image must reply to a source attachment")
@@ -124,6 +127,7 @@ def submit_image(payload: ImageSubmission):
         if not data or len(data) > MAX_UPLOAD_BYTES or image_type(data) != payload.image_mime:
             raise ValueError
     except (ValueError, binascii.Error, ServiceError):
+        observe("telegram_image", "receipt", "expected", scope=scope, references=refs, code="image_input_rejected")
         raise HTTPException(422, "Invalid JPEG, PNG or WebP image (maximum 10 MB)") from None
     digest = hashlib.sha256(data).hexdigest()
     with connect() as db, db.transaction():
@@ -180,7 +184,11 @@ def submit_image(payload: ImageSubmission):
              payload.message_id, payload.source_message_id, digest, payload.image_mime, caption, credit, status))
         db.execute("""UPDATE newsletter_jobs SET source_image=%s,source_image_mime=%s,
             image_policy=CASE WHEN %s THEN image_policy ELSE %s END WHERE id=%s""",
-            (data, payload.image_mime, preserve, UPLOAD_POLICY, source["job_id"]))
+             (data, payload.image_mime, preserve, UPLOAD_POLICY, source["job_id"]))
+        observe("telegram_image", "receipt", "success", scope=scope, conn=db,
+                references={**refs, "job_id": source["job_id"], "submission_id": source["id"], "image_sha256": digest,
+                            "evidence": {"table": "newsletter_fast_track_images", "key": {"job_id": str(source["job_id"])}}},
+                code="image_receipt_preserved" if preserve else "image_receipt_accepted")
         return private({"job_id": source["job_id"], "message_id": payload.message_id,
             "source_message_id": payload.source_message_id, "image_sha256": digest, "status": status})
 

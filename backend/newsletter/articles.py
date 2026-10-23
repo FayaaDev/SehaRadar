@@ -11,6 +11,7 @@ import httpx
 
 from newsletter.services import ServiceError, cd_request
 from newsletter.images import MAX_IMAGE_BYTES, image_type
+from newsletter.monitoring_observations import observe
 
 
 ACQUISITION_RETRYABLE = {"access_restricted": False, "browser_session": True,
@@ -98,7 +99,9 @@ def render_page(client, url, mode):
                     raise ValueError
                 image_url = article_url(value)
                 image, mime = data, detected
+                page["image_observation"] = "decoded"
             except (ValueError, TypeError, binascii.Error, ServiceError):
+                page["image_observation"] = "not_supplied" if page.get("source_image") is None else "rejected"
                 image = mime = image_url = None
         page.update(source_image=image, source_image_mime=mime, source_image_url=image_url)
         return page
@@ -119,6 +122,8 @@ def sync_articles(db, client, watch_id, watch, cursor, discover=True, baseline=F
     so only articles published afterwards are queued for generation.
     """
     error = None
+    scope = {"kind": "source", "id": str(watch_id)}
+    refs = {"source_id": watch_id, "watch_id": watch_id}
     try:
         history = cd_request(client, "GET", f"/{watch_id}/history").json()
         if not isinstance(history, dict):
@@ -129,7 +134,9 @@ def sync_articles(db, client, watch_id, watch, cursor, discover=True, baseline=F
         if cursor is not None:
             unseen = ([key for key in unseen if int(key) > int(cursor)]
                       + [key for key in unseen if int(key) <= int(cursor)])
+        observe("discovery", "listing_history", "success", scope=scope, references=refs, conn=db, progress=True)
     except (ServiceError, ValueError, KeyError, TypeError):
+        observe("discovery", "listing_history", "failure", scope=scope, references=refs)
         unseen = []
         error = "Listing history unavailable; check ChangeDetection"
     for snapshot in unseen[:25]:
@@ -138,6 +145,7 @@ def sync_articles(db, client, watch_id, watch, cursor, discover=True, baseline=F
             content = cd_request(client, "GET", f"/{watch_id}/history/{int(snapshot)}").text
             captured_at = datetime.fromtimestamp(int(snapshot), timezone.utc)
         except (ServiceError, ValueError, OverflowError, OSError):
+            observe("discovery", "listing_capture", "failure", scope=scope, references=refs)
             error = error or "Listing capture failed; unavailable snapshots will be retried"
             continue
         with db.transaction():
@@ -146,7 +154,9 @@ def sync_articles(db, client, watch_id, watch, cursor, discover=True, baseline=F
                        (watch_id, snapshot, captured_at, content.replace("\x00", "\ufffd")))
             db.execute("""UPDATE newsletter_sources SET last_capture=GREATEST(last_capture,%s)
                 WHERE id=%s""", (captured_at, watch_id))
+            observe("discovery", "listing_capture", "success", scope=scope, references=refs, conn=db, progress=True)
     if not discover:
+        observe("discovery", "discover", "expected", scope=scope, references=refs, code="discovery_not_due", conn=db)
         # Keep reporting a failed discovery until its next scheduled or manual attempt.
         if db.execute("SELECT discovery_failed FROM newsletter_sources WHERE id=%s", (watch_id,)).fetchone()["discovery_failed"]:
             error = error or "Article discovery failed; check rendered source page and retry synchronization"
@@ -181,7 +191,9 @@ def sync_articles(db, client, watch_id, watch, cursor, discover=True, baseline=F
                                                watch.get("title") or watch["url"], url, url))
             db.execute("""UPDATE newsletter_sources SET discovery_failed=false,last_discovery=clock_timestamp()
                 WHERE id=%s""", (watch_id,))
+            observe("discovery", "discover", "success", scope=scope, references=refs, conn=db, progress=True)
     except (ServiceError, ValueError, KeyError, TypeError):
+        observe("discovery", "discover", "failure", scope=scope, references=refs)
         db.execute("UPDATE newsletter_sources SET discovery_failed=true WHERE id=%s", (watch_id,))
         error = error or "Article discovery failed; check rendered source page and retry synchronization"
     return error

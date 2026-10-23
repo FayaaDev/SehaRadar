@@ -2,7 +2,9 @@
 import asyncio
 import base64
 from contextlib import suppress
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+import hashlib
+import logging
 import ipaddress
 import json
 import os
@@ -11,6 +13,7 @@ import socket
 import sys
 import threading
 import time
+from uuid import uuid4
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
@@ -63,6 +66,33 @@ class InvalidURL(ValueError):
 FAILURE_RETRYABLE = {"access_restricted": False, "browser_session": True,
                      "no_article": False, "report_not_ready": True,
                      "timeout": True, "network": True, "unsupported": False}
+
+MONITOR_INSTANCE = str(uuid4())
+log = logging.getLogger(__name__)
+
+
+def observe(operation, outcome, url, reason=None):
+    """Log identity-only envelopes locally; CD has no backend package dependency."""
+    try:
+        if operation not in {"browser", "http_fallback", "source_image", "render", "slot"}:
+            return
+        if outcome not in {"success", "failure", "expected", "attention"}:
+            return
+        scope = hashlib.sha256(url.encode()).hexdigest()
+        identity, now = str(uuid4()), datetime.now(timezone.utc).isoformat()
+        event = {"schema_version": 1, "event_id": identity, "occurred_at": now,
+                 "component": "renderer", "operation": operation,
+                 "operation_id": "renderer:" + operation + ":" + scope, "attempt_id": identity,
+                 "kind": "outcome", "outcome": outcome,
+                 "severity": "error" if outcome == "failure" else "warning" if outcome == "attention" else "info",
+                  "code": operation + ("_" + reason if reason in FAILURE_RETRYABLE else ""),
+                  "summary": operation.replace("_", " ") + " " + outcome + (" " + reason if reason in FAILURE_RETRYABLE else ""),
+                 "scope": {"kind": "request", "id": scope}, "instance_id": MONITOR_INSTANCE,
+                 "version": None, "references": {},
+                 "retry": {"state": "unknown", "attempt": None, "next_at": None}, "detail": {}}
+        log.warning(json.dumps({"monitoring_event": event}, separators=(",", ":")))
+    except Exception:
+        pass
 
 
 class AcquisitionFailure(ValueError):
@@ -356,6 +386,7 @@ def parse_document(html, url, mode):
                 image_url = clean_link(candidate, url, same_host=False)
                 break
             except InvalidURL:
+                observe("source_image", "expected", url, "unsupported")
                 continue
     return {"url": url, "title": title.strip()[:500], "text": text.strip()[:80000], "links": [],
             "source_published_at": published, "source_image_url": image_url}
@@ -677,8 +708,16 @@ async def browser_render(url, mode, deadline=None):
             image_budget = min(IMAGE_TIMEOUT, image_deadline - time.monotonic())
             if image_url and image_budget > 0:
                 # Only validated article text can trigger this optional fetch.
-                with suppress(Exception):
+                try:
                     result.update(await guarded_http(image_url, "image", timeout=image_budget))
+                except Exception as error:
+                    observe("source_image", "failure", url, failure_code(error))
+                else:
+                    observe("source_image", "success", url)
+            elif image_url:
+                observe("source_image", "attention", url, "timeout")
+            elif mode == "article":
+                observe("source_image", "expected", url)
             return result
         finally:
             # Both close attempts run even after cancellation or a failed context close.
@@ -694,7 +733,13 @@ async def browser_render(url, mode, deadline=None):
 
 async def render(url, mode):
     if mode != "article":
-        return await browser_render(url, mode)
+        try:
+            result = await browser_render(url, mode)
+        except Exception as error:
+            observe("browser", "failure", url, failure_code(error))
+            raise
+        observe("browser", "success", url)
+        return result
     last = "network"
     browser_deadline = time.monotonic() + BROWSER_STAGE_SECONDS
     for attempt in range(2):
@@ -702,10 +747,13 @@ async def render(url, mode):
         if budget <= 0:
             break
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 browser_render(url, mode, deadline=time.monotonic() + budget), timeout=budget)
+            observe("browser", "success", url)
+            return result
         except Exception as error:
             last = failure_code(error)
+            observe("browser", "failure", url, last)
             if last in {"access_restricted", "unsupported"}:
                 raise AcquisitionFailure(last) from None
             if last != "browser_session" or attempt == 1:
@@ -715,13 +763,21 @@ async def render(url, mode):
         raise AcquisitionFailure(last) from None
     try:
         result = await guarded_http(url)
+        observe("http_fallback", "success", url)
         image_url = result.pop("source_image_url", None)
         if image_url:
-            with suppress(Exception):
+            try:
                 result.update(await guarded_http(image_url, "image"))
+            except Exception as error:
+                observe("source_image", "failure", url, failure_code(error))
+            else:
+                observe("source_image", "success", url)
+        else:
+            observe("source_image", "expected", url)
         return result
     except Exception as error:
         code = failure_code(error)
+        observe("http_fallback", "failure", url, code)
         # A direct-HTTP rejection does not prove that Chromium was restricted.
         if code in {"no_article", "access_restricted"} and last in {"browser_session", "timeout", "network"}:
             code = last
@@ -749,19 +805,26 @@ class EpiNewsRender(Resource):
         except InvalidURL:
             return {"error": "Invalid public URL", "failure_code": "unsupported", "retryable": False}, 400
         if not RENDER_SLOT.acquire(blocking=False):
+            observe("slot", "failure", url)
             return {"error": "Renderer busy; retry later", "failure_code": "browser_session", "retryable": True}, 503, {"Retry-After": "5"}
         try:
+            observe("slot", "success", url)
             if payload["mode"] == "discover":
                 feed = discover_feed(url)
                 if feed is not None:
+                    observe("render", "success", url)
                     return feed
             async def bounded_render():
                 return await asyncio.wait_for(render(url, payload["mode"]), timeout=50)
-            return asyncio.run(bounded_render())
+            result = asyncio.run(bounded_render())
+            observe("render", "success", url)
+            return result
         except InvalidURL:
+            observe("render", "failure", url, "unsupported")
             return {"error": "Invalid public URL", "failure_code": "unsupported", "retryable": False}, 400
         except Exception as error:
             code = failure_code(error)
+            observe("render", "failure", url, code)
             return {"error": "Rendered page unavailable", "failure_code": code,
                     "retryable": FAILURE_RETRYABLE[code]}, 502
         finally:

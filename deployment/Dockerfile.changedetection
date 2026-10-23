@@ -1,0 +1,10 @@
+FROM dgtlmoon/changedetection.io:0.50.14 AS changedetection
+COPY deployment/changedetection_bootstrap.py /app/epinews-bootstrap.py
+COPY deployment/fetch_guard.py /app/fetch_guard.py
+COPY deployment/epinews_render.py /app/epinews_render.py
+COPY backend/newsletter/monitoring_logging.py /app/monitoring_logging.py
+# CD retains its upstream runtime user; monitor reads only this dedicated group.
+RUN mkdir -p /var/log/epinews-monitor \
+    && chown 0:10001 /var/log/epinews-monitor \
+    && chmod 750 /var/log/epinews-monitor
+CMD ["python", "/app/epinews-bootstrap.py"]
