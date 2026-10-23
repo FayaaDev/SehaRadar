@@ -24,6 +24,8 @@ import httpx
 import psycopg
 
 from newsletter.db import connect, record_event
+from newsletter.monitoring_events import _bounded
+from newsletter.monitoring_observations import heartbeat, observe
 from newsletter import assessment, source_assessment
 from newsletter.images import ILLUSTRATION_LABEL, bounded_json, generate_image, image_type
 from newsletter.services import ServiceError, SourceFreshnessError, require_fresh_source
@@ -267,7 +269,11 @@ def prepare_image(db, client, row, token):
             # Legacy captured articles retain their existing delivery behavior.
             try:
                 data, mime = generate_image(client, row)
+                observe("image", "generate", "success", references={"story_id": row["story_id"]},
+                        scope={"kind": "task", "id": "image:" + str(row["story_id"])}, progress=True)
             except ServiceError:
+                observe("image", "generate", "failure", references={"story_id": row["story_id"]},
+                        scope={"kind": "task", "id": "image:" + str(row["story_id"])})
                 logging.warning("Optional illustration unavailable; delivering article without an image")
                 return True
         with db.transaction():
@@ -287,7 +293,11 @@ def prepare_image(db, client, row, token):
             return False
         try:
             url = upload_image(client, row)
+            observe("image", "upload", "success", references={"story_id": row["story_id"]},
+                    scope={"kind": "task", "id": "image:" + str(row["story_id"])}, progress=True)
         except GhostError as exc:
+            observe("image", "upload", "failure", references={"story_id": row["story_id"]},
+                    scope={"kind": "task", "id": "image:" + str(row["story_id"])})
             if not (exc.definitive and row.get("image_policy") in SOURCE_IMAGE_POLICIES and row.get("source_image") is not None):
                 raise
             saved = db.execute("""UPDATE newsletter_publications SET source_image_rejected=true,
@@ -381,8 +391,29 @@ def acknowledged(post, row):
             == {revision_tag(row)})
 
 
+def observe_write(db, row, token, outcome, code):
+    """Bind readback to the original barrier event, not the current retry claim."""
+    try:
+        with _bounded(db):
+            write = db.execute("""SELECT id FROM newsletter_events WHERE job_id=%s
+                AND event='publication_write_started' AND revision=%s ORDER BY id DESC LIMIT 1""",
+                (row["job_id"], row["sent_revision"])).fetchone()
+            if write:
+                observe("publication", "publication", outcome, code=code, conn=db,
+                        operation_id="publication-write:" + str(write["id"]),
+                        attempt_id=token,
+                        scope={"kind": "job", "id": str(row["job_id"])},
+                        references={"job_id": row["job_id"], "story_id": row["story_id"],
+                                    "revision": row["sent_revision"],
+                                    "evidence": {"table": "newsletter_events", "key": {"id": str(write["id"])}}})
+    except Exception:
+        # Observation lookup failure must not undo a fenced business transition.
+        pass
+
+
 def finish(db, row, token, post):
-    revision = row["sent_revision"] if acknowledged(post, row) else row["published_revision"]
+    confirmed = acknowledged(post, row)
+    revision = row["sent_revision"] if confirmed else row["published_revision"]
     with db.transaction():
         finished = db.execute("""WITH previous AS MATERIALIZED (
             SELECT * FROM newsletter_publications WHERE story_id=%s FOR UPDATE
@@ -404,7 +435,10 @@ def finish(db, row, token, post):
                 db.execute("""INSERT INTO newsletter_telegram_announcements(ghost_post_id,story_id)
                     VALUES (%s,%s) ON CONFLICT DO NOTHING""", (post["id"], row["story_id"]))
             record_event(db, row["job_id"], "publication_published", attempt=row["attempts"] + 1,
-                         revision=revision, detail="ghost_reconciled" if row["mutation_pending"] else None)
+                         revision=revision, detail="ghost_reconciled" if row["mutation_pending"] and confirmed else None)
+            if confirmed:
+                observe_write(db, row, token, "success", "operation_reconciled" if row["mutation_pending"]
+                              else "ghost_write_acknowledged")
 
 
 def process_publication(story_id=None):
@@ -657,6 +691,10 @@ def process_publication(story_id=None):
                     record_event(db, row["job_id"], "publication_blocked" if freshness_held else "publication_failed", attempt=row["attempts"] + 1,
                                  revision=row["sent_revision"] if mutation_attempted or row["mutation_pending"] else row["revision"],
                                  detail="source_freshness" if freshness_held else "ghost_error")
+                    if mutation_attempted or row["mutation_pending"]:
+                        rejected = mutation_attempted and isinstance(exc, GhostError) and exc.definitive
+                        observe_write(db, row, token, "failure" if rejected else "uncertain",
+                                      "ghost_write_rejected" if rejected else "ghost_write_unconfirmed")
         return True
 
 
@@ -674,7 +712,7 @@ def process_published_image(story_id=None):
         if not db.execute("SELECT pg_try_advisory_lock(710306) AS locked").fetchone()["locked"]:
             return False
         # ponytail: scan delivered prospective posts each poll; batch by check time if volume grows.
-        rows = db.execute("""SELECT p.*,j.image_policy,j.source_image,j.source_image_mime,i.caption,i.credit
+        rows = db.execute("""SELECT p.*,j.id AS job_id,j.image_policy,j.source_image,j.source_image_mime,i.caption,i.credit,i.image_sha256
             FROM newsletter_publications p
             JOIN newsletter_stories s ON s.id=p.story_id JOIN newsletter_jobs j ON j.id=s.job_id
             LEFT JOIN newsletter_fast_track_images i ON i.job_id=j.id
@@ -687,18 +725,40 @@ def process_published_image(story_id=None):
             server_clock = {}
             client.event_hooks["response"].append(lambda response: server_clock.update(date=response.headers.get("date")))
             for row in rows:
+                refs = {"story_id": row["story_id"], "ghost_id": row["ghost_id"],
+                         "job_id": row.get("job_id"), "image_sha256": row.get("image_sha256")}
+                scope = {"kind": "task", "id": "image:" + str(row["story_id"])}
+                # This one-shot PUT's saved target survives readback and process restarts.
+                operation_id = "image-write:" + str(row["ghost_id"]) + ":" + hashlib.sha256(
+                    (row.get("image_url") or "").encode()).hexdigest()
+                stage = "verify"
+                mutation_attempted = False
                 try:
                     post = lookup(client, row)
+                    observe("image", "verify", "success", references=refs, scope=scope, progress=True,
+                            code="ghost_image_read")
                     if post is None:
+                        observe("image", "association", "expected", references=refs, scope=scope, code="post_absent")
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                         continue
                     if row["image_mutation_pending"]:
+                        uploaded = row.get("image_policy") == "telegram-upload-v1"
+                        verified = (bool(row["image_url"]) and isinstance(post.get("title"), str)
+                                    and post.get("feature_image") == row["image_url"]
+                                    and post.get("feature_image_alt") ==
+                                    (post["title"] if uploaded else ILLUSTRATION_LABEL + ": " + post["title"])[:191]
+                                    and post.get("feature_image_caption") == (source_image_caption(row) if uploaded else ILLUSTRATION_LABEL))
+                        observe("image", "association", "success" if verified else "uncertain", references=refs, scope=scope,
+                                operation_id=operation_id, conn=db,
+                                code="operation_reconciled" if verified else "image_write_unverified", progress=verified)
                         # An uncertain image-only PUT is never resent, even if absent on readback.
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                         continue
                     if post.get("status") != "published":
                         continue
                     if post.get("feature_image"):
+                        observe("image", "association", "expected", references=refs, scope=scope,
+                                code="existing_image_preserved")
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                         continue
                     uploaded = row.get("image_policy") == "telegram-upload-v1"
@@ -721,7 +781,9 @@ def process_published_image(story_id=None):
                             db.execute("UPDATE newsletter_publications SET image_attempted=true WHERE story_id=%s", (row["story_id"],))
                             try:
                                 data, mime = generate_image(client, {"headline": post["title"], "body": "".join(parser.parts)})
+                                observe("image", "generate", "success", references=refs, scope=scope, progress=True)
                             except ServiceError:
+                                observe("image", "generate", "failure", references=refs, scope=scope)
                                 db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
                                 logging.warning("Optional published illustration unavailable; leaving article without an image")
                                 return True
@@ -729,9 +791,12 @@ def process_published_image(story_id=None):
                                    (data, mime, row["story_id"]))
                         row.update(generated_image=data, image_mime=mime)
                     if row["image_url"] is None:
+                        stage = "upload"
                         row["image_url"] = upload_image(client, row)
+                        observe("image", "upload", "success", references=refs, scope=scope, progress=True)
                         db.execute("UPDATE newsletter_publications SET image_url=%s WHERE story_id=%s", (row["image_url"], row["story_id"]))
                     # Refetch after slow generation: never replace an editor's intervening image.
+                    stage = "verify"
                     current = lookup(client, row)
                     if current is None or current.get("feature_image"):
                         db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
@@ -751,24 +816,44 @@ def process_published_image(story_id=None):
                     except (ValueError, TypeError, AttributeError):
                         return True
                     db.execute("UPDATE newsletter_publications SET image_mutation_pending=true WHERE story_id=%s", (row["story_id"],))
+                    operation_id = "image-write:" + str(row["ghost_id"]) + ":" + hashlib.sha256(
+                        row["image_url"].encode()).hexdigest()
+                    stage = "association"
+                    mutation_attempted = True
                     request(client, "PUT", current["id"] + "/", json={"posts": [{
                         "updated_at": current["updated_at"], "feature_image": validate_image_url(row["image_url"]),
                         "feature_image_alt": (current["title"] if uploaded else ILLUSTRATION_LABEL + ": " + current["title"])[:191],
                         "feature_image_caption": source_image_caption(row) if uploaded else ILLUSTRATION_LABEL}]})
                     db.execute("UPDATE newsletter_publications SET image_completed=true WHERE story_id=%s", (row["story_id"],))
+                    observe("image", "association", "expected", references=refs, scope=scope,
+                            operation_id=operation_id, code="image_write_acknowledged", conn=db)
                     return True
-                except ServiceError:
+                except ServiceError as exc:
+                    rejected = mutation_attempted and isinstance(exc, GhostError) and exc.definitive
+                    code = stage
+                    if mutation_attempted:
+                        code = "image_write_rejected" if rejected else "image_write_unconfirmed"
+                    observe("image", stage, "uncertain" if mutation_attempted and not rejected else "failure",
+                            references=refs, scope=scope, conn=db, operation_id=operation_id if mutation_attempted else None,
+                            code=code)
                     logging.warning("Published article image unavailable; saved checkpoints retained")
         return False
 
 
 def publication_loop(interval):
     while True:
+        heartbeat("publication")
+        task = "publication"
         try:
             for _ in range(10):
                 if not process_publication():
                     break
+            observe("publication", "loop", "expected", code="loop_pass_completed")
+            task = "image"
+            heartbeat("image")
             process_published_image()
+            observe("image", "loop", "expected", code="loop_pass_completed")
         except (psycopg.Error, ServiceError):
+            observe(task, "loop", "failure", code="loop_failed")
             logging.warning("Publication unavailable; will retry")
         time.sleep(interval)

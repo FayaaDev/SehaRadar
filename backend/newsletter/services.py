@@ -2,15 +2,17 @@ import ipaddress
 import json
 import os
 import socket
+import time
 from datetime import datetime, timezone
 from typing import Annotated
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from newsletter.db import connect, record_event
+from newsletter.monitoring_observations import observe
 
 
 class ServiceError(Exception):
@@ -128,6 +130,7 @@ def sync_sources(force=False):
                 if any(not isinstance(summary, dict) for summary in watches.values()):
                     raise ValueError
                 watches = {str(UUID(watch_id)): summary for watch_id, summary in watches.items()}
+                observe("discovery", "watch_list", "success", progress=True)
                 db.execute("UPDATE newsletter_sources SET present=(id = ANY(%s::uuid[]))",
                            (list(watches),))
                 had_error = False
@@ -141,10 +144,14 @@ def sync_sources(force=False):
                                 or (watch.get("title") is not None and not isinstance(watch["title"], str))):
                             raise ValueError
                     except (ServiceError, ValueError, KeyError, TypeError):
+                        observe("discovery", "watch_detail", "failure",
+                                scope={"kind": "source", "id": watch_id}, references={"watch_id": watch_id})
                         had_error = True
                         db.execute("UPDATE newsletter_sources SET error=%s WHERE id=%s",
                                    ("Watch details unavailable; check ChangeDetection", watch_id))
                         continue
+                    observe("discovery", "watch_detail", "success",
+                            scope={"kind": "source", "id": watch_id}, references={"watch_id": watch_id}, progress=True)
                     # Only fixture/legacy responses that never declared a backend
                     # retain snapshot generation. Article mode never silently reverts.
                     source = db.execute("""INSERT INTO newsletter_sources(id, title, url, enabled, article_mode)
@@ -165,6 +172,8 @@ def sync_sources(force=False):
                     error = ("ChangeDetection watch failed; inspect the watch in ChangeDetection"
                              if summary.get("last_error") or watch.get("last_error") else None)
                     if watch["paused"]:
+                        observe("discovery", "discover", "expected", code="source_paused",
+                                scope={"kind": "source", "id": watch_id}, references={"source_id": watch_id})
                         db.execute("UPDATE newsletter_sources SET error=%s WHERE id=%s", (error, watch_id))
                         had_error |= error is not None
                         continue
@@ -189,7 +198,11 @@ def sync_sources(force=False):
                         if cursor is not None:
                             unseen = ([key for key in unseen if int(key) > int(cursor)]
                                       + [key for key in unseen if int(key) <= int(cursor)])
+                        observe("discovery", "snapshot_history", "success", progress=True,
+                                scope={"kind": "source", "id": watch_id}, references={"source_id": watch_id})
                     except (ServiceError, ValueError, KeyError, TypeError):
+                        observe("discovery", "snapshot_history", "failure",
+                                scope={"kind": "source", "id": watch_id}, references={"source_id": watch_id})
                         unseen = []
                         error = error or "Snapshot history unavailable; check ChangeDetection"
                     for snapshot in unseen[:25]:
@@ -200,6 +213,8 @@ def sync_sources(force=False):
                             content = cd_request(client, "GET", f"/{watch_id}/history/{int(snapshot)}").text
                             captured_at = datetime.fromtimestamp(int(snapshot), timezone.utc)
                         except (ServiceError, ValueError, OverflowError, OSError):
+                            observe("discovery", "snapshot_capture", "failure",
+                                    scope={"kind": "source", "id": watch_id}, references={"source_id": watch_id})
                             error = error or "Snapshot capture failed; unavailable snapshots will be retried"
                             continue
                         # PostgreSQL text rejects NUL. Preserve its position with U+FFFD,
@@ -215,18 +230,23 @@ def sync_sources(force=False):
                                 record_event(db, inserted["id"], "capture_saved")
                             db.execute("""UPDATE newsletter_sources SET
                                 last_capture=GREATEST(last_capture,%s) WHERE id=%s""", (captured_at, watch_id))
+                            observe("discovery", "snapshot_capture", "success", conn=db, progress=True,
+                                    scope={"kind": "source", "id": watch_id}, references={"source_id": watch_id})
                     db.execute("UPDATE newsletter_sources SET error=%s WHERE id=%s", (error, watch_id))
                     had_error |= error is not None
                 db.execute("UPDATE newsletter_state SET last_sync=now(), sync_error=%s WHERE id=1",
                            ("Some sources could not be synchronized" if had_error else None,))
                 if had_error:
                     raise ServiceError("Some sources could not be synchronized; inspect source errors")
+            observe("discovery", "synchronize", "success", conn=db)
             return "Sources synchronized"
         except ServiceError:
+            observe("discovery", "synchronize", "failure")
             db.execute("UPDATE newsletter_state SET sync_error=%s WHERE id=1",
                        ("ChangeDetection synchronization failed; check source errors and service configuration",))
             raise
         except (ValueError, KeyError, TypeError):
+            observe("discovery", "watch_list", "failure", code="watch_list_invalid")
             db.execute("UPDATE newsletter_state SET sync_error=%s WHERE id=1",
                        ("Invalid ChangeDetection response",))
             raise ServiceError("Invalid ChangeDetection response") from None
@@ -241,6 +261,8 @@ def llm_configured():
 def generate_story(job, columns):
     if not llm_configured():
         raise ServiceError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
+    operation_id = str(uuid4())
+    scope = {"kind": "job", "id": str(job["id"])} if job.get("id") is not None else None
     try:
         with httpx.Client(timeout=90, follow_redirects=False) as client:
             payload = {"model": os.environ["LLM_MODEL"], "response_format": {"type": "json_object"},
@@ -328,20 +350,40 @@ Allowed columns: """ + json.dumps(columns)},
                               "source_url": job["source_url"][:2000],
                                "source_content": job["raw_content"][:40000]})}]}
             for attempt in range(2):
-                response = client.post(
-                    os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
-                    headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
-                    json=payload)
-                response.raise_for_status()
+                attempt_id, started, response = str(uuid4()), time.monotonic(), None
+                try:
+                    response = client.post(
+                        os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
+                        headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
+                        json=payload)
+                    response.raise_for_status()
+                except (httpx.HTTPError, httpx.InvalidURL):
+                    observe("generation", "provider_request", "failure", references={"job_id": job.get("id")},
+                            scope={"kind": "dependency", "id": "generation_provider"},
+                            operation_id=operation_id, attempt_id=attempt_id,
+                            detail={"duration_ms": round((time.monotonic() - started) * 1000),
+                                    **({"http_status": response.status_code} if response is not None else {})})
+                    raise
+                observe("generation", "provider_request", "success", references={"job_id": job.get("id")},
+                        scope={"kind": "dependency", "id": "generation_provider"},
+                        operation_id=operation_id, attempt_id=attempt_id,
+                        detail={"duration_ms": round((time.monotonic() - started) * 1000),
+                                "http_status": response.status_code})
                 try:
                     story = StoryInput.model_validate_json(response.json()["choices"][0]["message"]["content"])
                     if (len(story.headline) > 90 or len(story.body) > 700
                             or story.column_id not in {column["id"] for column in columns}):
                         raise ValueError
+                    observe("generation", "validate_response", "success", references={"job_id": job.get("id")},
+                            scope=scope, operation_id=operation_id, attempt_id=attempt_id)
                     return story
                 except (ValueError, KeyError, IndexError, TypeError):
                     if attempt:
                         raise
+                    # The final failure already belongs to newsletter_events; this handled
+                    # first response was previously lost when the immediate retry succeeded.
+                    observe("generation", "validate_response", "failure", references={"job_id": job.get("id")},
+                            scope=scope, operation_id=operation_id, attempt_id=attempt_id)
     except (httpx.HTTPError, httpx.InvalidURL):
         raise ServiceError("Model request failed; check endpoint, credentials, model and availability") from None
     except (ValueError, KeyError, IndexError, TypeError):

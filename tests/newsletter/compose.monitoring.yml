@@ -1,0 +1,312 @@
+# Standalone: do not merge with the normal Compose or read its private env files.
+# docker compose --env-file /dev/null -p epinews-smoke -f tests/newsletter/compose.monitoring.yml ...
+name: epinews-smoke
+
+x-backend: &backend
+  image: epinews-smoke-monitoring-backend:local
+  build:
+    context: ../..
+    target: backend
+  restart: "no"
+
+x-environment: &environment
+  PYTHONPATH: /app
+  CHANGEDETECTION_URL: http://changedetection:5000
+  CHANGEDETECTION_API_KEY: smoke-cd-key
+  DISCOVERY_INTERVAL_HOURS: "2"
+  DISCOVERY_NEW_ONLY: "false"
+  EPINEWS_ALLOW_PRIVATE_SOURCES: "true"
+  EPINEWS_GHOST_ONLY: "true"
+  EPINEWS_REQUIRE_APPROVAL: "true"
+  EPINEWS_TELEGRAM_FEEDBACK_TOKEN: smoke-telegram-token
+  EPINEWS_TELEGRAM_CHAT_ID: "-123456"
+  LLM_BASE_URL: http://fixture:8090/v1
+  LLM_API_KEY: smoke-model-key
+  LLM_MODEL: synthetic-smoke
+  GHOST_API_URL: http://ghost:2368
+  MONITORING_MYSQL_HOST: ghost-db
+  MONITORING_MYSQL_USER: monitoring
+  MONITORING_MYSQL_PASSWORD: smoke-read-only
+  MONITORING_MYSQL_DATABASE: ghost
+  DATABASE_URL: postgresql://epinews:smoke-postgres@database:5432/epinews
+  APP_TOKEN: smoke-token
+  EPINEWS_REQUIRE_AUTH: "true"
+  EPINEWS_TIMEZONE: Asia/Riyadh
+  GHOST_PUBLIC_URL: http://localhost:19080
+  GHOST_PUBLISHING_ENABLED: "false"
+  BUFFER_PUBLISHING_ENABLED: "false"
+  ASSESSMENT_ENABLED: "false"
+  MONITORING_ENVIRONMENT: epinews-smoke
+  MONITORING_ACCESS_TEAM_DOMAIN: monitoring-smoke.cloudflareaccess.com
+  MONITORING_ACCESS_AUD: monitoring-smoke
+  MONITORING_OWNER_EMAIL: owner@example.test
+  MONITORING_PUBLIC_ORIGIN: http://localhost:19080
+  MONITORING_ACCESS_TEST_JWKS_FILE: /var/lib/epinews-monitor/jwks.json
+
+services:
+  database:
+    image: postgres:16.10-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: epinews
+      POSTGRES_DB: epinews
+      POSTGRES_PASSWORD: smoke-postgres
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U epinews -d epinews"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  auth-fixture:
+    <<: *backend
+    environment: *environment
+    command: [python, /checks/monitoring_fixture.py, keys]
+    volumes:
+      - ./monitoring_fixture.py:/checks/monitoring_fixture.py:ro
+      - auth_keys:/var/lib/epinews-monitor
+  backend:
+    <<: *backend
+    command: [python, -m, newsletter.monitoring_logging, uvicorn, "newsletter.app:app", --host, "0.0.0.0", --port, "8000"]
+    environment:
+      <<: *environment
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
+    volumes:
+      - monitoring_backend_logs:/var/log/epinews-monitor
+      - auth_keys:/var/lib/epinews-monitor:ro
+      - ./monitoring_fixture.py:/checks/monitoring_fixture.py:ro
+      - ./test_monitoring_integration.py:/checks/test_monitoring_integration.py:ro
+      - ../..:/workspace:ro
+      - smoke_state:/home/epinews
+    depends_on:
+      database:
+        condition: service_healthy
+      auth-fixture:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  ui:
+    image: epinews-smoke-monitoring-ui:local
+    build:
+      context: ../..
+      target: ui
+    restart: "no"
+    environment:
+      GHOST_PUBLIC_URL: http://localhost:19080
+    ports:
+      - "127.0.0.1:19080:8080"
+    networks: [default, ingress]
+    depends_on:
+      backend:
+        condition: service_healthy
+      ghost:
+        condition: service_healthy
+  local-entry:
+    <<: *backend
+    profiles: [local-entry]
+    command: [python, /checks/monitoring_local_entry.py]
+    environment:
+      <<: *environment
+      MONITORING_LOCAL_UPSTREAM: ${MONITORING_LOCAL_UPSTREAM:-http://ui:8080}
+    ports:
+      - "127.0.0.1:19082:8080"
+    networks: [default, ingress]
+    volumes:
+      - ./monitoring_local_entry.py:/checks/monitoring_local_entry.py:ro
+      - ./monitoring_fixture.py:/checks/monitoring_fixture.py:ro
+      - auth_keys:/var/lib/epinews-monitor:ro
+  monitor:
+    <<: *backend
+    profiles: [monitoring]
+    command: [python, /checks/monitoring_fixture.py, monitor]
+    environment:
+      <<: *environment
+      MONITORING_SPOOL_PATH: /var/lib/epinews-monitor/monitor.sqlite3
+      MONITORING_TELEGRAM_BOT_TOKEN: synthetic-only
+      MONITORING_TELEGRAM_CHAT_ID: "-1"
+      MONITORING_GHOST_KEY_FILE: /home/epinews/ghost-smoke.json
+      MONITORING_ACCESS_TEST_JWKS_FILE: /var/lib/monitoring-auth/jwks.json
+      MONITORING_PROBES: >-
+        [{"component":"postgres","kind":"postgres","dsn_env":"DATABASE_URL"},
+         {"component":"backend","kind":"http","url":"http://backend:8000/health"},
+         {"component":"monitoring_api","kind":"http","url":"http://ui:8080/monitoring/api/overview"},
+         {"component":"origin","kind":"http","url":"http://ui:8080/ghost/api/admin/site/"},
+         {"component":"ghost","kind":"ghost"},
+         {"component":"changedetection","kind":"source"},
+         {"component":"mysql","kind":"mysql"},
+         {"component":"browser","kind":"http","url":"http://browser:8080/stats"},
+         {"component":"changedetection_http","kind":"http","url":"http://changedetection:5000/"},
+         {"component":"storage","kind":"storage","operation":"storage_probe","path":"/var/lib/epinews-monitor/monitor.sqlite3",
+          "logs":["/var/log/producers/backend/events.jsonl","/var/log/producers/worker/events.jsonl","/var/log/producers/renderer/events.jsonl","/var/log/producers/synthetic/events.jsonl"]},
+         {"component":"backend_logs","kind":"log","path":"/var/log/producers/backend/events.jsonl"},
+         {"component":"worker_logs","kind":"log","path":"/var/log/producers/worker/events.jsonl"},
+         {"component":"renderer_logs","kind":"log","path":"/var/log/producers/renderer/events.jsonl"},
+         {"component":"synthetic_logs","kind":"log","path":"/var/log/producers/synthetic/events.jsonl"}]
+      # Authenticated API/native stay unknown until their real probe/runtime exists.
+      # Synthetic producer coverage is available via log-fixture below.
+    volumes:
+      - ./monitoring_fixture.py:/checks/monitoring_fixture.py:ro
+      - auth_keys:/var/lib/monitoring-auth:ro
+      - smoke_state:/home/epinews:ro
+      - monitoring_spool:/var/lib/epinews-monitor
+      - monitoring_backend_logs:/var/log/producers/backend:ro
+      - monitoring_worker_logs:/var/log/producers/worker:ro
+      - monitoring_renderer_logs:/var/log/producers/renderer:ro
+      - monitoring_synthetic_logs:/var/log/producers/synthetic:ro
+  worker:
+    <<: *backend
+    profiles: [processing]
+    environment:
+      <<: *environment
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
+    command: [python, -m, newsletter.monitoring_logging, newsletter.worker]
+    volumes:
+      - monitoring_worker_logs:/var/log/epinews-monitor
+
+  changedetection:
+    image: epinews-smoke-monitoring-changedetection:local
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.changedetection
+      target: changedetection
+    restart: "no"
+    networks:
+      default: {}
+      public_fixture:
+        ipv4_address: 11.203.0.4
+    environment:
+      CHANGEDETECTION_API_KEY: smoke-cd-key
+      EPINEWS_ALLOW_PRIVATE_SOURCES: "true"
+      PLAYWRIGHT_DRIVER_URL: ws://browser:3000
+      FETCH_WORKERS: "1"
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
+      MONITORING_LOG_GROUP: "10001"
+    volumes:
+      - monitoring_renderer_logs:/var/log/epinews-monitor
+      - changedetection:/datastore
+
+  ghost-db:
+    image: mysql:8.4.8
+    restart: "no"
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: smoke-mysql
+      MYSQL_ROOT_PASSWORD: smoke-mysql-root
+    volumes:
+      - ghost_mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u ghost ghost -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  ghost:
+    image: epinews-smoke-ghost:local
+    restart: "no"
+    entrypoint: [/bin/sh, /opt/smoke-branding/entrypoint.sh]
+    command: [node, current/index.js]
+    environment:
+      NODE_ENV: production
+      logging__level: warn
+      APP_TOKEN: smoke-token
+      url: http://localhost:19080
+      database__client: mysql
+      database__connection__host: ghost-db
+      database__connection__user: ghost
+      database__connection__password: smoke-mysql
+      database__connection__database: ghost
+      portal__url: "false"
+      security__staffDeviceVerification: "false"
+      mail__transport: SMTP
+      mail__from: smoke@example.test
+      mail__options__host: 127.0.0.1
+      mail__options__port: "587"
+    volumes:
+      - ghost_content:/var/lib/ghost/content
+      - ../../deployment/smoke-branding:/opt/smoke-branding:ro
+      - ../../docs/brand:/opt/smoke-brand-assets:ro
+      - ../../deployment/weekly-access-v1.cjs:/opt/weekly-access-v1.cjs:ro
+      - ../../deployment/feedback-bridge-v1.cjs:/opt/epinews-feedback-bridge-v1.cjs:ro
+      - ../../deployment/epinews-feedback-v1.js:/opt/epinews-feedback-v1.js:ro
+      - ../../deployment/epinews-feedback-v1.css:/opt/epinews-feedback-v1.css:ro
+    depends_on:
+      ghost-db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "require('http').get('http://127.0.0.1:2368/ghost/api/admin/site/', {headers:{Host:'localhost:19080','X-Forwarded-Proto':'http'}}, r => {r.resume(); process.exit(r.statusCode === 200 ? 0 : 1)}).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+  browser:
+    image: epinews-smoke-browser:local
+    restart: "no"
+    shm_size: 1gb
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETPCAP, SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    environment:
+      MAX_CONCURRENT_CHROME_PROCESSES: "2"
+    networks: [default, public_fixture]
+    healthcheck:
+      test: [CMD, python3, /usr/src/app/docker-health-check.py, --host, http://localhost]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  fixture:
+    <<: *backend
+    command: [python, /checks/monitoring_fixture.py, serve]
+    environment: *environment
+    volumes:
+      - .:/checks:ro
+    networks:
+      default: {}
+      public_fixture:
+        ipv4_address: 11.203.0.2
+
+  log-fixture:
+    <<: *backend
+    profiles: [checks]
+    environment:
+      PYTHONPATH: /app
+      MONITORING_LOG_TEST_DIR: /var/log/epinews-monitor
+    command: [python, /checks/test_monitoring_logging.py]
+    volumes:
+      - ./test_monitoring_logging.py:/checks/test_monitoring_logging.py:ro
+      - monitoring_synthetic_logs:/var/log/epinews-monitor
+
+networks:
+  default:
+    internal: true
+  ingress: {}
+  public_fixture:
+    internal: true
+    ipam:
+      config:
+        - subnet: 11.203.0.0/28
+
+volumes:
+  monitoring_backend_logs:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_backend_logs
+  monitoring_worker_logs:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_worker_logs
+  monitoring_renderer_logs:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_renderer_logs
+  monitoring_synthetic_logs:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_synthetic_logs
+  database:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_database
+  auth_keys:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_auth_keys
+  monitoring_spool:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_spool
+  changedetection:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_changedetection
+  ghost_mysql:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_ghost_mysql
+  ghost_content:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_ghost_content
+  smoke_state:
+    name: ${MONITORING_SMOKE_VOLUME_PREFIX:?Set a fresh epinews-smoke-monitoring prefix}_smoke_state

@@ -3,7 +3,7 @@ import asyncio
 import base64
 import hashlib
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.client import IncompleteRead
 import ipaddress
@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path
 import re
+from runpy import run_path
 import secrets
 import sqlite3
 import subprocess
@@ -28,6 +29,14 @@ LABELS = {"like": "👍 يستحق", "ignore": "👎 لا يستحق"}
 FAILURE = "تعذّر تأكيد نتيجة الطلب. تحقّق من حالة المقال في Ghost؛ لا تُعِد إرسال الطلب."
 PUBLISH_FAILURE = "تعذّر تأكيد النشر. أُعيد الطلب تلقائياً مرة عند انقطاع الاتصال؛ تحقّق من حالة المقال في Ghost."
 log = logging.getLogger(__name__)
+if os.environ.get("MONITORING_LOG_PATH"):
+    try:
+        run_path(str(Path(__file__).with_name("monitoring_logging.py")))["configure_producer_logging"](log)
+    except Exception:
+        try:
+            os.write(2, b'{"monitoring_error":"producer_log_setup_unavailable"}\n')
+        except OSError:
+            pass
 UPGRADE_UNAVAILABLE = "العدد الإجمالي والتنقّل غير متاحين: يلزم تحديث واجهة الخلفية. المعروض دفعة محدودة فقط؛ الإجمالي غير معروف."
 NAV_STALE = "انتهت صلاحية التنقّل أو تغيّرت القائمة. افتح /votes مجدداً."
 NAV_FAILURE = "تعذّر تحديث القائمة. لم يُسجّل تصويت أو نشر أو حذف. افتح /votes مجدداً."
@@ -53,6 +62,69 @@ STATS_SCRIPT = Path("/srv/apps/source/SehaRadar/deployment/sehastats.sh")
 STATS_USAGE = "Usage: /stats"
 STATS_FAILURE = "Stats are unavailable. No production changes were made."
 MAX_STATS_CHARS = 3500
+
+MONITOR_INSTANCE = secrets.token_hex(16)
+
+
+def observe(operation, outcome, row=None):
+    """Best-effort local envelope: no text, file IDs, callback tokens or URLs."""
+    try:
+        if operation not in {"membership", "source_download", "image_download", "source_receipt",
+                "source_status", "image_receipt", "source_send", "announcement_send",
+                "announcement_receipt", "announcement", "announcement_task", "source_task", "image_task", "reply_task",
+                "source_input", "image_input", "native_receive", "api_read", "api_write",
+                "card_send", "card_edit", "callback_ack", "reply_send"}:
+            return
+        if outcome not in {"success", "failure", "expected", "uncertain"}:
+            return
+        row = row or {}
+        refs = {key: str(row[field]) for key, field in
+                (("bot_id", "bot"), ("chat_id", "chat"), ("message_id", "message"), ("job_id", "job_id"))
+                if type(row.get(field)) is int and abs(row[field]) < 2**63}
+        if re.fullmatch(r"[0-9a-f]{24}", str(row.get("post", ""))):
+            refs["ghost_id"] = row["post"]
+        # URL distinguishes multiple links in one message, but never leaves this hash.
+        scope_refs = {key: value for key, value in refs.items() if key != "job_id"
+                      and (key != "message_id" or "ghost_id" not in refs)}
+        scope = hashlib.sha256(json.dumps([scope_refs, row.get("url") if operation not in
+            {"source_download", "image_download"} else None, row.get("phase")], sort_keys=True).encode()).hexdigest() if row else operation
+        identity, now = secrets.token_hex(16), datetime.now(timezone.utc).isoformat()
+        passed = operation.endswith("_task") and outcome == "success"
+        event = {"schema_version": 1, "event_id": identity, "occurred_at": now,
+                 "component": "telegram_native", "operation": operation,
+                 "operation_id": "telegram_native:" + operation + ":" + scope, "attempt_id": identity,
+                  "kind": "heartbeat" if passed else "outcome", "outcome": None if passed else outcome,
+                 "severity": "error" if outcome == "failure" else "warning" if outcome == "uncertain" else "info",
+                  "code": operation, "summary": operation.replace("_", " ") + " " + ("pass completed" if passed else outcome),
+                 "scope": {"kind": "request" if row else "task", "id": scope},
+                 "instance_id": MONITOR_INSTANCE, "version": None, "references": refs,
+                 "retry": {"state": "unknown", "attempt": None, "next_at": None}, "detail": {}}
+        log.warning(json.dumps({"monitoring_event": event}, separators=(",", ":")))
+    except Exception:
+        pass
+
+
+async def observed_call(operation, call, row=None):
+    """Observe native UI sends/edits without changing their exception semantics."""
+    try:
+        result = await call
+    except Exception as error:
+        # Classification only; do not add SDK imports to otherwise SDK-free calls.
+        definite = any(cls.__name__ in {"BadRequest", "Forbidden", "RetryAfter"}
+                       for cls in type(error).__mro__)
+        observe(operation, "failure" if definite else "uncertain", row)
+        raise
+    observe(operation, "success", row)
+    return result
+
+
+async def run_task(operation, call):
+    """Failures belong to the task that raised; completed passes emit locally."""
+    try:
+        return await call
+    except Exception:
+        observe(operation, "failure")
+        raise
 
 
 def profile_setting(name, default):
@@ -403,6 +475,7 @@ class API:
         return await asyncio.to_thread(self.request, method, path, payload)
 
     def request(self, method, path, payload):
+        observation = {"url": path.split("?", 1)[0]}
         request = Request(self.origin + path, method=method,
                           data=json.dumps(payload).encode() if payload is not None else None,
                           headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
@@ -414,8 +487,11 @@ class API:
                 raw = response.read(1048577)
                 if response.status != 200 or len(raw) > 1048576:
                     raise ValueError("Invalid backend response")
-                return json.loads(raw)
+                result = json.loads(raw)
+                observe("api_read" if method == "GET" else "api_write", "success", observation)
+                return result
         except HTTPError as exc:
+            observe("api_read" if method == "GET" else "api_write", "expected" if exc.code in (400, 403, 409, 413, 422) else "failure", observation)
             detail = None
             if path == "/api/telegram/fast-track/image" and exc.code == 409:
                 try:
@@ -426,7 +502,11 @@ class API:
                     pass
             raise BackendRejected(exc.code, exc.headers.get("X-EpiNews-Error"), detail=detail) from None
         except (URLError, OSError, IncompleteRead):
+            observe("api_read" if method == "GET" else "api_write", "failure", observation)
             raise ConnectionError("Backend transport unavailable") from None
+        except Exception:
+            observe("api_read" if method == "GET" else "api_write", "failure", observation)
+            raise
 
 
 class Voting:
@@ -497,6 +577,7 @@ class Voting:
                            update.effective_user.id, "downloading" if valid else "rejected",
                            document.file_id if valid else None))
                 if not valid:
+                    observe("source_input", "expected", row)
                     self.source_reply(db, row, "invalid", SOURCE_FILE_ERROR)
                 return
             for url in urls or [""]:
@@ -506,6 +587,7 @@ class Voting:
                     state = "pending"
                 except ValueError:
                     state = "rejected"
+                    observe("source_input", "expected", row)
                     self.source_reply(db, row, "invalid", "رابط غير صالح؛ لم يُقبل للنشر:\n" + clean(url, 500))
                 db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state) VALUES (?,?,?,?,?,?)",
                            (context.bot.id, CHAT_ID, message.message_id, url, update.effective_user.id, state))
@@ -534,6 +616,7 @@ class Voting:
                 (context.bot.id, CHAT_ID, message.message_id, reply.message_id, update.effective_user.id,
                  file.file_id if valid else None, "downloading" if valid else "rejected")).rowcount
             if inserted and not valid:
+                observe("image_input", "expected", row)
                 self.source_reply(db, row, "invalid", IMAGE_FILE_ERROR)
 
     async def image_tick(self, bot, active):
@@ -562,6 +645,7 @@ class Voting:
                         db.execute("UPDATE image_intake SET state='pending',image_base64=?,image_mime=?,image_sha256=? "
                                    "WHERE bot=? AND chat=? AND message=?", (encoded, mime, digest, *identity))
                     row.update(state="pending", image_base64=encoded, image_mime=mime, image_sha256=digest)
+                    observe("image_download", "success", row)
                 if not active():
                     return
                 result = await self.request("POST", "/api/telegram/fast-track/image", {
@@ -584,10 +668,13 @@ class Voting:
                     db.execute("UPDATE image_intake SET state='done',result=? WHERE bot=? AND chat=? AND message=?",
                                (json.dumps(result), *identity))
                     self.source_reply(db, notice, "receipt", text)
+                observe("image_receipt", "success", dict(row, job_id=result["job_id"]))
             except Exception as exc:
                 rejected = (row["state"] == "downloading" and isinstance(exc, (ValueError, BadRequest))
                             or isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 413, 422)
                             and not (exc.status == 409 and exc.detail == "Source attachment not ready"))
+                observe("image_download" if row["state"] == "downloading" else "image_receipt",
+                        "expected" if rejected and isinstance(exc, BackendRejected) else "failure", row)
                 if isinstance(exc, BackendRejected) and exc.status == 413:
                     text = "حجم طلب الصورة أكبر من الحد المسموح؛ توقّفت المحاولات. أرسل صورة أصغر بحد أقصى 10 ميبيبايت رداً على ملف المصدر الأصلي."
                 elif rejected:
@@ -601,7 +688,14 @@ class Voting:
                     self.source_reply(db, notice, "rejected" if rejected else "deferred", text)
                 log.warning(SOURCE_WARNING)
 
+        observe("image_task", "success")
+
     async def source_tick(self, bot, active):
+        if await run_task("source_task", self.source_intake_tick(bot, active)):
+            await run_task("image_task", self.image_tick(bot, active))
+            await run_task("reply_task", self.source_deliver(bot, active))
+
+    async def source_intake_tick(self, bot, active):
         if not active():
             return
         with sqlite3.connect(self.database) as db:
@@ -624,6 +718,7 @@ class Voting:
                             await file.download_to_memory(output, read_timeout=20, connect_timeout=10)
                             url, text, title = source_document(output.getvalue())
                     except Exception:
+                        observe("source_download", "failure", row)
                         with sqlite3.connect(self.database) as db:
                             db.execute("UPDATE source_intake SET state='rejected' "
                                        "WHERE bot=? AND chat=? AND message=? AND url=?", identity)
@@ -634,6 +729,7 @@ class Voting:
                                    "WHERE bot=? AND chat=? AND message=? AND url=?", (url, text, title, *identity))
                     row.update(url=url, source_text=text, source_title=title, state="pending")
                     identity = (bot.id, CHAT_ID, row["message"], url)
+                    observe("source_download", "success", row)
                 if row["state"] == "pending":
                     payload = {
                         "bot_id": bot.id, "telegram_chat_id": CHAT_ID, "message_id": row["message"],
@@ -651,6 +747,7 @@ class Voting:
                         accepted = "تم قبول نص الملف للنشر المباشر:" if row["source_text"] is not None else "تم قبول الرابط للنشر المباشر:"
                         self.source_reply(db, row, "accepted", accepted + "\n" + clean(row["url"], 500))
                     row["state"] = "accepted"
+                    observe("source_receipt", "success", dict(row, job_id=item["job_id"]))
                 else:
                     if row["message"] not in statuses:
                         statuses[row["message"]] = await self.request("GET", f"/api/telegram/fast-track?acquisition_version=1&bot_id={bot.id}"
@@ -668,6 +765,7 @@ class Voting:
                     if (item["job_id"] != previous["job_id"]
                             or item["normalized_url"] != source_url(row["url"])):
                         raise ValueError("Mismatched source status")
+                    observe("source_status", "success", dict(row, job_id=item["job_id"]))
                 status = item["status"]
                 with sqlite3.connect(self.database) as db:
                     notice = source_notice(item)
@@ -684,6 +782,8 @@ class Voting:
                                 json.dumps(item), time.time() + 2, *identity))
             except Exception as exc:
                 rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 422)
+                observe("source_receipt" if row["state"] == "pending" else "source_status",
+                        "expected" if rejected else "failure", row)
                 reason = "تعذّر تأكيد الطلب؛ محفوظ للمتابعة تلقائياً:"
                 if rejected:
                     reason = "رفضت الخدمة الرابط:"
@@ -696,8 +796,8 @@ class Voting:
                     self.source_reply(db, row, "rejected" if rejected else "deferred",
                                       reason + "\n" + clean(row["url"], 500))
                 log.warning(SOURCE_WARNING)
-        await self.image_tick(bot, active)
-        await self.source_deliver(bot, active)
+        observe("source_task", "success")
+        return True
 
     async def source_deliver(self, bot, active):
         from telegram.error import BadRequest, Forbidden, RetryAfter
@@ -712,6 +812,7 @@ class Voting:
             with sqlite3.connect(self.database) as db:
                 if row["state"] == "sending":
                     db.execute("UPDATE source_replies SET state='uncertain' WHERE rowid=?", (row["rowid"],))
+                    observe("source_send", "uncertain", row)
                     continue
                 if row["retry_at"] > time.time():
                     continue
@@ -738,6 +839,8 @@ class Voting:
             with sqlite3.connect(self.database) as db:
                 db.execute("UPDATE source_replies SET state=?,retry_at=? WHERE rowid=?",
                            (state, time.time() + delay, row["rowid"]))
+            observe("source_send", {"sent": "success", "pending": "failure", "uncertain": "uncertain"}[state], row)
+        observe("reply_task", "success")
 
     def outbound_update(self, bot, post, **values):
         with sqlite3.connect(self.database) as db:
@@ -759,12 +862,14 @@ class Voting:
             # An interrupted send may have reached Telegram. Never send it again.
             self.outbound_update(bot.id, post, state="uncertain")
             state = "uncertain"
+            observe("announcement_send", "uncertain", row)
         if state == "claiming":
             result = await self.request("POST", path + "/claim", {"token": token})
             if not isinstance(result, dict) or set(result) != {"draft"}:
                 raise ValueError("Invalid announcement claim")
             if result["draft"] is None:
                 self.outbound_update(bot.id, post, state="skipped")
+                observe("announcement", "expected", row)
                 return
             item = draft(result["draft"], post)
             text = self.card(item)
@@ -783,10 +888,12 @@ class Voting:
                     delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
                 self.outbound_update(bot.id, post, state="failed", retry_at=time.time() + delay)
                 state = "failed"
+                observe("announcement_send", "failure", row)
                 log.warning(ANNOUNCEMENT_WARNING)
             except Exception:
                 self.outbound_update(bot.id, post, state="uncertain")
                 state = "uncertain"
+                observe("announcement_send", "uncertain", row)
                 log.warning(ANNOUNCEMENT_WARNING)
             else:
                 # Commit the known message and callback binding together, before any keyboard write.
@@ -799,18 +906,24 @@ class Voting:
                 row["message"] = sent.message_id
                 row["attached"] = int(locked)
                 state = "sent"
+                observe("announcement_send", "success", row)
         if state not in ("sent", "failed", "uncertain"):
             return
         if not active():
             return
         # A failed keyboard must not prevent acknowledgement or other pending drafts.
         if not row["acknowledged"]:
-            result = await self.request("POST", path + "/receipt", {
-                "token": token, "status": state, "message_id": row["message"] if state == "sent" else None})
-            expected = "pending" if state == "failed" else state
-            if not isinstance(result, dict) or set(result) != {"status"} or result["status"] != expected:
-                raise ValueError("Invalid announcement receipt")
+            try:
+                result = await self.request("POST", path + "/receipt", {
+                    "token": token, "status": state, "message_id": row["message"] if state == "sent" else None})
+                expected = "pending" if state == "failed" else state
+                if not isinstance(result, dict) or set(result) != {"status"} or result["status"] != expected:
+                    raise ValueError("Invalid announcement receipt")
+            except Exception:
+                observe("announcement_receipt", "failure", row)
+                raise
             self.outbound_update(bot.id, post, acknowledged=1)
+            observe("announcement_receipt", "success", row)
         if state == "failed":
             self.outbound_update(bot.id, post, state="claiming", token=secrets.token_hex(12), acknowledged=0)
         elif state == "uncertain":
@@ -818,13 +931,14 @@ class Voting:
         elif active():
             if not row["attached"]:
                 try:
-                    await bot.edit_message_reply_markup(chat_id=CHAT_ID, message_id=row["message"],
-                                                        reply_markup=self.keyboard(token))
+                    await observed_call("card_edit", bot.edit_message_reply_markup(chat_id=CHAT_ID, message_id=row["message"],
+                                                        reply_markup=self.keyboard(token)), row)
                 except BadRequest as exc:
                     if "message is not modified" not in str(exc).lower():
                         raise
                 self.outbound_update(bot.id, post, attached=1)
             self.outbound_update(bot.id, post, state="done")
+            observe("announcement", "success", row)
 
     async def announcement_tick(self, bot, active):
         if not active():
@@ -836,6 +950,7 @@ class Voting:
             try:
                 await self.announcement(bot, post, active)
             except Exception:
+                observe("announcement", "failure", {"bot": bot.id, "chat": CHAT_ID, "post": post})
                 log.warning(ANNOUNCEMENT_WARNING)
         if not active():
             return
@@ -856,21 +971,30 @@ class Voting:
                 try:
                     await self.announcement(bot, post, active)
                 except Exception:
+                    observe("announcement", "failure", {"bot": bot.id, "chat": CHAT_ID, "post": post})
                     log.warning(ANNOUNCEMENT_WARNING)
+        observe("announcement_task", "success")
 
     async def allowed(self, update, context):
         message = update.callback_query.message if update.callback_query else update.effective_message
         actor = update.callback_query.from_user if update.callback_query else update.effective_user
+        observation = {"bot": context.bot.id, "chat": getattr(getattr(message, "chat", None), "id", None),
+                       "message": getattr(message, "message_id", None)}
+        observe("native_receive", "success", observation)
         if (message is None or message.chat.id != CHAT_ID or getattr(message, "sender_chat", None)
                 or actor is None or not positive(getattr(actor, "id", None))
                 or getattr(actor, "is_bot", None) is not False
                 or actor.id in (1087968824, 777000)):
+            observe("membership", "expected", observation)
             return False
         try:
             member = await context.bot.get_chat_member(chat_id=CHAT_ID, user_id=actor.id)
-            return member.status in ("member", "administrator", "creator") or (
+            allowed = member.status in ("member", "administrator", "creator") or (
                 member.status == "restricted" and member.is_member is True)
+            observe("membership", "success" if allowed else "expected", observation)
+            return allowed
         except Exception:
+            observe("membership", "failure", observation)
             return False
 
     def keyboard(self, nonce):
@@ -889,7 +1013,8 @@ class Voting:
                 f'\n\nالتصويت المشترك الحالي: {label}')
 
     async def tell(self, message, text):
-        await message.reply_text(text, parse_mode=None, disable_web_page_preview=True)
+        await observed_call("reply_send", message.reply_text(text, parse_mode=None, disable_web_page_preview=True),
+                            {"chat": message.chat.id, "message": message.message_id})
 
     async def command(self, update, context):
         message = update.effective_message
@@ -926,7 +1051,9 @@ class Voting:
             await self.tell(message, "لا توجد مسودات متاحة للتصويت.")
         for item in items:
             nonce = secrets.token_hex(12)
-            sent = await message.reply_text(self.card(item), parse_mode=None, disable_web_page_preview=True)
+            observation = {"bot": context.bot.id, "chat": CHAT_ID, "post": item["ghost_post_id"]}
+            sent = await observed_call("card_send", message.reply_text(self.card(item), parse_mode=None,
+                                      disable_web_page_preview=True), observation)
             if item.get("action") is not None:
                 continue
             if not positive(sent.message_id):
@@ -934,7 +1061,7 @@ class Voting:
             with sqlite3.connect(self.database) as db:
                 db.execute("INSERT INTO cards VALUES (?,?,?,?,?)", (nonce, CHAT_ID, sent.message_id,
                            context.bot.id, item["ghost_post_id"]))
-            await sent.edit_reply_markup(reply_markup=self.keyboard(nonce))
+            await observed_call("card_edit", sent.edit_reply_markup(reply_markup=self.keyboard(nonce)), observation)
 
     @staticmethod
     def page_text(result):
@@ -984,11 +1111,11 @@ class Voting:
                 await self.tell(message, UPGRADE_UNAVAILABLE)
             else:
                 items = self.listing(result, count, 1)
-                sent = await message.reply_text(self.page_text(result), parse_mode=None,
-                                                disable_web_page_preview=True)
+                sent = await observed_call("reply_send", message.reply_text(self.page_text(result), parse_mode=None,
+                                                disable_web_page_preview=True))
                 markup = self.bind_navigation(context, sent.message_id, actor.id, result)
                 if markup is not None:
-                    await sent.edit_reply_markup(reply_markup=markup)
+                    await observed_call("card_edit", sent.edit_reply_markup(reply_markup=markup))
             await self.send_cards(message, context, items)
         except Exception:
             await self.tell(message, "تعذّر عرض المسودات. حاول مجدداً.")
@@ -996,7 +1123,7 @@ class Voting:
     async def navigate(self, update, context):
         query = update.callback_query
         with suppress(Exception):
-            await query.answer()
+            await observed_call("callback_ack", query.answer())
         if not await self.allowed(update, context):
             return
         message = query.message
@@ -1037,8 +1164,8 @@ class Voting:
                 return
             markup = self.bind_navigation(context, message.message_id, query.from_user.id, result,
                                           previous=reservation)
-            await query.edit_message_text(self.page_text(result), reply_markup=markup,
-                                          parse_mode=None, disable_web_page_preview=True)
+            await observed_call("card_edit", query.edit_message_text(self.page_text(result), reply_markup=markup,
+                                          parse_mode=None, disable_web_page_preview=True))
             await self.send_cards(message, context, items)
         except LookupError:
             await self.tell(message, NAV_STALE)
@@ -1052,7 +1179,7 @@ class Voting:
         query = update.callback_query
         # Ack before membership/network reads; this is not a persistence acknowledgement.
         with suppress(Exception):
-            await query.answer()
+            await observed_call("callback_ack", query.answer())
         if not await self.allowed(update, context):
             return
         message = query.message
@@ -1107,8 +1234,8 @@ class Voting:
             return
         # Rendering failure must never repeat the action or read a now-unavailable draft.
         try:
-            await query.edit_message_text(text, reply_markup=None,
-                                          parse_mode=None, disable_web_page_preview=True)
+            await observed_call("card_edit", query.edit_message_text(text, reply_markup=None,
+                                          parse_mode=None, disable_web_page_preview=True))
         except Exception:
             await self.tell(message, text + "\n\nتعذّر تحديث البطاقة.")
 
@@ -1186,7 +1313,7 @@ def register(ctx):
 
                 try:
                     if active():
-                        await voting.announcement_tick(application.bot, active)
+                        await run_task("announcement_task", voting.announcement_tick(application.bot, active))
                 except Exception:
                     log.warning(ANNOUNCEMENT_WARNING)
                 try:

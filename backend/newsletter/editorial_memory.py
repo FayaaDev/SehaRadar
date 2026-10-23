@@ -10,12 +10,15 @@ failure. A later tick repairs missing/stale artifacts from the authoritative DB.
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 import httpx
 
 from newsletter.db import connect
+from newsletter.monitoring_observations import observe
 from newsletter.feedback import SEMANTICS_VERSION
 from newsletter.services import llm_configured
 
@@ -159,24 +162,37 @@ def _batch(db, run):
 
 
 def _complete(config, previous, evidence, *, condense=False):
-    with httpx.Client(timeout=90, follow_redirects=False) as client:
-        response = client.post(config['provider'] + '/chat/completions',
-            headers={'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']},
-            json={'model': config['model'], 'response_format': {'type': 'json_object'},
-                  'max_tokens': 3000,
-                  'messages': [{'role': 'system', 'content': INSTRUCTIONS},
-                               {'role': 'user', 'content': json.dumps({
-                                   'previous_memory': previous, 'evidence': evidence,
-                                   'task': 'condense to <=2200 code points' if condense else 'cumulative update'
-                               }, ensure_ascii=False)}]})
-        response.raise_for_status()
-        choice = response.json()['choices'][0]
-        if choice.get('finish_reason') not in (None, 'stop'):
-            raise ValueError('Incomplete editorial memory response')
-        return json.loads(choice['message']['content'])['memory']
+    attempt_id, started, response, outcome = str(uuid4()), time.monotonic(), None, "failure"
+    refs = {"evidence": {"table": "newsletter_editorial_memory_runs", "key": {"id": str(config['_monitoring_run_id'])}}} \
+        if config.get('_monitoring_run_id') is not None else {}
+    try:
+        with httpx.Client(timeout=90, follow_redirects=False) as client:
+            response = client.post(config['provider'] + '/chat/completions',
+                headers={'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']},
+                json={'model': config['model'], 'response_format': {'type': 'json_object'},
+                      'max_tokens': 3000,
+                      'messages': [{'role': 'system', 'content': INSTRUCTIONS},
+                                   {'role': 'user', 'content': json.dumps({
+                                       'previous_memory': previous, 'evidence': evidence,
+                                       'task': 'condense to <=2200 code points' if condense else 'cumulative update'
+                                   }, ensure_ascii=False)}]})
+            response.raise_for_status()
+            choice = response.json()['choices'][0]
+            if choice.get('finish_reason') not in (None, 'stop'):
+                raise ValueError('Incomplete editorial memory response')
+            content = json.loads(choice['message']['content'])['memory']
+        outcome = "success"
+        return content
+    finally:
+        observe("memory", "condense_request" if condense else "provider_request", outcome,
+                scope={"kind": "dependency", "id": "memory_provider"}, references=refs,
+                operation_id=config.get('_monitoring_operation_id'), attempt_id=attempt_id,
+                detail={"duration_ms": round((time.monotonic() - started) * 1000),
+                        **({"http_status": response.status_code} if response is not None else {})})
 
 
 def _summarize(config, previous, batch):
+    config = {**config, '_monitoring_operation_id': str(uuid4())}
     content = _complete(config, previous, batch)
     for _ in range(3):
         if not isinstance(content, str) or len(content) <= MAX_CHARACTERS:
@@ -211,14 +227,16 @@ def _repair_artifact(db):
             finally:
                 os.close(directory)
         db.execute('UPDATE newsletter_editorial_memory_state SET artifact_error=NULL WHERE id=1')
+        observe("memory", "artifact", "success", conn=db, progress=True)
     except (OSError, ValueError):
+        observe("memory", "artifact", "failure")
         db.execute("UPDATE newsletter_editorial_memory_state SET artifact_error='Artifact repair pending' WHERE id=1")
     finally:
         if temporary is not None:
             try:
                 os.unlink(temporary)
             except OSError:
-                pass
+                observe("memory", "artifact_cleanup", "failure")
 
 
 def process_editorial_memory():
@@ -258,7 +276,7 @@ def process_editorial_memory():
                 db.execute('''UPDATE newsletter_editorial_memory_runs SET attempts=attempts+1,
                     available_at=now()+(%s * interval '1 second') WHERE id=%s''', (delay, run['id']))
                 batch = _batch(db, run)
-                summary = _summarize(config, run['summary'], batch)
+                summary = _summarize({**config, '_monitoring_run_id': run['id']}, run['summary'], batch)
                 cursor = run['cursor'] + len(batch)
                 with db.transaction():
                     db.execute('''UPDATE newsletter_editorial_memory_runs
@@ -272,7 +290,11 @@ def process_editorial_memory():
                             (version, run['rebuild_requested'], run['rebuild']))
                         db.execute("""UPDATE newsletter_editorial_memory_runs SET status='complete',
                             completed_at=clock_timestamp() WHERE id=%s""", (run['id'],))
+                    observe("memory", "batch", "success", conn=db, progress=True,
+                            references={"evidence": {"table": "newsletter_editorial_memory_runs", "key": {"id": str(run['id'])}}})
             except Exception:
+                observe("memory", "batch", "failure",
+                        references={"evidence": {"table": "newsletter_editorial_memory_runs", "key": {"id": str(run['id'])}}})
                 # Never persist provider bodies, URLs with keys, snapshots or exception text.
                 db.execute("""UPDATE newsletter_editorial_memory_runs
                     SET error='Editorial memory update unavailable; retry scheduled' WHERE id=%s""", (run['id'],))

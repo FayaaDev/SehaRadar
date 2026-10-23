@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from newsletter.db import connect
 from newsletter.editorial import load_dictionaries, standardize_text
+from newsletter.monitoring_observations import observe
 from newsletter.preferences import preference_examples
 from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_image_url, validate_post
 from newsletter.services import ServiceError, llm_configured
@@ -449,12 +450,15 @@ def publication_frozen(db, row, post):
 
 def create_draft(db, row):
     """Create the week's Ghost draft once; ambiguous outcomes only ever reconcile."""
+    scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
+    refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id")}
     mutation_attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
             post = lookup(client, row)
             frozen = publication_frozen(db, row, post)
             if post is None and row["mutation_pending"]:
+                observe("weekly", "create", "uncertain", scope=scope, references=refs, code="weekly_write_unverified")
                 db.execute("""UPDATE newsletter_digests SET status='blocked',updated_at=now(),
                     error='Uncertain Ghost write: draft not found. Inspect Ghost; retry only rechecks identity.'
                     WHERE id=%s""", (row["id"],))
@@ -487,8 +491,12 @@ def create_draft(db, row):
                 publication_frozen(db, row, post)
             db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_id=%s,ghost_url=%s,
                 mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""", (post["id"], post["url"], row["id"]))
+            observe("weekly", "create", "success", scope=scope,
+                    references={**refs, "ghost_id": post["id"]}, conn=db, progress=True)
     except ServiceError as exc:
         definitive = mutation_attempted and isinstance(exc, GhostError) and exc.definitive
+        observe("weekly", "create", "uncertain" if (mutation_attempted or row["mutation_pending"]) and not definitive else "failure",
+                scope=scope, references=refs)
         db.execute("""UPDATE newsletter_digests SET status='failed',error=%s,updated_at=now(),
             mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END WHERE id=%s""",
                    (str(exc), definitive, row["id"]))
@@ -500,7 +508,9 @@ def finish_update(db, row, pending, post):
         managed_html=%s,html=%s,story_count=%s,revision=%s,ghost_url=%s,
         pending_update=NULL,mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""",
                (Jsonb(pending["inputs"]), pending["section"], post["html"],
-                len(pending["inputs"]["stories"]), pending["revision"], post["url"], row["id"]))
+                 len(pending["inputs"]["stories"]), pending["revision"], post["url"], row["id"]))
+    observe("weekly", "refresh", "success", scope={"kind": "task", "id": "weekly:" + str(row["id"])},
+            references={"digest_id": row["id"], "revision": pending["revision"], "ghost_id": post["id"]}, conn=db, progress=True)
 
 
 def update_payload(post, previous, section):
@@ -526,6 +536,8 @@ def update_payload(post, previous, section):
 
 def refresh_digest(db, row):
     """Refresh until first publication; frozen and uncertain updates only reconcile."""
+    scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
+    refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id"), "revision": row.get("revision")}
     attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
@@ -542,6 +554,7 @@ def refresh_digest(db, row):
                 raise GhostError("Ghost newsletter status is invalid; inspect Ghost before recovery")
             frozen = publication_frozen(db, row, post)
             if frozen and row["pending_update"] is None and not row["mutation_pending"]:
+                observe("weekly", "refresh", "expected", scope=scope, references=refs, code="published_issue_frozen")
                 return
             current = managed_section(post["html"])
             pending = row["pending_update"]
@@ -565,6 +578,7 @@ def refresh_digest(db, row):
                         == [tuple(s.get(k) for k in fields) for s in previous]):
                     db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_url=%s,
                         updated_at=now(),error=NULL WHERE id=%s""", (post["url"], row["id"]))
+                    observe("weekly", "refresh", "success", scope=scope, references=refs, conn=db, progress=True)
                     return
                 inputs = {**row["selection_inputs"], "stories": stories,
                           "cutoff": datetime.now(timezone.utc).isoformat()}
@@ -619,6 +633,8 @@ def refresh_digest(db, row):
             finish_update(db, row, pending, updated)
     except ServiceError as exc:
         definitive = attempted and isinstance(exc, GhostError) and exc.definitive
+        observe("weekly", "refresh", "uncertain" if (attempted or row["mutation_pending"]) and not definitive else "failure",
+                scope=scope, references=refs)
         db.execute("""UPDATE newsletter_digests SET status=%s,error=%s,updated_at=now(),
             mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END WHERE id=%s""",
                    ("failed" if attempted else "blocked", str(exc), definitive, row["id"]))
@@ -656,12 +672,17 @@ def build_digest(issued=None, *, system=None):
                 return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             if row["html"] is None:
                 db.execute("UPDATE newsletter_digests SET attempts=attempts+1,updated_at=now() WHERE id=%s", (row["id"],))
+                stage = "selection"
+                empty = False
+                scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
+                refs = {"digest_id": row["id"], "week": start.isoformat()}
                 try:
                     inputs = row["selection_inputs"]
                     if inputs is None:
                         with db.transaction():
                             cutoff = db.execute("SELECT clock_timestamp() AS cutoff").fetchone()["cutoff"]
                             stories = stories_for(db, start, end, cutoff)
+                            empty = not stories
                             if not stories:
                                 raise ServiceError("No confirmed published Ghost stories in the epidemiological week; nothing to summarize")
                             try:
@@ -677,6 +698,8 @@ def build_digest(issued=None, *, system=None):
                             db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
                                        (Jsonb(inputs), row["id"]))
                     # Commit frozen selection context before the provider boundary, including on failure.
+                    observe("weekly", "selection", "success", scope=scope, references=refs, conn=db, progress=True)
+                    stage = "generate"
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
@@ -687,6 +710,8 @@ def build_digest(issued=None, *, system=None):
                     title, body = render_digest(stories, highlights,
                                                 frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system)
                 except ServiceError as exc:
+                    observe("weekly", stage, "expected" if empty else "failure", scope=scope, references=refs,
+                            code="empty_week" if empty else stage)
                     db.execute("UPDATE newsletter_digests SET status='failed',error=%s,updated_at=now() WHERE id=%s",
                                (str(exc), row["id"]))
                     raise
@@ -694,6 +719,7 @@ def build_digest(issued=None, *, system=None):
                 db.execute("""UPDATE newsletter_digests SET title=%s,html=%s,managed_html=%s,
                     story_count=%s,status='pending',error=NULL WHERE id=%s""",
                            (title, body, article_section(stories), len(stories), row["id"]))
+                observe("weekly", "generate", "success", scope=scope, references=refs, conn=db, progress=True)
                 row = db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
             create_draft(db, row)
             return db.execute("SELECT * FROM newsletter_digests WHERE id=%s", (row["id"],)).fetchone()
@@ -705,7 +731,11 @@ def scheduled_digest():
     """Worker hook: refresh owned issues hourly; create new issues on the configured weekday."""
     weekday = scheduled_weekday()
     today = local_today()
-    if not enabled() or configuration_error():
+    if not enabled():
+        observe("weekly", "schedule", "expected", code="weekly_disabled", detail={"execution_state": "disabled"})
+        return
+    if configuration_error():
+        observe("weekly", "schedule", "expected", code="weekly_unconfigured", detail={"execution_state": "unknown"})
         return
     with connect() as db:
         existing = db.execute("""SELECT week_start,epi_system FROM newsletter_digests
@@ -716,17 +746,38 @@ def scheduled_digest():
         row = db.execute("""SELECT status,updated_at FROM newsletter_digests WHERE week_start=%s""",
                          (reporting_week(today, epi_system())[2],)).fetchone()
     for issue in existing:
+        scope = {"kind": "task", "id": "weekly:" + issue["week_start"].isoformat()}
         try:
             # Use the stored week system even if the operator changed the default.
-            build_digest(issue["week_start"] + timedelta(days=7), system=issue["epi_system"])
-        except (ServiceError, psycopg.Error):
+            result = build_digest(issue["week_start"] + timedelta(days=7), system=issue["epi_system"])
+            observe("weekly", "scheduled_refresh", "success" if result and result.get("status") == "delivered" else "expected",
+                    scope=scope, references={"week": issue["week_start"].isoformat()})
+        except (ServiceError, psycopg.Error) as exc:
+            if isinstance(exc, psycopg.Error):
+                observe("weekly", "scheduled_refresh", "failure", scope=scope, references={"week": issue["week_start"].isoformat()})
             logging.warning("Weekly newsletter update not prepared; will retry")
     if weekday is None or today.weekday() != weekday:
+        observe("weekly", "scheduled_create", "expected",
+                code="weekly_creation_disabled" if weekday is None else "weekly_creation_not_due",
+                detail={"execution_state": "disabled" if weekday is None else "not_due"})
         return
-    if row and (row["status"] in ("delivered", "blocked")
-                or (row["updated_at"] and row["updated_at"] > datetime.now(timezone.utc) - timedelta(hours=1))):
+    week = reporting_week(today, epi_system())[2].isoformat()
+    scope = {"kind": "task", "id": "weekly:" + week}
+    if row and row["status"] in ("delivered", "blocked"):
+        observe("weekly", "scheduled_create", "expected", scope=scope, references={"week": week},
+                code="weekly_already_delivered" if row["status"] == "delivered" else "weekly_creation_blocked",
+                detail={"execution_state": "not_applicable" if row["status"] == "delivered" else "waiting"})
+        return
+    if row and row["updated_at"] and row["updated_at"] > datetime.now(timezone.utc) - timedelta(hours=1):
+        observe("weekly", "scheduled_create", "expected", scope=scope, references={"week": week},
+                code="weekly_retry_not_due", detail={"execution_state": "not_due",
+                    "next_due_at": (row["updated_at"] + timedelta(hours=1)).isoformat()})
         return
     try:
-        build_digest(today)
-    except (ServiceError, psycopg.Error):
+        result = build_digest(today)
+        observe("weekly", "scheduled_create", "success" if result and result.get("status") == "delivered" else "expected",
+                scope=scope, references={"week": week})
+    except (ServiceError, psycopg.Error) as exc:
+        if isinstance(exc, psycopg.Error):
+            observe("weekly", "scheduled_create", "failure", scope=scope, references={"week": week})
         logging.warning("Weekly newsletter draft not prepared; will retry")

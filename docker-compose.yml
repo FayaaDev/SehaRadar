@@ -128,6 +128,7 @@ services:
   changedetection:
     build:
       context: .
+      dockerfile: deployment/Dockerfile.changedetection
       target: changedetection
     image: epinews-changedetection:local
     restart: unless-stopped
@@ -136,6 +137,8 @@ services:
       CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-epinews-local-cd-key}
       PLAYWRIGHT_DRIVER_URL: ws://browser:3000
       FETCH_WORKERS: "1"
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
+      MONITORING_LOG_GROUP: "10001"
     depends_on:
       browser:
         condition: service_healthy
@@ -143,6 +146,7 @@ services:
       - "127.0.0.1:${CHANGEDETECTION_PORT:-5000}:5000"
     volumes:
       - changedetection:/datastore
+      - monitoring_renderer_logs:/var/log/epinews-monitor
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:5000/', timeout=5)"]
       interval: 15s
@@ -171,6 +175,17 @@ services:
 
   backend:
     <<: *app
+    command: [python, -m, newsletter.monitoring_logging, uvicorn, "newsletter.app:app", --host, "0.0.0.0", --port, "8000"]
+    volumes:
+      - editorial_memory:/data/editorial-memory
+      - monitoring_backend_logs:/var/log/epinews-monitor
+    environment:
+      <<: *environment
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
+      MONITORING_ACCESS_TEAM_DOMAIN: ${MONITORING_ACCESS_TEAM_DOMAIN:-}
+      MONITORING_ACCESS_AUD: ${MONITORING_ACCESS_AUD:-}
+      MONITORING_OWNER_EMAIL: ${MONITORING_OWNER_EMAIL:-}
+      MONITORING_PUBLIC_ORIGIN: ${MONITORING_PUBLIC_ORIGIN:-}
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 10s
@@ -179,12 +194,53 @@ services:
 
   worker:
     <<: *app
-    command: [python, -m, newsletter.worker]
+    command: [python, -m, newsletter.monitoring_logging, newsletter.worker]
+    volumes:
+      - editorial_memory:/data/editorial-memory
+      - monitoring_worker_logs:/var/log/epinews-monitor
+    environment:
+      <<: *environment
+      MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
     depends_on:
       database:
         condition: service_healthy
       changedetection:
         condition: service_healthy
+
+  monitor:
+    build:
+      context: .
+      target: backend
+    image: epinews-backend:local
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: [python, -m, newsletter.monitor]
+    # Independent lifecycle: must start and spool even while PostgreSQL is down.
+    environment:
+      DATABASE_URL: postgresql://newsroom:${POSTGRES_PASSWORD:-newsroom-local}@database:5432/newsroom
+      MONITORING_SPOOL_PATH: /var/lib/epinews-monitor/monitor.sqlite3
+      GHOST_API_URL: http://ghost:2368
+      GHOST_PUBLIC_URL: ${GHOST_PUBLIC_URL:-http://localhost:8080}
+      GHOST_ADMIN_API_KEY: ${GHOST_ADMIN_API_KEY:-}
+      CHANGEDETECTION_URL: http://changedetection:5000
+      CHANGEDETECTION_API_KEY: ${CHANGEDETECTION_API_KEY:-epinews-local-cd-key}
+      DISCOVERY_INTERVAL_HOURS: ${DISCOVERY_INTERVAL_HOURS:-24}
+      MONITORING_MYSQL_HOST: ${MONITORING_MYSQL_HOST:-ghost-db}
+      MONITORING_MYSQL_PORT: ${MONITORING_MYSQL_PORT:-3306}
+      MONITORING_MYSQL_USER: ${MONITORING_MYSQL_USER:-}
+      MONITORING_MYSQL_PASSWORD: ${MONITORING_MYSQL_PASSWORD:-}
+      MONITORING_MYSQL_DATABASE: ${MONITORING_MYSQL_DATABASE:-ghost}
+      # monitoring_api remains unknown: no signed HTTP probe credentials configured.
+      # Native remains unknown until its external runtime and read-only mount exist.
+      # Four producer caps total 16 MiB; SQLite+journal must use SPOOL_BUDGET=48 MiB.
+      MONITORING_PROBES: ${MONITORING_PROBES:-[{"component":"postgres","kind":"postgres","dsn_env":"DATABASE_URL"},{"component":"backend","kind":"http","url":"http://backend:8000/health"},{"component":"ghost","kind":"ghost"},{"component":"changedetection","kind":"source"},{"component":"mysql","kind":"mysql"},{"component":"storage","kind":"storage","operation":"storage_probe","path":"/var/lib/epinews-monitor/monitor.sqlite3","logs":["/var/log/producers/backend/events.jsonl","/var/log/producers/worker/events.jsonl","/var/log/producers/renderer/events.jsonl"]},{"component":"backend_logs","kind":"log","path":"/var/log/producers/backend/events.jsonl"},{"component":"worker_logs","kind":"log","path":"/var/log/producers/worker/events.jsonl"},{"component":"renderer_logs","kind":"log","path":"/var/log/producers/renderer/events.jsonl"}]}
+      MONITORING_TELEGRAM_BOT_TOKEN: ${MONITORING_TELEGRAM_BOT_TOKEN:-}
+      MONITORING_TELEGRAM_CHAT_ID: ${MONITORING_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - monitoring_spool:/var/lib/epinews-monitor
+      - monitoring_backend_logs:/var/log/producers/backend:ro
+      - monitoring_worker_logs:/var/log/producers/worker:ro
+      - monitoring_renderer_logs:/var/log/producers/renderer:ro
 
   ui:
     build:
@@ -211,6 +267,10 @@ networks:
     internal: true
 
 volumes:
+  monitoring_backend_logs:
+  monitoring_worker_logs:
+  monitoring_renderer_logs:
+  monitoring_spool:
   editorial_memory:
   seha_bot_state:
   seha_bot_workspace:

@@ -1,7 +1,7 @@
 import logging
 import os
 import time
-from threading import Thread
+from threading import Thread, current_thread
 from uuid import uuid4
 
 import psycopg
@@ -10,6 +10,8 @@ import httpx
 from newsletter.articles import render_page
 from newsletter.assessment import assessment_loop
 from newsletter.buffer_x import buffer_loop
+from newsletter.monitoring_observations import (heartbeat, observe, register_worker_thread,
+                                              supervise_worker_thread)
 from newsletter.db import (ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_ACQUISITION_ATTEMPTS,
                            MAX_GENERATION_ATTEMPTS, MAX_PREPARATION_FAILURES, connect, initialize,
                            preparation_failures, record_event)
@@ -183,6 +185,12 @@ def process_one(job_id=None, *, fast_track_only=False):
             if job["article_url"] is not None and job["article_captured_at"] is None:
                 with httpx.Client(timeout=90, follow_redirects=False) as client:
                     page = render_page(client, job["article_url"], "article")
+                image_outcome = page.get("image_observation")
+                if image_outcome in ("decoded", "not_supplied", "rejected"):
+                    observe("source_image", "decode", {"decoded": "success", "not_supplied": "expected", "rejected": "failure"}[image_outcome],
+                            scope={"kind": "job", "id": str(job["id"])},
+                            references={"job_id": job["id"], "source_id": job["source_id"]},
+                            code="image_" + image_outcome, progress=image_outcome == "decoded")
                 if not job["fast_track"] and not source_policy and page["source_published_at"] is None:
                     from newsletter.digest import local_today
                     page["source_published_at"] = local_today()
@@ -361,24 +369,34 @@ def defer_source_job(db, job, token):
 
 def source_assessment_loop(interval):
     while True:
+        invocation = str(uuid4())
+        heartbeat("source_assessment", operation_id=invocation)
         try:
             for _ in range(10):
                 if not source_assessment.process_assessment():
                     break
         except Exception:
+            observe("source_assessment", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Source assessment processing unavailable; will retry")
+        else:
+            observe("source_assessment", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
         time.sleep(interval)
 
 
 def fast_track_loop(interval):
     """Dedicated durable claims keep manual intake independent of slow discovery."""
     while True:
+        invocation = str(uuid4())
+        heartbeat("fast_track", operation_id=invocation)
         try:
             for _ in range(10):
                 if not process_one(fast_track_only=True):
                     break
         except (ServiceError, psycopg.Error):
+            observe("fast_track", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Fast-track generation unavailable; will retry")
+        else:
+            observe("fast_track", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
         time.sleep(interval)
 
 
@@ -396,30 +414,67 @@ def main():
     initialize()
     with connect() as db:
         source_assessment.activate(db)
-    Thread(target=publication_loop, args=(interval,), daemon=True).start()
-    Thread(target=assessment_loop, args=(interval,), daemon=True).start()
-    Thread(target=source_assessment_loop, args=(interval,), daemon=True).start()
-    Thread(target=fast_track_loop, args=(min(interval, 2),), daemon=True).start()
-    Thread(target=buffer_loop, args=(interval,), daemon=True).start()
+    for target, cadence, tasks in (
+            (publication_loop, interval, ("publication", "image")),
+            (assessment_loop, interval, ()),
+            (source_assessment_loop, interval, ("source_assessment",)),
+            (fast_track_loop, min(interval, 2), ("fast_track",)),
+            (buffer_loop, interval, ("buffer",))):
+        thread = Thread(target=target, args=(cadence,), daemon=True)
+        if tasks:
+            register_worker_thread(thread, tasks)
+        thread.start()
+        if tasks:
+            try:
+                Thread(target=supervise_worker_thread, args=(thread,), daemon=True).start()
+            except Exception:
+                logging.warning("Worker liveness supervision unavailable")
+    register_worker_thread(current_thread(), ("synchronization", "generation", "memory", "weekly"))
+    try:
+        Thread(target=supervise_worker_thread, args=(current_thread(),), daemon=True).start()
+    except Exception:
+        logging.warning("Worker liveness supervision unavailable")
     while True:
+        # Legacy post-generation assessment is superseded by the source policy.
+        heartbeat("legacy_assessment", detail={"execution_state": "disabled"})
+        invocation = str(uuid4())
+        heartbeat("synchronization", operation_id=invocation)
         try:
             sync_sources()
         except (ServiceError, psycopg.Error):
+            observe("synchronization", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Synchronization failed; will retry")
+        else:
+            observe("synchronization", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
+        invocation = str(uuid4())
+        heartbeat("generation", operation_id=invocation)
         try:
             for _ in range(10):
                 if not process_one():
                     break
         except psycopg.Error:
+            observe("generation", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Database unavailable; will retry")
+        else:
+            observe("generation", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
+        invocation = str(uuid4())
+        heartbeat("memory", operation_id=invocation)
         try:
             process_editorial_memory()
         except Exception:
+            observe("memory", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Editorial memory check failed; will retry")
+        else:
+            observe("memory", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
+        invocation = str(uuid4())
+        heartbeat("weekly", operation_id=invocation)
         try:
             scheduled_digest()
         except (ServiceError, psycopg.Error):
+            observe("weekly", "loop", "failure", code="loop_failed", operation_id=invocation)
             logging.warning("Weekly newsletter check failed; will retry")
+        else:
+            observe("weekly", "loop", "expected", code="loop_pass_completed", operation_id=invocation)
         time.sleep(interval)
 
 

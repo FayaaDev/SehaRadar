@@ -811,6 +811,11 @@ def initialize():
                 PRIMARY KEY (story_id, target)
             );
         """)
+        # Share the existing startup transaction/lock across backend and worker.
+        from newsletter.monitoring_events import initialize_schema
+        from newsletter.monitor import initialize_projection_schema
+        initialize_schema(db)
+        initialize_projection_schema(db)
         # Seed only on first initialization, never restore columns editors removed.
         if db.execute("INSERT INTO newsletter_state(id) VALUES (1) ON CONFLICT DO NOTHING RETURNING id").fetchone():
             for name, description in DEFAULT_COLUMNS:

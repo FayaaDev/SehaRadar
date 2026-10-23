@@ -533,10 +533,15 @@ class AssessmentWorkerTests(unittest.TestCase):
                 patch.object(worker.time, "sleep", side_effect=StopMain):
             with self.assertRaises(StopMain):
                 worker.main()
-        self.assertEqual([c.kwargs["target"] for c in threads.call_args_list],
-                         [worker.publication_loop, a.assessment_loop, worker.source_assessment_loop,
-                          worker.fast_track_loop, worker.buffer_loop])
+        targets = [worker.publication_loop, a.assessment_loop, worker.source_assessment_loop,
+                   worker.fast_track_loop, worker.buffer_loop]
+        business_threads = [c for c in threads.call_args_list if c.kwargs["target"] in targets]
+        self.assertEqual([c.kwargs["target"] for c in business_threads], targets)
+        supervisors = [c for c in threads.call_args_list
+                       if c.kwargs["target"] is worker.supervise_worker_thread]
+        self.assertEqual([c.kwargs["args"] for c in supervisors],
+                         [(threads.return_value,)] * 4 + [(worker.current_thread(),)])
         self.assertTrue(all(c.kwargs["daemon"] for c in threads.call_args_list))
         interval = float(os.getenv("POLL_INTERVAL_SECONDS", "30"))
-        self.assertEqual([c.kwargs["args"] for c in threads.call_args_list],
+        self.assertEqual([c.kwargs["args"] for c in business_threads],
                          [(interval,), (interval,), (interval,), (min(interval, 2),), (interval,)])

@@ -1,8 +1,10 @@
-# Operations Monitoring Dashboard — Proposal
+# Operations Monitoring Dashboard — Implementation Contract
 
 ## Status and scope
 
-**Proposal only.** This document records the agreed product direction. It does not authorize implementation, schema migrations, deployment, production calls, worker changes, or publication actions.
+**Implementation and revised first-release staging acceptance complete; owner accepted the release and handoff on 2026-10-23.** Use isolated `epinews-smoke`, synthetic data/transports and separate configuration; keep the normal local stack stopped and the smoke worker held except when processing is required for a test. Production rollout needs separate authorization. The final checkpoint below and [rollout handoff](dashboard-handoff.md) record the exact candidate, accepted coverage gaps and deferred screenshots.
+
+This document is the monitoring product/contracts authority; `.beads/` owns tasks, dependencies and verification evidence. No separate planning document is required. The complete authoritative checkout document, including user edits and the appended inventory, was restored byte-for-byte in this worktree before these revisions. The dated inventory remains unchanged as source evidence; the owner decisions and Shared integration contracts below supersede its outstanding-decision notes, not its evidence or verification limits.
 
 This document is the monitoring product/contracts authority; `.beads/` owns tasks, dependencies and verification evidence. No separate planning document is required. This revision updates the plan only.
 
@@ -14,13 +16,13 @@ Retries, source controls, reassessment requests, decision overrides, and article
 
 The dashboard must answer:
 
-1. **What was captured overnight?** Show captures, source/article titles, capture times, source publication dates, and subsequent processing outcomes.
+1. **What is happening now, and what changed?** Show live jobs, captures, source/article titles, capture times, source publication dates, processing changes and useful progress.
 2. **Which articles need my attention?** Show failed or exhausted processing, assessment holds, uncertain writes, stalled work, and confirmed managed drafts awaiting editorial review, with a clear reason and the appropriate source/Ghost link.
 3. **Which sources are broken?** Show discovery, fetching, rendering, and extraction failures, their duration, affected articles, and last successful operation.
 4. Is processing progressing normally, and which components are unavailable or stalled?
 5. What failed, what is retrying, what recovered, and what remains unresolved?
 
-Proposed default: use `EPINEWS_TIMEZONE` (currently Asia/Riyadh), display the timezone and exact selected interval, and provide Today, Last 24 hours, Overnight, and custom-range filters. The Overnight boundary needs confirmation before implementation; it must not silently mean a rolling 24 hours.
+Owner decision: dynamic live jobs, changes and progress replace the Overnight interval. No fixed interval is required for the live view. Display `EPINEWS_TIMEZONE` (currently Asia/Riyadh) and exact timestamps. Optional Today, Last 24 hours and custom history filters do not filter out current backlog/health; label history metrics separately. There is no Overnight preset or boundary left to confirm.
 
 ## Agreed product decisions
 
@@ -32,9 +34,15 @@ Proposed default: use `EPINEWS_TIMEZONE` (currently Asia/Riyadh), display the ti
 | Error history | Record every failure, including transient and subsequently recovered failures |
 | Notifications | Dashboard plus immediate Telegram alerts for selected actionable incidents |
 | Presentation | Plain-language explanation first, expandable technical details |
-| Retention | 30 days of detailed monitoring history |
+| Retention | No age-based expiry; existing log/spool size limits remain (owner revision 2026-10-23) |
 | Jev preference direction | Embedding-based retrieval replaces saved feedback examples/editorial memory |
 | Duplicate detection | Embeddings for duplicate detection are abandoned |
+| Private access | Cloudflare Access at `/monitoring/`, with origin JWT validation, including shell/assets/API/telemetry |
+| Health / alerts | Probes every 30 seconds; outage after 2 consecutive failures; recovery after 2 corresponding successes; repeated failures at 3 in 10 minutes; overdue 5 minutes beyond recorded due/lease; first alert attempt ≤60 seconds after qualification |
+| Telegram destination | Existing editorial group; synthetic transport and fake credentials only in staging |
+| External observer | Deferred; host-wide loss detection and notification explicitly unavailable |
+
+The timing values and product choices in this table are owner approvals. Storage budgets, wire formats, function signatures, timeouts and pagination below are **proposed engineering defaults for implementation**, not additional owner approvals or completed verification. The owner removed the former 30-day policy on 2026-10-23; storage-pressure behavior remains unchanged.
 
 ## Coverage
 
@@ -117,20 +125,22 @@ A retry starting, an error field clearing, or a container restarting is not proo
 
 ## Telegram alert policy
 
-Record every failure; notify selectively. **Immediate** means enqueue the alert as soon as an incident meets the alert policy, without waiting for a daily summary. Proposed healthy-path acceptance target: a Telegram delivery attempt within 60 seconds of qualification. Detection time and transport outages must be shown separately.
+Record every failure; notify selectively. **Immediate** means durable enqueue as soon as an incident qualifies, without a daily summary. Owner-approved healthy-path target: first Telegram delivery attempt within **60 seconds of qualification**, including PostgreSQL outages when the monitor/spool/transport remain healthy. Detection time and transport outages are measured separately.
 
-Initial proposed policy, with repeat counts/time thresholds finalized before implementation:
+Policy with owner-approved numeric thresholds (precise identity/timing semantics below):
 
 | Condition | Alert behavior |
 | --- | --- |
-| Backend/database unavailable, unexpectedly dead worker loop, or monitoring outage | Immediate once detected |
+| Backend/database unavailable, unexpectedly dead worker loop, or monitoring API outage | Qualify after 2 consecutive failed 30-second probes |
 | Uncertain Ghost write or Telegram send requiring reconciliation | Immediate; include the uncertainty and affected scope |
 | Terminal/exhausted article processing or failed weekly issue creation/refresh | Immediate when terminal or operationally overdue |
-| Repeated source, provider, retrieval/indexing or image failures | Alert immediately when the agreed repetition/duration threshold is met |
+| Repeated source, provider, retrieval/indexing or image failures | Qualify on 3 distinct failed attempts in a rolling 10-minute window in the same incident scope |
 | Expected source-health/preference decision, freshness exclusion, paused source, or isolated transient failure with retry available | Record and display; no immediate alert by default |
-| Recovery of an alerted incident | Send one recovery notification with duration and outcome |
+| Recovery of an alerted incident | After 2 corresponding successes, send one recovery notification; uncertain writes additionally require identity-bound reconciliation |
 
 Alerts contain an English summary, impact, first/last occurrence, retry/reconciliation status, and a private dashboard link. They must not contain secrets or full source/model payloads.
+
+Use the existing editorial group and existing bot as a send-only transport, with no second poller. Proposed monitor configuration: `MONITORING_TELEGRAM_CHAT_ID` and `MONITORING_TELEGRAM_BOT_TOKEN`, provisioned privately to match that destination at rollout. Existing feedback/API credentials are not Telegram bot tokens. Staging uses fake chat/token values and a synthetic injected sender; never contact the live group in acceptance tests.
 
 Deduplicate by incident and alert transition. Repeated occurrences update incident counts; notify again only on agreed escalation, recurrence after recovery, or recovery. Persist alert intent and delivery status across restarts. Handle ambiguous Telegram sends explicitly rather than blindly resending.
 
@@ -138,15 +148,15 @@ Alert delivery failures appear in the dashboard and independent service logs. Do
 
 ## Dashboard screens
 
-### 1. Daily overview
+### 1. Live overview
 
-- Overnight captures with source, title, timestamp and current outcome.
+- Live jobs, changes, captures and useful progress with source, title, timestamp and current outcome.
 - Articles needing attention, grouped by reason, with oldest first where appropriate.
 - Broken/degraded sources and duration since last success.
 - Counts for captures, completed generation, delivered drafts, active failures, recovered failures and backlog.
 - Component status, last successful processing and last monitoring refresh.
 
-All cards link to filtered records. Distinguish unique articles, attempts, failure occurrences and incidents; never mix their counts. Explain whether each metric counts activity within the selected interval or current backlog at the displayed “as of” time. A capture can occur overnight while its failure occurs later.
+All cards link to filtered records. Distinguish unique articles, attempts, failure occurrences and incidents; never mix their counts. Label current backlog at “as of” separately from optional history-range counts. Captures and subsequent failures may occur in different history intervals.
 
 ### 2. Errors and incidents
 
@@ -186,7 +196,7 @@ All screens require loading, empty, partial-data, error and recovery states, key
 
 ## UI stack and design direction
 
-Use a focused React/Vite frontend over the existing Python backend and PostgreSQL references. Build with Bun; proposed static hosting is within the existing Docker deployment, subject to the private route decision. No backend rewrite, streaming bus, separate analytics store or general observability platform is required.
+Use a focused React/Vite frontend over the existing Python backend and PostgreSQL references. Build with Bun; serve static assets inside the existing Docker deployment at `/monitoring/` behind origin validation. No backend rewrite, streaming bus, separate analytics store or general observability platform is required.
 
 ### Core stack
 
@@ -259,39 +269,39 @@ PostgreSQL remains the canonical consolidated event/query store, but cannot be t
 
 Replay to PostgreSQL using stable event IDs, preserving occurrence versus ingestion times; acknowledge spool entries only after durable ingest, and preserve alert-transition identities across replay so recovery cannot resend an alert. The monitor must attempt outage alerts through Telegram without a PostgreSQL dependency. Persist confirmed/failed/uncertain send outcomes; uncertain sends stay held for reconciliation.
 
-Before implementation choose and document spool byte/age caps, cleanup cadence, disk reserve and overflow behavior. Bound payloads and report dropped counts/coverage intervals when limits are reached; never silently claim complete history. Spool health and replay lag must be visible. Keep structured logs as independent diagnostic evidence; do not introduce a second general-purpose event platform.
+Apply the proposed engineering budgets and overflow semantics under Shared integration contracts. Bound payloads and report dropped counts/coverage intervals when limits are reached; never silently claim complete history. Spool health and replay lag must be visible. Keep structured logs as independent diagnostic evidence; do not introduce a second general-purpose event platform.
 
 Observe availability outside the process being monitored: a crashed worker cannot report its own death. The monitor must detect missing heartbeats, failed checks and an unavailable monitoring API. The UI must display stale data rather than a cached green status.
 
-A monitor on the application host cannot detect/report total host, storage or network loss reliably. An **external observer** must check the host/public reader/private monitoring reachability as appropriate and notify independently. Its location, credentials, transport and deployment require a separate decision/authorization; no such observer is assumed deployed. Show host-wide detection as uncovered until verified, including public-reader success masking an origin outage.
+A monitor on the application host cannot detect/report total host, storage or network loss reliably. The owner **deferred the external observer**: host-wide loss detection/notification is unavailable in this release, explicitly stated in every response's coverage metadata and the UI. Its later placement, transport and acceptance require separate work. Public-reader success cannot establish origin health. The deferred observer does not block this explicitly partial same-host release.
 
 Capture browser failures through a bounded telemetry endpoint. If that endpoint is unavailable, show a local failure state and use bounded reporting/retry; avoid recursive error-reporting loops. Logs and independent checks remain necessary when the entire dashboard is unreachable.
 
 ### Retention
 
-- Keep detailed operational events, frontend telemetry, monitoring logs, resolved incident history and alert-delivery detail for **30 days**.
-- Retain minimal state/references for unresolved incidents and pending/uncertain alerts until resolved, even when the first occurrence is older than 30 days. Clearly indicate expired occurrence detail.
+- Do not expire operational events, frontend telemetry, monitoring logs, resolved incident history or alert-delivery detail because of age.
+- Preserve unresolved incidents and pending/uncertain alert identities under the existing storage-pressure rules. Retain historical detail-loss flags and gaps; removing age expiry cannot restore previously deleted data.
 - Apply cleanup to monitoring-owned data only. Do not delete source captures, immutable assessment evidence, publication markers, uncertain-write barriers, or other canonical application records under this policy.
-- History before monitoring activation or after detail expiry must be labeled unavailable; do not fabricate past events from current state.
-- Test scheduled cleanup and bounded storage, including any independent log spool.
-- Apply the same 30-day detail policy to the SQLite spool and replayed copies; retain only minimal unresolved/uncertain state beyond it. Pending replay does not justify unbounded storage. Overflow and disk exhaustion must leave durable gap counters where storage permits and independent diagnostic output.
+- History before monitoring activation or lost to storage pressure or earlier cleanup must be labeled unavailable; do not fabricate past events from current state.
+- Test that old detail remains within size limits, plus scheduled size maintenance and bounded storage, including any independent log spool.
+- Apply no age cutoff to the SQLite spool or replayed copies. Pending replay does not justify unbounded spool storage. Overflow and disk exhaustion must leave durable gap counters where storage permits and independent diagnostic output. PostgreSQL detail has no automatic age cleanup; its storage grows with retained history.
 
 ## Access and backend API
 
-Provide one private owner-authenticated, read-only interface over the existing backend, separate from Ghost editing and retired staff workspaces. Use a dedicated owner session or identity-validated edge access, with backend verification; select the concrete mechanism before implementation. No general `APP_TOKEN`, operator token, database credentials or alert credentials may enter browser code/storage, URLs or responses. Read API credentials must not authorize workflow mutations; the browser never connects directly to PostgreSQL or the SQLite spool.
+Provide one private owner-authenticated, read-only interface over the existing backend, separate from Ghost editing and retired staff workspaces. Cloudflare Access is selected, with origin JWT verification. No general `APP_TOKEN`, operator token, database credentials or alert credentials may enter browser code/storage, URLs or responses. Read API credentials must not authorize workflow mutations; the browser never connects directly to PostgreSQL or the SQLite spool.
 
-Route contract (private prefix/hostname still a decision): serve only the owner shell/assets and monitoring read API behind that boundary, forwarding only these routes to the origin. The public reader Worker must explicitly exclude/pass through the private prefix, including deep links, API and telemetry; never render it as public Ghost content. Apply owner authorization at the origin too, prevent public/cache reuse of private responses, and verify anonymous, expired-session, direct-origin and edge access. Do not revive retired `/admin` or staff-workspace routes or expose other operator APIs through this boundary. Until route/auth tests pass, private hosting is unapproved and unverified.
+Route contract: protect `/monitoring` and `/monitoring/*`, including deep links, assets, API and telemetry. Validate before redirecting `/monitoring` to `/monitoring/`. The public reader must pass this prefix to the configured origin with `Cf-Access-Jwt-Assertion`, without Ghost rendering, public asset fallback or caching. Origin nginx uses the same backend verifier for shell/assets via an internal auth subrequest; Python API routes invoke it directly. API routes precede SPA fallback; unknown API paths return JSON 404. Every private response, including errors/assets/redirects, uses `Cache-Control: private, no-store` and CDN no-store. Do not expose operator APIs or revive retired staff routes. Edge/origin acceptance remains unverified.
 
-Suggested read endpoints:
+Read endpoints (mount directly on the application, separate from the general APP_TOKEN router):
 
-- `GET /api/monitoring/overview`
-- `GET /api/monitoring/incidents` and `/incidents/{id}`
-- `GET /api/monitoring/events`
-- `GET /api/monitoring/sources` and `/sources/{id}`
-- `GET /api/monitoring/jobs` and `/jobs/{id}`
-- `GET /api/monitoring/services`
+- `GET /monitoring/api/overview`
+- `GET /monitoring/api/incidents` and `/monitoring/api/incidents/{id}`
+- `GET /monitoring/api/events`
+- `GET /monitoring/api/sources` and `/monitoring/api/sources/{id}`
+- `GET /monitoring/api/jobs` and `/monitoring/api/jobs/{id}`
+- `GET /monitoring/api/services`
 
-A narrow frontend telemetry ingestion endpoint is the only proposed browser write surface; it cannot mutate workflow state. Telegram alert delivery is a background monitoring operation, not a dashboard action.
+A narrow `POST /monitoring/api/telemetry` is the only browser write surface; it cannot mutate workflow state. Telegram alert delivery is a background monitoring operation, not a dashboard action. Exact schemas and auth configuration follow below.
 
 Use bounded responses, cursor pagination and consistent time filters. Return freshness/coverage metadata and explicit partial-data errors. Keep credentials, authorization headers, private provider URLs and unrestricted payloads out of responses, logs and alerts. Expandable details must remain redacted.
 
@@ -300,11 +310,11 @@ Use bounded responses, cursor pagination and consistent time filters. Return fre
 ### Phase 0 — inventory and contract
 
 - Map every component to its success/failure boundary and canonical evidence, including paths without jobs.
-- Confirm Overnight hours, alert thresholds, private Telegram destination, owner login and route.
-- Confirm compatible UI package versions, the shadcn Base UI preset, icon licensing and the static-asset hosting route.
+- Record confirmed live-view, alert, destination, owner-login and route decisions.
+- Verify compatible UI package versions and copied-file/icon licenses during implementation; approved free MIT ShadcnStore/Base UI selective reuse needs no new owner gate. Retain notices and exclude paid blocks/full demo scaffolding.
 - Define stable error categories, correlation identities, health cadences, collection/replay and retention ownership.
 - Re-inventory source/runtime preference mechanisms and coordinate the retrieval transition without treating its design or rollout as implemented.
-- Resolve private edge/origin routing and independent observer placement; approve numeric health/polling, outage and spool limits before implementation.
+- Define edge/origin and numeric engineering contracts; distinguish owner approvals from implementation defaults and label deferred host-loss coverage unavailable.
 
 ### Phase 1 — collection and read API
 
@@ -314,10 +324,10 @@ Use bounded responses, cursor pagination and consistent time filters. Return fre
 
 ### Phase 2 — dashboard
 
-- Deliver services and incidents first against the initial read API; label incomplete coverage. Complete overview, sources and job details as their instrumentation lands. Final acceptance still requires every coverage component.
+- Deliver services and incidents first against the initial read API; label incomplete coverage. Complete overview, sources and job details as their instrumentation lands. Final acceptance requires every coverage component except the explicitly accepted first-release gaps below.
 - Build the five read-only screens, English explanations and expandable technical details.
 - Apply the UI stack and visual priorities above, including URL-backed filters and polling freshness indicators.
-- Validate actual API counts, overnight boundaries, source state and article timelines.
+- Validate actual API counts, live changes/progress, optional history boundaries, source state and article timelines.
 - Verify loading/error/partial/stale states and desktop/mobile usability.
 
 ### Phase 3 — selective immediate alerts
@@ -338,28 +348,169 @@ Operational controls or overrides require a later product decision and implement
 
 Before rollout, demonstrate:
 
-1. The owner can answer the three daily questions from real persisted records, in English, with explicit interval/timezone and data freshness.
+**Owner scope revision — 2026-10-23:** for first-release acceptance, native Telegram receive-polling/SQLite correlation and real public-reader/browser-render coverage may remain explicitly unavailable pending provisioning. Synthetic service checks do not establish these integrations. The owner also deferred screenshot-based visual acceptance; desktop/mobile DOM, keyboard and state checks remain required. After the persisted-record daily-question walkthrough, the owner selected **“Accept release and handoff.”** These decisions revise staging acceptance, not production authorization or real Access/transport provisioning.
+
+1. The owner can answer the daily questions from real persisted records, in English, with live changes/progress, timezone/data freshness and explicitly labeled optional history intervals.
 2. Every coverage-table component has a documented observation point and runnable success/failure check. Pre-job discovery failures, handled errors, optional image failures, API exceptions and frontend exceptions are included.
 3. A failure remains inspectable after retry/success, with separate attempt history and recovery evidence. Missing historical coverage is labeled.
 4. Expected exclusions are distinguishable from technical faults, holds and uncertain operations; intentionally skipped stages are represented accurately.
-5. Kill a worker, stall a heartbeating loop with eligible work, stop PostgreSQL, stop the monitoring API and interrupt origin connectivity separately. Measure each detection time against its agreed cadence/tolerance; verify stale/unknown UI state rather than cached green. Exercise total-host loss from the external observer before claiming host-wide coverage.
+5. Kill a worker, stall a heartbeating loop with eligible work, stop PostgreSQL, stop the monitoring API and interrupt origin connectivity separately. Measure each detection time against the timing contract; verify stale/unknown UI state rather than cached green. Assert host-wide detection is unavailable; external host-loss testing is deferred and cannot be replaced by a same-host check.
 6. Source, request/pre-job, job, assessment/preference, Ghost, image receipt/association, weekly, Buffer and Telegram events correlate correctly without mandatory job IDs. Verify delivery acknowledgement is not displayed as current Ghost publication, `image_completed`/accepted receipt is not image success, and Buffer acceptance is not confirmed X send.
 7. Jev preference mechanisms are labeled truthfully; planned embedding retrieval is not shown as active, and no duplicate-embedding feature is introduced.
-8. Measure qualification → durable enqueue → first Telegram attempt, meeting the proposed ≤60-second healthy-path target once approved. During a PostgreSQL outage spanning at least two check cycles, the independent monitor still persists observations and attempts the outage alert; restoration replays each stable ID exactly once. Transient non-qualifying failures remain recorded without notifications.
+8. Measure qualification → durable enqueue → first Telegram attempt against the approved ≤60-second healthy-path target using synthetic staging transport. During a PostgreSQL outage spanning at least two check cycles, the independent monitor still persists observations and attempts the outage alert; restoration replays each stable ID exactly once. Transient non-qualifying failures remain recorded without notifications.
 9. Repeated incidents do not flood Telegram; escalation/recovery and restart behavior preserve delivery identities, including uncertain sends and alert-transport failures.
 10. Single-owner edge and direct-origin access tests reject anonymous/expired credentials and workflow mutations; inspect built assets/network/storage for absent general `APP_TOKEN`. Verify redaction, pagination, polling freshness, loading/empty/error/partial states and keyboard usability at desktop/mobile widths, with all table data reachable.
-11. Events, active incidents, spool entries and alert identities survive backend/database/monitor recreation and backup/restore. Crash after spool persistence, after PostgreSQL ingest but before spool acknowledgement, and around Telegram send; verify no lost acknowledged events, duplicate ingests or blind uncertain-send retries. Seed detail older/newer than 30 days plus unresolved state; run cleanup and confirm only monitoring detail expires. Force spool cap/disk-pressure and replay-backlog cases; measure bounded bytes, visible gaps and recovery without changing canonical application evidence.
+11. Events, active incidents, spool entries and alert identities survive backend/database/monitor recreation and backup/restore. Crash after spool persistence, after PostgreSQL ingest but before spool acknowledgement, and around Telegram send; verify no lost acknowledged events, duplicate ingests or blind uncertain-send retries. Seed old/new detail plus unresolved state; run maintenance and confirm age alone expires nothing. Force spool cap/disk-pressure and replay-backlog cases; measure bounded bytes, visible gaps and recovery without changing canonical application evidence.
 12. Monitoring cannot retry jobs, change decisions, pause sources, alter Ghost content or modify delivery barriers. Tests and deployment preserve existing pipeline behavior.
 
-## Remaining implementation decisions
+## Remaining configuration and verification
 
-- Exact Overnight interval; proposed timezone is the configured app timezone.
-- Repetition/duration thresholds and overdue-task tolerances for each alert category.
-- Private Telegram destination and credentials; use a destination explicitly approved by the owner rather than assuming an existing group is appropriate.
-- Owner authentication, private URL and static-asset hosting within the existing deployment; compatible package versions, visual preset and icon choice within the selected UI stack.
-- Numeric polling/check cadence, stale/stall tolerances and maximum detection delay per component; SQLite spool byte/age caps, disk reserve, overflow policy and cleanup/replay cadence.
-- External observer location, independent alert path and authorization for host-wide monitoring; same-host SQLite cannot supply this coverage.
-- Integration contract and readiness of the separately planned Jev preference retrieval system.
+- Real Access team/issuer, audience and owner identity are missing until rollout. Synthetic staging signing fixtures unblock implementation, not real Access acceptance. Privately provision the bot/group credentials and verify destination before authorized rollout.
+- Implement and test the contracts below, including bounded spool/storage, crashes, cleanup, route/auth and module integration. No runtime checks were executed by this docs task.
+- Resolve/pin compatible UI/JWT dependencies and inspect copied-file licenses during implementation. Inventory installed runtime/schema/plugin versions before rollout, preserving the recorded db/digest drift.
+- Retrieval remains separately planned, not active evidence and not a prerequisite for monitoring the current preference mechanism.
+- External observer placement/transport remain deferred; host-wide coverage is unavailable rather than an unresolved first-release approval.
+
+## Shared integration contracts — v1
+
+These are proposed engineering defaults, sufficiently concrete for separate implementation agents. Only the explicitly labeled owner decisions above are owner approvals. Changes to these interfaces must be coordinated in this document before dependent agents diverge. No new event bus, workflow queue or generic observability framework is required.
+
+### 1. Event envelope and canonical evidence
+
+Exchange plain JSON-compatible dictionaries; timestamps are UTC RFC3339 strings with timezone, IDs are strings (including numeric database IDs), and nullable references stay null/absent rather than invented. `Event` has exactly these fields:
+
+```text
+schema_version: 1
+event_id: string                         # stable across log/spool/PG replay
+occurred_at: timestamp                   # producer observation time
+component: string                       # e.g. source_assessment, postgres
+operation: string                       # e.g. assess, read_probe
+operation_id: string                    # one logical invocation
+attempt_id: string                      # one actual attempt within invocation
+kind: attempt | outcome | heartbeat | gap
+outcome: success | failure | expected | attention | uncertain | null
+severity: info | warning | error
+code: string                            # stable bounded category, not exception text
+summary: string                         # safe English, maximum 512 characters
+scope: {kind: dependency|source|job|task|request|global, id: string}
+instance_id: string
+version: string|null
+references: object                      # allowlisted identity-only map below
+retry: {state: none|scheduled|running|exhausted|held|unknown,
+        attempt: integer|null, next_at: timestamp|null}
+detail: object                          # bounded allowlisted technical metadata
+```
+
+Ingest adds `ingested_at` from its own clock, never replacing `occurred_at`. Entire compact UTF-8 envelope is ≤16 KiB; `detail` ≤8 KiB. Identity/category fields are ≤200 characters. Allowlisted references: `source_id`, `watch_id`, `job_id`, `story_id`, `revision`, `assessment_id`, `digest_id`, `week`, `ghost_id`, `submission_id`, `image_receipt_id`, `image_sha256`, `bot_id`, `chat_id`, `message_id`, `request_id`, `buffer_id`, `evidence`. `evidence` is `{table, key}` with table from the inventory allowlist and identity-only composite key. Never accept a table name as executable SQL. Detail permits HTTP status, classified exception type, duration milliseconds, safe module/function/line frames, due/lease/progress timestamps and numeric gap counts. Exclude headers, query strings, tokens, raw exception messages/locals, source/model bodies and private provider URLs. Unknown fields fail validation; human-readable reasons are deliberately selected safe summaries.
+
+Canonical adapters use `event_id = "canonical:<table>:<key>:<transition>"`, where `<key>` is unambiguous percent-encoded canonical JSON (sorted keys, compact separators). For source-assessment attempts the key contains assessment ID and attempt number; reuse `newsletter_source_assessment_attempts`, including provider failures, rather than create a second assessment result. A mutable row is not a history feed: project its current state with `observed_at`; emit new failures at their boundary. Do not synthesize historical failure times or outcomes from overwritten errors. New observations use a producer-generated UUID persisted once before delivery. A retry gets a new `attempt_id`; redelivery keeps both IDs. Multiple boundary observations for the same attempt remain distinct occurrences but count once toward the repeated-failure threshold.
+
+`newsletter_monitoring_events` owns only new monitoring envelopes and canonical reference envelopes, with unique `event_id`. No copied source/assessment payloads. On repeated ID with identical normalized payload, ingest is a no-op; differing payload returns a conflict and records a collection gap/error, never overwrites. Producer transaction adapters may insert with an existing connection under a savepoint, but monitoring failure must not roll back a business transition. On failure emit the same envelope as a structured log; a rolled-back business transaction must never emit a committed-success claim. Already-canonical attempt events need only read adapters. Delivery/Ghost verification, image receipt/association and Buffer accepted/sent remain separate fields and observations as described above.
+
+### 2. Module ownership and callable interfaces
+
+All three modules live under `backend/newsletter/`; these signatures are contracts, not code added by this task. Use existing database/HTTP facilities where suitable. Plain dicts and existing connection types suffice; no shared framework is required.
+
+| Module | Public interface | Ownership / return semantics |
+| --- | --- | --- |
+| `monitoring_events.py` | `validate_event(event: dict) -> dict` | Normalize/redact and validate v1; returns normalized envelope, raises `ValueError` on invalid structure. Owns event constants and serialization. |
+| | `record_event(event: dict, *, conn=None) -> str` | Returns `persisted`, `duplicate`, `logged`, or `dropped`. With a connection use a savepoint and never commit caller's transaction; `persisted` then means staged in that transaction. Without one use a short dedicated transaction. On unavailable DB emit one bounded structured line `{"monitoring_event": <Event>}`; `logged` is not a durable spool acknowledgement. No exception may change workflow retry policy. |
+| | `ingest_events(conn, events: list[dict]) -> list[str]` | At most 100 envelopes; caller owns transaction. Returns accepted/identical-duplicate IDs only; conflicting/invalid batch raises and rolls back the batch. Monitor acknowledges IDs only after caller commit. |
+| | `read_canonical(conn, *, cursor: dict|null, limit: int) -> dict` | Returns `{events, next_cursor, coverage}` for inventoried immutable evidence; per-table cursors, bounded batches. Activation starts at a recorded watermark; existing older records remain canonical detail, not new alert triggers. |
+| `monitor.py` | `open_spool(path: str)` | Returns SQLite connection with schema initialized; monitor owns spool schema/migrations, incidents, alert intents and replay. One monitor process, single SQLite writer; no business-table writes. |
+| | `accept_event(spool, event: dict) -> str` | Returns `stored`, `duplicate`, `conflict`, `dropped`; `stored` only after durable SQLite commit. Uses shared validator. |
+| | `collect_once(spool, *, now, probes, canonical_reader) -> dict` | Run due bounded checks, consume new canonical/log observations and atomically update incidents/alert intent. Inject clock/probes/reader for synthetic tests; returns counts and safe coverage errors. |
+| | `replay_once(spool, *, now, connect) -> dict` | One ≤100-event batch plus pending state projections; returns `{accepted, remaining, oldest_pending_at, errors}`. Commit PG before SQLite ack; never sends alerts. |
+| | `send_alerts_once(spool, *, now, send) -> dict` | Persists send barrier before invoking injected `send(text, alert_id)`; returns counts by outcome. Sender is synchronous/bounded and returns `{outcome: sent|failed|uncertain, message_id, code, retry_after_seconds}`. |
+| | `cleanup_once(spool, *, now, connect) -> dict` | Runs monitoring-owned spool size maintenance, with no age-based deletion or PostgreSQL cleanup. Returns deleted counts, bytes/gaps and errors; `connect` remains accepted for existing callers. |
+| | `main() -> None` | Independent `python -m newsletter.monitor` process; schedules collection/replay/cleanup/send, persists heartbeat. Importing module starts nothing. |
+| `monitoring.py` | `authorize_monitoring(request) -> dict` | Verified owner claims or HTTP 401/403/503; same verifier for API and internal nginx auth. No general token fallback. |
+| | `read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor=None, limit=50, now=None) -> dict` | Read-only SQL adapters and response envelope below; allowlisted resources. No network calls, collection, cleanup or workflow operations during GET. |
+| | `router` | FastAPI router at `/monitoring/api`, auth on every route; telemetry calls `record_event`. App/router mounting and nginx/reader wiring are integration-owner edits, not duplicated by module agents. |
+
+`monitoring_events.py` owns PostgreSQL event DDL and its initializer; `monitor.py` owns SQLite DDL and PostgreSQL monitoring projection DDL. Integrator wires their initialization once through the existing startup path with concurrency-safe additive DDL. `monitoring.py` owns no DDL. Dependency direction: monitor and API import events; events imports neither. API reads PostgreSQL projections, never the live SQLite file; a PostgreSQL outage returns unavailable, while the independent monitor can still alert. Independent agents can test against these signatures without editing each other's modules or shared `app.py`/`db.py` until integration.
+
+Projections: `newsletter_monitoring_incidents` keyed by `incident_id`, `newsletter_monitoring_health` keyed by component/task/vantage, `newsletter_monitoring_alerts` keyed by `alert_id`, and `newsletter_monitoring_state` keyed by collector name. Incident/health/alert rows carry monotonically increasing `projection_version` from SQLite; replay only replaces an older version. Preserve monitor identity/version counters across recreation. SQLite is the single alert writer in healthy and PostgreSQL-outage modes; PostgreSQL is its read projection, never a competing sender.
+
+### 3. Observation timing, incident transitions and alerts
+
+Owner-approved probes start every **30 seconds**. Engineering default: independent bounded probes, each ≤5 seconds; one slow dependency cannot serialize/delay the others or alert dispatch. Two consecutive failures qualify outage; opposite results reset the streak. With a continuously running scheduler, detection is ≤65 seconds from outage onset (up to 30 seconds to first start, 30 to second, up to 5 to finish). Record actual `detected_at`, `qualified_at`, `queued_at`, `attempted_at` and latency, including missed scheduling deadlines; no guarantee during host/monitor loss.
+
+Required probe scopes follow the inventory: PG and MySQL separately; backend and monitoring API separately; CD/watch operations versus browser completion; Ghost reads versus origin versus reader page/media; storage and spool; each worker/native task independently. Provider and publishing success is observed from real operations, not active test writes. A configuration-disabled/paused/not-due/not-applicable branch is explicit non-execution, not a failed probe. No credential or missing probe configuration means `unknown` with coverage reason, not healthy.
+
+Each loop observation records `heartbeat_at`, `last_pass_at`, `last_success_at`, `last_progress_at`, `next_due_at`, `lease_expires_at`, `eligible_count` and `execution_state`. Heartbeats every 30 seconds are proposed instrumentation defaults, separate from existing task schedules. A sample older than 65 seconds is stale; two failed observations of missing heartbeat qualify the loop outage. Useful progress requires actual canonical completion/reconciliation, not another heartbeat. A live loop is overdue when eligible unfinished work remains at `now >= deadline + 300s`: use its active recorded lease expiry, otherwise recorded due/retry time. No recorded deadline means unknown overdue coverage, never an invented age threshold. Observe overdue within the next 30-second check plus probe timeout; completion clears that work's overdue condition. Paused/disabled/idle states do not resolve earlier incidents by themselves.
+
+Group key is the canonical JSON tuple `[component, operation, scope.kind, scope.id, code]`. Shared provider/dependency outages use dependency scope without job ID; affected jobs remain references. `incident_id` is a new persisted UUID for each episode, with `group_key`, `lifecycle: active|recovered`, first/last occurrence, unique occurrence and attempt counts, qualification time, recovery evidence and projection version. Single transient failures can create visible unalerted incidents. Count distinct failed `attempt_id` values in `(now-600s, now]`; replay duplicates never qualify again. Events older than that window remain history. Late replay cannot reopen a newer recovered episode; order by occurrence time with event-ID tie break, retaining the existing episode assignment. Activation watermarks prevent historical canonical evidence from producing new alerts.
+
+Recovery requires 2 consecutive corresponding successful operations/checks after the last failure; first success means recovering, not recovered. A generic reachability check cannot clear a specific uncertain write: identity-bound reconciliation must first establish its outcome. No event or expiry implies recovery. After recovery a fresh qualifying failure opens a new episode. No repeated escalation reminders in v1: only qualifying-open and recovery notifications; additional escalation policy is deferred.
+
+`alert_id = "<incident_id>:open"` or `"<incident_id>:recovered"`, unique in SQLite and PG projection. Atomically create intent with incident qualification; recovery notification only for a qualified incident with an attempted opening alert, and names any uncertain/failed opening delivery. Dispatch immediately after collection, with a proposed 5-second sender tick and ≤10-second send timeout so replay cannot consume the approved ≤60-second first-attempt budget. States: `pending → sending → sent|failed|uncertain`; persist attempt UUID and `sending` before network call. Restart with `sending` becomes `uncertain`, never pending. A confirmed transport rejection may retry after max(30 seconds, provider retry-after); uncertain response/timeouts after possible acceptance are held, not retried. There is no Telegram idempotency guarantee. Lost-response reconciliation/operator handling is later operational work, not a dashboard mutation. Alert transport errors are visible/logged without recursively alerting themselves.
+
+### 4. SQLite spool, replay and retention
+
+Proposed engineering defaults: **64 MiB total spool budget**, **128 MiB free-disk reserve**, **60-second size maintenance**, **30-second replay**. No age-based history expiry applies to PG, spool or diagnostic logs. Budget includes SQLite database, journal/sidecars and any monitor-owned input logs; not just JSON payload bytes. Configure SQLite rollback journal, `synchronous=FULL`, bounded transactions and page limit below the aggregate budget, reserving journal headroom. No unbounded WAL or second unbudgeted log queue. Acceptance measures actual on-disk bytes under crashes and pressure, not solely `page_count`. Keep at least 1 MiB of the 64 MiB budget for minimal alert/incident/gap metadata, an engineering reservation rather than extra storage.
+
+Boundary JSON lines are diagnostic fallback, not a guaranteed durable sink. Collector reads configured local structured-log streams/files without a Docker socket, using persisted file identity/offset or equivalent cursor. Commit envelope and offset together in SQLite; rotation/truncation/unreadable segment records coverage gaps. Deployment must connect backend/worker/CD/native-plugin producers explicitly; an unconnected producer is uncovered. No network log collector or new broker is implied. PG-canonical paths remain authoritative even when diagnostic logs rotate.
+
+SQLite stores pending envelopes, input cursors, episode/streak state, alert intents/attempt barriers, projection versions and gap counters. Persist events plus incident changes atomically before external effects. Replay inserts envelopes by stable ID in PG and projects state in the same PG transaction; only after confirmed commit mark the matching spool IDs acknowledged. Crash after commit/before ack repeats an idempotent insert/projection, not a send. If a batch conflicts, isolate conflicting records on subsequent bounded passes, keep the conflict/gap visible and allow other records to replay. Never silently discard a bad batch or hot-loop on it. Replay old retained detail without an age cutoff; previously removed detail remains unavailable with its recorded gap.
+
+On each admission, verify projected aggregate bytes and free space ≥128 MiB. Under size pressure, remove acknowledged spool detail first, reclaiming/reusing pages with bounded maintenance. Then discard oldest unreplayed **detail only** if needed, recording `gap_start`, `gap_end`, `dropped_events`, `reason` and affected producer; those events are not acknowledged as ingested. Never evict a pending/uncertain alert identity or active-incident summary to claim success. If minimal state alone exhausts budget, reject new admissions (`dropped`), keep existing barriers, record aggregate gaps in reserved space where possible and emit bounded independent stderr diagnostics. Do not send an alert whose durable intent/barrier cannot be saved. If no disk writes are possible, admit durability is unavailable; neither durable counters nor total-host reporting can be guaranteed then.
+
+Only monitoring-owned spool detail is eligible for size-pressure eviction; age alone never deletes detail or compacts incident/alert payloads. Historical `detail_expired=true` flags remain valid evidence of earlier loss, not an active age policy. Canonical captures, assessments, publication/image identities and native Telegram SQLite are never cleaned by the monitor. Maintenance failures are collection events/coverage errors. Spool health exposes used/limit/free/reserve bytes, pending count/oldest time, replay lag, last cleanup/replay and gaps. Producer logs retain their byte budgets; diagnostic stdout/stderr no longer requires age expiry and keeps its existing transport.
+
+### 5. Read API and frontend telemetry
+
+All reads return `{data, meta}`. Lists use `data: {items: [...], next_cursor: string|null}`; details/overview use an object. `meta` always contains:
+
+```text
+schema_version: 1
+as_of: timestamp
+timezone: string
+range: {from: timestamp|null, to: timestamp|null}
+freshness: {state: fresh|stale|unknown, observed_at: timestamp|null,
+            stale_after_seconds: 65}
+coverage: {activated_at: timestamp|null, detail_from: timestamp|null,
+           host_loss: unavailable, missing_components: [string], gaps: [object]}
+partial: boolean
+errors: [{component: string, code: string, summary: string}]
+```
+
+Overview has `live_jobs`, `attention`, `source_health`, `counts`, `recent_changes`, `services`; collections within it are bounded to 50 with links/cursors for full lists. Every count specifies `unit` (article/attempt/occurrence/incident) and `basis` (current/history) plus its range. Job detail returns canonical route/stages and independent branches, identity references, retry/deadline, intended delivery, acknowledgement, last verified Ghost/image/Buffer states and timestamps. Sources expose authoritative enabled/paused and last attempt/success/due/progress. Incidents expose the episode fields above plus alert status and an event-list link. Services expose timing/probe/vantage and coverage, never a green status inferred solely from a process being up.
+
+Query parameters: `from`, `to` (both offset-aware UTC-normalizable timestamps, inclusive lower/exclusive upper), `component`, `severity`, `source_id`, `job_id`, `code`, `retry_state`, `lifecycle`, `limit` (default 50, maximum 100), `cursor`. Reject unknown/invalid filters or reversed ranges with JSON 422. Without a range, live backlog is current and recent changes are the newest available retained events, not an implicit Overnight window. Lists default to descending `(occurred_at,event_id)` for events; `(last_occurred_at,incident_id)` for incidents; stable canonical ID order for sources/jobs/services. A history filter selects events; current state stays separately timestamped and does not pretend to be historical reconstruction.
+
+Cursor is URL-safe base64 JSON `{v:1, resource, filters_hash, as_of, last:[sort_value,id]}`. Validate shape/length ≤2 KiB and exact normalized filters/resource; never interpolate into SQL. First page freezes `as_of`; continuation excludes events ingested after that watermark and uses keyset ordering. Mutable lists are explicitly live rather than snapshot-isolated across requests: UI deduplicates IDs and refreshes from the first page to see newly changed rows. Do not promise lossless changes via a live pagination cursor. Invalid/mismatched cursor returns 422; cursor age alone does not invalidate it. Emit bounded gap references with a link to filtered gap events rather than unbounded gap arrays. Engineering default frontend poll is 15 seconds; no streaming/SSE requirement. Preserve focus/scroll and label failed or non-JSON polls stale/session-expired immediately.
+
+Partial canonical-table capability can return 200 with `partial=true` and explicit errors/missing coverage. If PG cannot serve the requested read, return 503 with the same metadata, `data:null`, safe `database_unavailable`, freshness unknown, and host_loss unavailable. Do not claim a successful empty result. Unknown resource/ID is 404; auth is 401/403, unavailable auth config/key material is 503. All error responses are bounded JSON for API routes.
+
+Telemetry body: `{event_id: UUID, occurred_at: timestamp, kind: unhandled|render|request, code: string, route: string, request_id: string|null}` only; ≤4 KiB. Accept only known monitoring route templates, no URL queries/payload/stack text; server constructs component `dashboard`, safe summary, owner-validated context and v1 Event. Same-origin JSON with matching Origin; no permissive CORS. Return 202 `{event_id, durability: persisted|logged}` only for those outcomes; return 503 on dropped, 422 invalid, 413 oversized. Browser sends at most 10 reports/minute/session and retains at most 20 in memory, retries once after 30 seconds and never reports telemetry-send failures to itself. Local reporting-failed state remains visible; these browser limits are engineering defaults, not an outage durability promise.
+
+### 6. Origin identity and staging contract
+
+Proposed configuration names: `MONITORING_ACCESS_TEAM_DOMAIN`, `MONITORING_ACCESS_AUD`, `MONITORING_OWNER_EMAIL`. All real values remain unset until rollout. Validate `Cf-Access-Jwt-Assertion` using an established RS256 JWT/JWK library (proposed `PyJWT[crypto]`, resolve/pin using UV during implementation), never Ghost HS256 signing helpers or custom cryptography. Require trusted signature, exact configured issuer `https://<team-domain>`, configured audience, required `exp/iat/email`, valid `nbf` when supplied and matching owner email. Engineering defaults: 30-second clock skew, 5-minute JWKS cache, bounded 5-second refresh once for an unknown key ID. Use only the configured team's `/cdn-cgi/access/certs`; token-provided key URLs and asserted-email headers are not authority. Invalid/missing tokens are 401; a verified different owner is 403; missing configuration or unavailable trusted keys is 503. No `APP_TOKEN` fallback.
+
+For isolated smoke use a disposable synthetic issuer/audience/owner and RSA signing key/JWKS fixture, injected into the same verifier via explicit smoke-only configuration. A proposed `MONITORING_ACCESS_TEST_JWKS_FILE` override must be rejected outside smoke; no real team lookup or real credentials. Synthetic tests exercise the actual signature/claims verifier, not a Boolean auth bypass. Staging acceptance covers shell/assets/deep/API/telemetry and direct-origin requests, including valid, expired, unsigned, wrong issuer/audience/owner, key rotation, absent configuration and upstream HTML login responses. Real Access edge-session/routing tests remain a rollout gate. This is an integration specification, not fresh Cloudflare documentation or account verification.
+
+### 7. Contract checks and completion limits
+
+Implement runnable tests in the appropriate existing smoke suites for: one canonical assessment attempt → one referenced monitoring event; duplicate replay/conflicting ID; failed attempt then success retains failure; pre-job nullable references; exact 2-fail/2-success and 3-in-10-minute boundaries; due/lease +300s and absent-deadline unknown; idle versus stalled; PG down ≥2 cycles with synthetic alert attempt ≤60s; crash on both sides of ingest acknowledgement and Telegram barrier; 64 MiB aggregate/128 MiB reserve with gap reporting; old-detail preservation and size maintenance preserving canonical/unresolved state; pagination/time boundaries/late replay; JWT and private routing cases; telemetry recursion and dropped durability. Reuse the dated inventory's canonical fixtures rather than reimplement workflow behavior.
+
+Documentation completion means these contracts and owner decisions are recorded, not that any implementation/acceptance check passed. `.2/.3` can close on that basis; event/API/monitor/UI/alert/staging work stays in its own Beads tasks. Production auth values, credentials, runtime drift inventory, real Access acceptance and rollout authorization remain blockers to rollout, not to synthetic staging implementation. No missing external observer or planned retrieval capability may be represented as healthy/implemented.
+
+## Isolated verification checkpoint — 2026-10-23
+
+Evidence is scoped to the feature worktree and isolated `epinews-smoke`, with synthetic providers/Telegram and the real smoke worker held. Beads retains exact commands, per-child results and remaining acceptance. No production rollout, commit or push occurred.
+
+- Final backend build: **255 monitoring checks, 11 environment-specific skips, no failures**, plus **131 assessment/digest/memory/Buffer workflow checks, no skips/failures**. Later test-only additions separately verified actual worker thread death/stall, ENOSPC and configured Telegram failure/recovery; they are not included in the 255 total.
+- Final UI: **26 Bun tests / 190 assertions**, strict TypeScript and Docker Vite build. Actual served assets `index-BcNm0m8G.js` / `index-CFVSLZHr.css` passed 60 private-route/auth checks, 72 loading/empty/partial/unavailable/error/recovery checks, 20 populated desktop/mobile routes, six-view native keyboard scrolling/poll preservation, exact history/count drill-downs and locally intercepted telemetry checks. Synthetic browser responses remain distinct from actual API comparisons.
+- Actual MySQL, monitoring-API, origin and PostgreSQL outages qualified in **39.132 / 58.247 / 57.877 / 57.785 seconds**; first synthetic attempts followed qualification in **0.195 / 0.894 / 1.541 / 2.054 seconds**. PostgreSQL's 60 pending observations survived monitor recreation and replayed exactly once. These monitor-core checks preceded later producer/API changes; the monitor module remained unchanged.
+- Real worker supervisor → JSONL → independent monitor checks: actual thread exit qualified in **90.073 seconds**, first attempt **0.362 seconds** later; blocked heartbeating work qualified **15.372 seconds** after recorded lease +300 seconds, first attempt **0.223 seconds** later. Missing-heartbeat detection includes the separate 65-second staleness rule and two observations; it is not the active-service 65-second outage bound. Actual tmpfs exhaustion reached ENOSPC/zero free bytes while preserving durable barriers; admission recovered after space was freed.
+- Held-writer backup `6a03cc964d654dd39d537350a481b91c` restored and matched **35 PostgreSQL tables, 98 MySQL tables and nine file volumes**. Final-image restored backend/Ghost/monitor runtime verified existing identities, weekly draft and image bytes with **30/30 backend modules matching checkout**; 4,487 event IDs and 80 alert identities survived monitor restart. An explicitly synthetic uncertain barrier in the disposable clone survived restart with zero sender calls. UI/CD/browser runtime restore was not exercised.
+- Retained final restore namespace: `epinews-smoke-monitoring-restore-bbd6b2341db6`, all five containers stopped. Its `_evidence` volume contains `runtime-result.json`, `module-sha256.json`, `backup-result.json`, and the synthetic uncertainty/sender audit. Original r1 and earlier evidence volumes remain preserved. Reproduction is `check_monitoring_acceptance.py runtime-restore` with explicit `MONITORING_SMOKE_VOLUME_PREFIX`, `MONITORING_BACKUP_ID`, `MONITORING_RESTORE_REQUIRE_SOURCE_PARITY=true` and `MONITORING_RESTORE_SYNTHETIC_UNCERTAINTY=true`.
+
+**Owner revision after this checkpoint:** the owner removed the 30-day retention requirement. Age-based monitoring/log deletion, history floors and cursor expiry are removed; existing log/spool byte limits, pressure-gap accounting and durable alert barriers remain. The diagnostic age-policy blocker is superseded without disabling emergency stderr or unrelated operational logs. Earlier age-expiry test results above are historical evidence, not the current policy. Full `.21` acceptance, owner walkthrough `.22`, real Access edge configuration/acceptance and separately authorized production rollout remain outstanding.
+
+Removal verification: rebuilt-image monitoring suite **266 checks, 13 environment-specific skips, no failures**; dedicated CD/native suite **22 checks, one backend-only skip, no failures**; **26 Bun tests / 190 assertions**, strict TypeScript and Docker UI build passed. Regressions preserve old SQLite/PG detail, membership, projections, conflicts, pending replay and uncertain barriers across maintenance/restart; year-old API cursors/telemetry and 400-day-old producer log segments remain valid within storage limits. Pressure eviction still records gaps. Rebuilt smoke backend/monitor/CD/UI and held worker use the updated code; retained actual article/image/assessment/weekly/Buffer correlations passed without canonical-data mutation. The desktop shell shows “No age-based expiry” and “Size-limited logs and spool”; the existing compact mobile shell hides sidebar policy copy but shows no former 30-day claim. No production rollout occurred.
 
 ## Phase 0 inventory — SehaRadar-8hr.1 (2026-10-22)
 
@@ -400,3 +551,55 @@ Before rollout, demonstrate:
 - Automatic `source-editorial-v1` has no classifier/duplicate-embedding/post-generation significance stage. Fast-track `telegram-source-v1` skips automatic watch discovery, freshness and Jev; supplied text additionally skips browser/HTTP acquisition. Native reply-image receipt and later image/weekly/Buffer/card branches are independent, not fabricated serial passes. Legacy NULL-policy jobs, `newsletter_assessments/newsletter_assessment_evaluations`, classifier/significance and old social records retain historical labels; do not reactivate retired instrumentation or abandoned duplicate embeddings.
 - Runtime capability evidence is **recorded, not refreshed**: `deployment/FAYAALINK.md` sections “Telegram reply images”, “Supplied-text acquisition recovery”, “Production Telegram attachments” and Cloudflare-reader deployment records, plus `AGENTS.md`, describe deployed behavior. The reply-image record explicitly preserves old runtime `digest.py` and old `db.py` plus additive receipt DDL; checkout `first_published_at` initializer/digest logic is not proof of deployed capability. Historical human reply receipt/eventual Ghost association and reader capacity/visual/authenticated-flow limitations remain as recorded. Re-inventory installed module/plugin/schema/configuration/reader versions only in a separately authorized runtime step; no current uptime, data counts, live-provider quality or completeness of historical errors is asserted here.
 - Remaining contracts belong to `.2/.3`: Overnight interval; owner auth/private route/assets; alert destination/thresholds and numeric per-component detection/stall deadlines; spool caps/reserve/overflow/replay/cleanup; external observer placement/transport; preference retrieval readiness. None blocks this source inventory's completion, but all applicable contracts and new checks block implementation/rollout acceptance. No separate planning file was created.
+
+## Final first-release acceptance — 2026-10-23
+
+This checkpoint supersedes earlier incomplete-acceptance handoffs, not their historical observations. The owner accepted the persisted-record daily-question walkthrough and [rollout/rollback handoff](dashboard-handoff.md), explicitly permitting the unavailable integrations and deferred screenshots recorded above. No production calls, deployment, commit or push occurred.
+
+**Candidate:** backend/monitor/held-worker image `sha256:15733eead617ff48516addf96661e91896f18119a2ad9f844355d5ea0eea9058`; all 30 newsletter modules match the checkout. Served UI JavaScript is `index-hLRrRaSD.js`. Standalone smoke retains prefix `epinews-smoke-monitoring-8hr-20261022-r1`; the worker is Created/held and the normal Mac stack is stopped.
+
+### Storage-pressure defect found and verified fixed
+
+The final fault run exposed SQLite fragmentation: clearing event envelopes left approximately 14 MiB unused inside live event-table pages, so the allocation gate rejected new observations despite reclaimable space. `_room()` now losslessly repacks exact empty-envelope rows in bounded batches before any lossy eviction. A persisted sweep boundary prevents incomplete reclamation from prematurely dropping unacknowledged outage evidence. Event IDs, digests, flags, memberships, conflicts and uncertainty barriers are preserved; no age-based expiry or budget increase was introduced.
+
+The regression reproduces the real 6,016-page cap, verifies pending replay, exact tombstone preservation, rollback and restart. Earlier failed smoke runs lost four unacknowledged envelopes under the old pressure behavior; their `blocked=2` gap records remain unchanged in original and restored state, with no fabricated PostgreSQL events. Successful final-run replay does not repair or conceal those historical losses.
+
+### Final-image fault and persistence results
+
+| Independent outage | Detection | Qualification → first alert attempt |
+| --- | ---: | ---: |
+| MySQL | 49.803 s | 0.524739 s |
+| Backend / monitoring API | 58.397 s | 1.404926 s |
+| UI / origin | 57.974 s | 2.042916 s |
+| PostgreSQL | 56.540 s | 2.877461 s |
+
+All four passed recovery alerts and opening deduplication. During PostgreSQL loss, **53 new pending events** survived monitor recreation and replayed exactly once; original admission-drop counters did not increase during the final run. Existing worker-death, heartbeating-stall, crash-boundary, ENOSPC and sustained-cap checks remain separately scoped evidence.
+
+Fresh held-writer backup **`390e2f04b3d04045957f290146e10e34`** verified 35 PostgreSQL tables, 98 MySQL tables and nine file-volume snapshots. Current-image runtime restore **`epinews-smoke-monitoring-restore-f7ad9a4fe0b7`** verified authenticated API/Ghost/media reads, anonymous/expired denial, all-module parity, **22,052 event IDs / 138 alert identities**, and monitor restart. A synthetic uncertain send retained its identity across two scheduler starts with **zero resend attempts**. All 28 non-monitoring PG tables, 98 MySQL tables and 273 non-log Ghost content entries remained unchanged. UI/CD/browser clone runtime was not exercised; their included persistent file snapshots were compared exactly. Restore containers are stopped and their evidence retained.
+
+Evidence locations:
+- `epinews-smoke-monitoring-8hr-20261022-r1_smoke_state:/home/epinews/monitoring-backup/390e2f04b3d04045957f290146e10e34/`
+- `epinews-smoke-monitoring-restore-f7ad9a4fe0b7_evidence:/runtime-result.json`
+
+### Regression and browser checks
+
+- Final built-image discovery: **267 tests, 246 passed / 21 environment skips / no failures**. The eight PostgreSQL monitor tests were then rerun with `MONITOR_TEST_DATABASE_URL` in disposable schemas: **8/8 passed**, leaving **254 passed / 13 environment skips** across the discovered tests. All 28 canonical public tables (105 rows) matched before/after that rerun; no test schemas remained.
+- Dedicated tmpfs `test_monitor`: **99 tests, 90 passed / 9 skipped**, including the new pressure regression, actual ENOSPC, sustained cap and no-age checks. This overlaps the discovery run and is not an additional unique-test total.
+- `check_monitoring_service_acceptance.py`: **10 fault/recovery cycles, 86 synthetic HTTP calls, 20 synthetic notifications**, verifying Ghost/CD malformed/unavailable outcomes, useful-render validation via a test adapter, and independent origin/page/media recovery. It does not establish Chromium rendering, real reader content validity or native polling.
+- Browser auth/screens/interactions/filters/history/evidence/semantics/matrix/telemetry phases completed **374 assertions**; final projections/keyboard/states/episode recheck completed **71 assertions**. Actual API checks and browser-local synthetic states remain distinct. The latest recovered PG episode `f7e077e5-b434-4def-8c3b-c8c89e2d3ff4` exposes its original failures, recovery and both transport attempts/results. Earlier missing transport detail remains visible as a historical gap. Screenshot capture timed out; the owner explicitly deferred it.
+
+Reproduction from this worktree (standalone Compose, explicit prefix, synthetic transports only):
+
+```sh
+export MONITORING_SMOKE_VOLUME_PREFIX=epinews-smoke-monitoring-8hr-20261022-r1
+uv run --no-project --python 3.12 python tests/newsletter/check_monitoring_acceptance.py preflight
+uv run --no-project --python 3.12 python tests/newsletter/check_monitoring_acceptance.py faults
+uv run --no-project --python 3.12 python tests/newsletter/check_monitoring_acceptance.py persistence
+# Use the NEW backup_id emitted above; do not overwrite retained restore evidence.
+MONITORING_BACKUP_ID=REPLACE_WITH_NEW_BACKUP_ID MONITORING_RESTORE_REQUIRE_SOURCE_PARITY=true MONITORING_RESTORE_SYNTHETIC_UNCERTAINTY=true \
+  uv run --no-project --python 3.12 python tests/newsletter/check_monitoring_acceptance.py runtime-restore
+docker exec -e PYTHONPATH=/app:/workspace/tests/newsletter -e PYTHONDONTWRITEBYTECODE=1 epinews-smoke-backend-1 sh -c \
+  'TEST_DATABASE_URL="$DATABASE_URL" MONITOR_TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s /workspace/tests/newsletter -p "test_monitor*.py" -v'
+```
+
+Fault/backup commands change scoped smoke service state and require an adequate outer timeout (the final run used 900,000 ms). `verify` writes monitoring observations; these are not read-only commands. Retain existing evidence and keep the real smoke worker held. Production Access, credentials, real destination/probes and actual edge/session verification remain separately authorized rollout work, detailed in the handoff.
