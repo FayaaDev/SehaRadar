@@ -13,7 +13,8 @@ from newsletter.buffer_x import buffer_loop
 from newsletter.monitoring_observations import (heartbeat, observe, register_worker_thread,
                                               supervise_worker_thread)
 from newsletter.db import (ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_ACQUISITION_ATTEMPTS,
-                           MAX_GENERATION_ATTEMPTS, connect, initialize, record_event)
+                           MAX_GENERATION_ATTEMPTS, MAX_PREPARATION_FAILURES, connect, initialize,
+                           preparation_failures, record_event)
 from newsletter.services import (ServiceError, SourceFreshnessError, approval_required, discovery_interval_hours, generate_story,
                                  llm_configured, require_fresh_source, source_max_age_days, sync_sources)
 from newsletter.digest import epi_system, newsroom_timezone, scheduled_digest, scheduled_weekday
@@ -32,6 +33,13 @@ def recover_claims(db):
             AND lease_until<clock_timestamp() FOR UPDATE SKIP LOCKED""", (ACQUISITION_POLICY,)).fetchall()
         for job in expired:
             fail_acquisition(db, job, job["claim_token"], "timeout", True, expired=True)
+        expired = db.execute("""SELECT j.* FROM newsletter_jobs j WHERE j.status='processing'
+            AND j.assessment_policy=%s AND j.lease_until<clock_timestamp()
+            AND NOT EXISTS (SELECT 1 FROM newsletter_events e WHERE e.job_id=j.id
+                AND e.event='llm_started' AND e.created_at>=j.lease_until-interval '5 minutes')
+            FOR UPDATE OF j SKIP LOCKED""", (source_assessment.POLICY,)).fetchall()
+        for job in expired:
+            fail_preparation(db, job, job["claim_token"], "Worker lease expired", expired=True)
         recovered = db.execute("""UPDATE newsletter_jobs
             SET status=CASE WHEN attempts >= %s THEN 'retired' ELSE 'pending' END,
             claim_token=NULL,lease_until=NULL,available_at=now(),
@@ -62,6 +70,26 @@ def fail_acquisition(db, job, token, code, retryable, *, expired=False):
     if row:
         record_event(db, job["id"], "acquisition_retired" if terminal else "acquisition_failed",
                      attempt=job["acquisition_attempts"], detail=code)
+
+
+def fail_preparation(db, job, token, error, *, expired=False):
+    """Bound source preparation failures independently of generation and Jev attempts."""
+    owned = db.execute("""SELECT id FROM newsletter_jobs WHERE id=%s AND claim_token=%s
+        AND status='processing' AND ((%s AND lease_until<clock_timestamp())
+            OR (NOT %s AND lease_until>clock_timestamp())) FOR UPDATE""",
+        (job["id"], token, expired, expired)).fetchone()
+    if owned is None:
+        return
+    retired = preparation_failures(db, job["id"]) + 1 >= MAX_PREPARATION_FAILURES
+    failed = db.execute("""UPDATE newsletter_jobs SET status=%s,error=%s,
+        available_at=clock_timestamp()+(%s * interval '1 second'),claim_token=NULL,lease_until=NULL
+        WHERE id=%s AND claim_token=%s AND status='processing'
+        AND ((%s AND lease_until<clock_timestamp()) OR (NOT %s AND lease_until>clock_timestamp()))
+        RETURNING id""", ("retired" if retired else "failed", error, 0 if retired else 30,
+                          job["id"], token, expired, expired)).fetchone()
+    if failed:
+        record_event(db, job["id"], "generation_retired" if retired else "generation_failed",
+                     attempt=job["attempts"], detail="source_preparation")
 
 
 def screen(db, job, token):
@@ -127,6 +155,11 @@ def process_one(job_id=None, *, fast_track_only=False):
             if job is None:
                 return False
             source_policy = job["assessment_policy"] == source_assessment.POLICY
+            if source_policy and preparation_failures(db, job["id"]) >= MAX_PREPARATION_FAILURES:
+                db.execute("UPDATE newsletter_jobs SET status='retired',claim_token=NULL,lease_until=NULL WHERE id=%s",
+                           (job["id"],))
+                record_event(db, job["id"], "generation_retired", attempt=job["attempts"], detail="source_preparation")
+                return True
             acquisition_policy = job["fast_track"] and job["acquisition_policy"] == ACQUISITION_POLICY
             if not model_ready and not source_policy:
                 return False
@@ -134,7 +167,7 @@ def process_one(job_id=None, *, fast_track_only=False):
             assessment_id = None
             acquiring = acquisition_policy and job["article_captured_at"] is None
             db.execute("""UPDATE newsletter_jobs SET status='processing', attempts=attempts+%s,
-                claim_token=%s, lease_until=now()+interval '5 minutes', error=NULL WHERE id=%s""",
+                claim_token=%s, lease_until=clock_timestamp()+interval '5 minutes', error=NULL WHERE id=%s""",
                        (int(generation_started), token, job["id"]))
             if acquisition_policy:
                 db.execute("""UPDATE newsletter_jobs SET acquisition_phase=%s,
@@ -296,9 +329,16 @@ def process_one(job_id=None, *, fast_track_only=False):
                                      getattr(exc, "retryable", True))
                 return True
             error = str(exc) if isinstance(exc, (ServiceError, source_assessment.SourceAssessmentError)) else "Could not save story; column may have changed"
+            stale = isinstance(exc, SourceFreshnessError) and exc.reason == "stale"
+            if source_policy and not generation_started and not stale:
+                with db.transaction():
+                    if isinstance(exc, source_assessment.SourceAssessmentError) and exc.reason_code == "invalid_model":
+                        defer_source_job(db, job, token)
+                    else:
+                        fail_preparation(db, job, token, error)
+                return True
             attempt = job["attempts"] + int(generation_started)
             retired = attempt >= MAX_GENERATION_ATTEMPTS
-            stale = isinstance(exc, SourceFreshnessError) and exc.reason == "stale"
             status, event = ("retired", "generation_retired") if retired else ("failed", "generation_failed")
             detail = "generation_error" if isinstance(exc, ServiceError) else "story_save_error"
             if isinstance(exc, SourceFreshnessError):
@@ -307,11 +347,6 @@ def process_one(job_id=None, *, fast_track_only=False):
                     status, event = "skipped", "generation_skipped"
             with db.transaction():
                 delay = 0 if stale or retired else 30
-                if source_policy and not generation_started and not stale:
-                    # Capture/configuration failures retry independently, capped at one hour.
-                    failures = db.execute("""SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s
-                        AND event='generation_failed' AND attempt=%s""", (job["id"], attempt)).fetchone()["n"]
-                    delay = min(3600, 30 * 2 ** min(failures, 7))
                 failed = db.execute("""UPDATE newsletter_jobs SET status=%s, error=%s,
                     available_at=now()+(%s * interval '1 second'), claim_token=NULL, lease_until=NULL
                     WHERE id=%s AND claim_token=%s AND status='processing'

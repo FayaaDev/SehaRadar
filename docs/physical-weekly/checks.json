@@ -4,7 +4,7 @@
   "final_layout_ids": {
     "lead": "article-02",
     "back_main": "article-01",
-    "back_support": "article-04"
+    "back_support": "article-10"
   },
   "sampled_ids": [
     "article-02",
@@ -12,8 +12,115 @@
     "article-10",
     "article-01"
   ],
-  "excluded_after_fit": {
-    "article-10": "Excluded from final three-article arrangement after content-fit; source JSON unchanged"
+  "excluded_from_articles": {
+    "article-04": "Reserved for sourced study; article-10 uses saved copy/image instead; capture unchanged"
+  },
+  "study_source_url": "https://www.bbc.com/news/articles/cw5yn83m8gypo?at_medium=RSS&at_campaign=rss&ref=seharadar.com",
+  "print_highlight_source_urls": [
+    "https://www.theguardian.com/us-news/2026/oct/17/measles-pennsylvania-cdc-disease-detective?ref=seharadar.com",
+    "https://www.emro.who.int/media/news/cholera-cases-surge-as-conflict-in-yemen-displaces-over-200-000-people.html?ref=seharadar.com",
+    "https://www.ecdc.europa.eu/en/news-events/record-high-west-nile-virus-infections-reported-amid-spread-new-parts-europe?ref=seharadar.com",
+    "https://www.emro.who.int/media/news/who-director-generals-remarks-at-the-introduction-to-the-annual-report-of-the-regional-director-2025-2026.html?ref=seharadar.com",
+    "https://www.emro.who.int/media/news/eastern-mediterranean-region-renews-its-commitment-to-a-polio-free-world.html?ref=seharadar.com"
+  ],
+  "study_checks": [
+    "no source: empty body, invented fallback rejected",
+    "unknown source: empty body, invented fallback rejected",
+    "no study text: empty body, invented fallback rejected",
+    "no saved source body: empty body, invented fallback rejected",
+    "highlighted study excluded; saved alternative selected"
+  ],
+  "main_separator_y_mm": [
+    205.98225911458334,
+    205.99466145833333
+  ],
+  "caption_checks": [
+    "other caption retained; removal rejected",
+    "saved alt text and capture unchanged"
+  ],
+  "editorial_dictionaries": {
+    "medical": {
+      "version": 1,
+      "terms": {
+        "WHO": "منظمة الصحة العالمية",
+        "مراكز CDC": "مراكز مكافحة الأمراض والوقاية منها",
+        "CDC": "مراكز مكافحة الأمراض والوقاية منها",
+        "ECDC": "المركز الأوروبي للوقاية من الأمراض ومكافحتها",
+        "NHS England": "هيئة الخدمات الصحية الوطنية في إنجلترا",
+        "NHS": "هيئة الخدمات الصحية الوطنية",
+        "A&E": "الحوادث والطوارئ",
+        "CIDRAP": "مركز بحوث وسياسات الأمراض المعدية",
+        "JAMA": "مجلة الجمعية الطبية الأمريكية",
+        "FDA": "إدارة الغذاء والدواء الأمريكية",
+        "GLP-1": "الببتيد الشبيه بالغلوكاغون-1",
+        "RSV": "الفيروس المخلوي التنفسي",
+        "MMWR": "التقرير الأسبوعي للمراضة والوفيات"
+      }
+    },
+    "numbers": {
+      "version": 1,
+      "digits": "0123456789",
+      "thousands_separator": ",",
+      "rules": [
+        "Use Western digits 0-9. Group integer quantities in threes with commas, including quantities originally grouped with spaces.",
+        "Do not group years, dates, identifiers, model or trial names. Preserve decimal precision and decimal separators; never round or change values.",
+        "Write year ranges oldest first (2024-2025), isolated left-to-right in RTL text. Preserve full dates and identifiers.",
+        "When the response schema requires an exact copied figure, copy that figure verbatim; these formatting rules apply to prose, not IDs or URLs."
+      ],
+      "quantity_units": [
+        "حالة",
+        "حالات",
+        "إصابة",
+        "إصابات",
+        "وفاة",
+        "وفيات",
+        "شخص",
+        "شخصاً",
+        "شخصًا",
+        "أشخاص",
+        "مريض",
+        "مريضاً",
+        "مريضًا",
+        "مرضى",
+        "جرعة",
+        "جرعات",
+        "طفل",
+        "طفلاً",
+        "طفلًا",
+        "أطفال",
+        "بالغ",
+        "بالغاً",
+        "بالغًا",
+        "مشارك",
+        "مشاركاً",
+        "مشاركًا",
+        "مشاركين",
+        "امرأة",
+        "نساء",
+        "رجل",
+        "رجال",
+        "دولار",
+        "ريال",
+        "جنيه",
+        "cases",
+        "deaths",
+        "people",
+        "patients",
+        "doses",
+        "participants"
+      ],
+      "identifier_labels": [
+        "ID",
+        "رقم",
+        "معرف",
+        "معرّف",
+        "رمز",
+        "code",
+        "ISBN",
+        "ISSN",
+        "NCT"
+      ]
+    }
   },
   "pages": 2,
   "paper_mm": [
@@ -45,42 +152,42 @@
       "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
       "width": 1672,
       "height": 941,
-      "placedWidthMM": 165.66637369791667,
-      "placedHeightMM": 93.23668619791665,
+      "placedWidthMM": 123.00231119791665,
+      "placedHeightMM": 69.22161458333333,
       "fit": "contain",
       "photo": true,
-      "parentWidth": 626.140625,
-      "placedWidth": 626.140625,
-      "placedHeight": 352.390625,
-      "dpi": 256.4,
+      "parentWidth": 464.890625,
+      "placedWidth": 464.890625,
+      "placedHeight": 261.625,
+      "dpi": 345.3,
       "resolution": ">=150 dpi"
     },
     {
       "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
       "width": 1672,
       "height": 941,
-      "placedWidthMM": 165.66637369791667,
-      "placedHeightMM": 93.23668619791665,
+      "placedWidthMM": 49.200097656249994,
+      "placedHeightMM": 27.68616536458333,
       "fit": "contain",
       "photo": true,
-      "parentWidth": 626.140625,
-      "placedWidth": 626.140625,
-      "placedHeight": 352.390625,
-      "dpi": 256.4,
+      "parentWidth": 185.953125,
+      "placedWidth": 185.953125,
+      "placedHeight": 104.640625,
+      "dpi": 863.2,
       "resolution": ">=150 dpi"
     },
     {
-      "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+      "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
       "width": 1672,
       "height": 941,
-      "placedWidthMM": 80.33824869791665,
-      "placedHeightMM": 45.21067708333333,
+      "placedWidthMM": 58.997949218749994,
+      "placedHeightMM": 33.20107421875,
       "fit": "contain",
       "photo": true,
-      "parentWidth": 303.640625,
-      "placedWidth": 303.640625,
-      "placedHeight": 170.875,
-      "dpi": 528.6,
+      "parentWidth": 222.984375,
+      "placedWidth": 222.984375,
+      "placedHeight": 125.484375,
+      "dpi": 719.8,
       "resolution": ">=150 dpi"
     }
   ],
@@ -88,12 +195,12 @@
     {
       "name": "F-masthead",
       "widthMM": 251.00276692708334,
-      "heightMM": 35.99986979166666
+      "heightMM": 43.99938151041667
     },
     {
-      "name": "F-issue",
+      "name": "F-summary",
       "widthMM": 251.00276692708334,
-      "heightMM": 9.996289062499999
+      "heightMM": 8.999967447916665
     },
     {
       "name": "F-opening",
@@ -103,37 +210,42 @@
     {
       "name": "F-lead",
       "widthMM": 251.00276692708334,
-      "heightMM": 119.99680989583332
+      "heightMM": 107.99960937499999
     },
     {
       "name": "F-brief-1",
       "widthMM": 80.33411458333333,
-      "heightMM": 88.73876953125
+      "heightMM": 93.38138020833333
     },
     {
       "name": "F-brief-2",
       "widthMM": 80.33411458333333,
-      "heightMM": 88.73876953125
+      "heightMM": 93.38138020833333
     },
     {
       "name": "F-brief-3",
       "widthMM": 80.33824869791665,
-      "heightMM": 88.73876953125
+      "heightMM": 93.38138020833333
     },
     {
       "name": "F-brief-4",
       "widthMM": 80.33411458333333,
-      "heightMM": 88.74290364583334
+      "heightMM": 88.09798177083333
     },
     {
       "name": "F-brief-5",
       "widthMM": 80.33411458333333,
-      "heightMM": 88.74290364583334
+      "heightMM": 88.09798177083333
     },
     {
       "name": "F-surveillance",
       "widthMM": 80.33824869791665,
-      "heightMM": 88.74290364583334
+      "heightMM": 88.09798177083333
+    },
+    {
+      "name": "F-footer",
+      "widthMM": 251.00276692708334,
+      "heightMM": 7.99951171875
     },
     {
       "name": "B-masthead",
@@ -142,13 +254,13 @@
     },
     {
       "name": "B-main",
-      "widthMM": 165.66637369791667,
-      "heightMM": 217.99599609375
+      "widthMM": 123.00231119791665,
+      "heightMM": 161.9994140625
     },
     {
       "name": "B-support",
-      "widthMM": 80.33824869791665,
-      "heightMM": 217.99599609375
+      "widthMM": 123.00231119791665,
+      "heightMM": 161.9994140625
     },
     {
       "name": "B-section-1",
@@ -158,12 +270,12 @@
     {
       "name": "B-section-2",
       "widthMM": 80.33411458333333,
-      "heightMM": 66.23678385416666
+      "heightMM": 55.38059895833333
     },
     {
       "name": "B-section-3",
       "widthMM": 80.33824869791665,
-      "heightMM": 66.23678385416666
+      "heightMM": 55.38059895833333
     },
     {
       "name": "B-section-4",
@@ -182,8 +294,15 @@
     }
   ],
   "positive_checks": [
-    "all source paragraphs/titles/table cells preserved",
-    "plain-text source credits and AI disclosures",
+    "selected source paragraphs/titles/table cells standardized with shared dictionaries",
+    "plain-text source credits; exact requested image caption omitted only in print",
+    "study reserved and sourced; empty when ineligible",
+    "large standalone week with year stacked centered; side date",
+    "exact centered summary with separator after opening",
+    "all references labelled المصدر exactly once; saved image alt/provenance and other captions preserved",
+    "justified prose with natural final lines",
+    "aligned main separators",
+    "both page numbers and exact labels/disclaimer",
     "three final selected articles",
     "shared six-column edges",
     "no module/leaf overlap",
@@ -206,6 +325,36 @@
     "missing article paragraph",
     "missing surveillance",
     "overlapping leaf copy",
+    "off-center week",
+    "unstacked week/year",
+    "small week number",
+    "uncentered year",
+    "non-standalone year",
+    "missing summary rule",
+    "uncentered summary",
+    "incorrect summary wording",
+    "unlabelled article source",
+    "unlabelled highlight source",
+    "unlabelled study source",
+    "duplicated inline advice label",
+    "removed image label reintroduced",
+    "changed saved image alt",
+    "unequal main rules",
+    "unjustified body",
+    "stretched final line",
+    "missing page number",
+    "duplicate date year",
+    "duplicate masthead date",
+    "duplicate issue strip",
+    "old surveillance label",
+    "missing knowledge title",
+    "old number label",
+    "wrong disclaimer",
+    "missing sourced study body",
+    "missing study credit",
+    "missing study provenance",
+    "duplicate study highlight",
+    "duplicate study article",
     "missing image",
     "broken Arsenica",
     "broken Thmanyah",
@@ -213,13 +362,17 @@
   ],
   "source_sha256": {
     "deployment/print-weekly/issue.json": "1f3b2419267b5ab487c6aa91df5cb2fe84bc96f5f898e2c5bb5176b9fca10792",
-    "deployment/print-weekly/prototype.html": "88cea48df2c445badc67005558c701fa8818ff86c5255a8bc0246202c0bbfe88",
+    "deployment/print-weekly/prototype.html": "b76198b8047ff91e4fcff79c9981feab3401c2c4317bfb581b4a0b66ccc3964a",
+    "tests/newsletter/check_print_weekly.py": "c2a2cadc0859acf691d35d30c454a484d0cc509bd70b4b6c49cd3bb6327fde40",
+    "backend/newsletter/editorial.py": "cb6424d2e67a710dac7b64eb7f3f6c0eaaabf8cb603234eb7f2197c34d0b02f6",
+    "backend/newsletter/editorial-medical.json": "28793b0d9008b26962aa9a91430f03dc8efdc74655ed32774a66c570877a92e2",
+    "backend/newsletter/editorial-numbers.json": "95747fdbc09b3ac4eff9e21635b2bdfffaa2eb66077e2929ac35bc3c47f8b507",
     "docs/brand/seharadar-logo-horizontal-dark.png": "7208cc57d274d8059435cb5041be45be8e7557c07382d9ab9d66d1c2154c858f",
     "deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf": "f24fd11ba5e758aaab1743628dce187463c75acc4c23fd13517d8805f5ba0918",
     "deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2": "90f7c5b4c796e102eee70e20a9346fe680c8bfe38289932b5e94290d9f150fb7",
     "deployment/print-weekly/assets/article-02.png": "81b75836e903e793ba2d1f5f7342eeed7b94fb0b29c80bbfd677cd2b855f4636",
     "deployment/print-weekly/assets/article-01.png": "19cb071f6ef2a5fe6ae42f2a3ec3a9d6a717b5e0399e9d90c4542aab9193423f",
-    "deployment/print-weekly/assets/article-04.png": "f578f74c00ba23da2a8ff519e3133abf1a4a9db4993c8bec5475e827aa40514b"
+    "deployment/print-weekly/assets/article-10.png": "26b0adec0c52b98a8268928bea7ba83cd71d2df281b7b820f35ac0a563a8d80c"
   },
   "screen_checks": [
     {
@@ -234,20 +387,20 @@
     }
   ],
   "synthetic_lowdpi_check": {
-    "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: اختبار ميتاجينومي سريع يكشف عدوى خفية لدى أطفال العناية المركزة",
+    "name": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
     "width": 20,
     "height": 10,
-    "placedWidthMM": 80.33824869791665,
-    "placedHeightMM": 45.21067708333333,
+    "placedWidthMM": 58.997949218749994,
+    "placedHeightMM": 33.20107421875,
     "fit": "contain",
     "photo": true,
-    "parentWidth": 303.640625,
-    "placedWidth": 303.640625,
-    "placedHeight": 170.875,
-    "dpi": 5.6,
+    "parentWidth": 222.984375,
+    "placedWidth": 222.984375,
+    "placedHeight": 125.484375,
+    "dpi": 7.7,
     "resolution": "replace before press (<150 dpi)"
   },
   "press_ready": false,
   "reason": "Editorial and actual-size physical/duplex approval pending.",
-  "pdf_bytes": 10669600
+  "pdf_bytes": 10269284
 }

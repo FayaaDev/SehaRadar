@@ -32,6 +32,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from newsletter.db import connect
+from newsletter.editorial import load_dictionaries, standardize_text
 from newsletter.monitoring_observations import observe
 from newsletter.preferences import preference_examples
 from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_image_url, validate_post
@@ -280,10 +281,11 @@ def numerical_tokens(text):
     return {re.sub(r"\s+", "", token) for token in re.findall(r"\d+(?:[.,٬٫،]\d+)*(?:\s*[%٪])?", text)}
 
 
-def generate_digest(stories, preferences=None):
+def generate_digest(stories, preferences=None, dictionaries=None):
     """Ask the model to select and summarize; reject anything not grounded in the stories."""
     if not llm_configured():
         raise ServiceError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
+    dictionaries = load_dictionaries() if dictionaries is None else dictionaries
     supplied = [{"id": s["id"], "topic": s["topic"], "headline": s["headline"], "body": s["body"],
                  "jev_prediction": s.get("prediction")}
                 for s in stories]
@@ -305,7 +307,11 @@ def generate_digest(stories, preferences=None):
                             "fidelity/draftable as compatibility aliases for significance only, not factual verification or novelty. "
                             "Historical health-v3 and draftability-v1 retain their original meanings. "
                             "Missing predictions or examples are not negative judgments; omitted examples mean incomplete context. "
-                           "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
+                            "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
+                            "Use editorial_dictionaries for approved terminology and numeric prose conventions only; "
+                            "they are not factual evidence. Expand matching abbreviations using medical.terms. "
+                            "Follow numbers.rules without changing values, dates or identifiers. "
+                            "Exact-copy figure fields below take precedence over formatting conventions. "
                            "Return only a JSON object with: intro (two sentences on the week's main public-health "
                            "themes, at most 450 characters); top_story_ids (1-5 ids of the most important stories); "
                            "outbreaks (0-6 objects for disease outbreaks reported in the stories, each with story_id, "
@@ -314,7 +320,8 @@ def generate_digest(stories, preferences=None):
                            "caption); study (null or an object with story_id of a research story and a plain-language summary "
                            "of at most 320 characters that keeps preliminary or uncertain findings clearly marked)."},
                            {"role": "user", "content": json.dumps({"stories": supplied,
-                            "editorial_preferences": preferences}, ensure_ascii=False)}]})
+                             "editorial_preferences": preferences,
+                             "editorial_dictionaries": dictionaries}, ensure_ascii=False)}]})
             response.raise_for_status()
             digest = DigestInput.model_validate_json(response.json()["choices"][0]["message"]["content"])
     except (httpx.HTTPError, httpx.InvalidURL):
@@ -333,7 +340,9 @@ def generate_digest(stories, preferences=None):
         prose.append((digest.study.summary, texts[digest.study.story_id]))
     if digest.number:
         prose.append((digest.number.caption, texts[digest.number.story_id]))
-    if any(not numerical_tokens(text) <= numerical_tokens(source) for text, source in prose):
+    numeric_conventions = {**dictionaries, "medical": {"terms": {}}} if dictionaries else {}
+    if any(not numerical_tokens(text) <= (numerical_tokens(source)
+            | numerical_tokens(standardize_text(source, numeric_conventions))) for text, source in prose):
         raise ServiceError("Model returned an invalid newsletter; retry or prepare it manually")
     return digest
 
@@ -676,8 +685,13 @@ def build_digest(issued=None, *, system=None):
                             empty = not stories
                             if not stories:
                                 raise ServiceError("No confirmed published Ghost stories in the epidemiological week; nothing to summarize")
+                            try:
+                                dictionaries = load_dictionaries()
+                            except (OSError, ValueError, KeyError, TypeError):
+                                raise ServiceError("Weekly editorial dictionaries are invalid or unreadable; inspect the JSON files") from None
                             inputs = {"stories": stories, "issued": issued.isoformat(), "system": system,
                                       "policy_version": SELECTION_POLICY,
+                                      "editorial_dictionaries": dictionaries,
                                       "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff, use_memory=True,
                                           exclude_story_ids=[s["id"] for s in stories])}
@@ -689,7 +703,8 @@ def build_digest(issued=None, *, system=None):
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
-                    highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"]) if llm_configured()
+                    highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"],
+                                                  inputs.get("editorial_dictionaries", {})) if llm_configured()
                                   else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
                                                    top_story_ids=[s["id"] for s in stories[:5]]))
                     title, body = render_digest(stories, highlights,

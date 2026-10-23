@@ -6,6 +6,8 @@
 
 This document is the monitoring product/contracts authority; `.beads/` owns tasks, dependencies and verification evidence. No separate planning document is required. The complete authoritative checkout document, including user edits and the appended inventory, was restored byte-for-byte in this worktree before these revisions. The dated inventory remains unchanged as source evidence; the owner decisions and Shared integration contracts below supersede its outstanding-decision notes, not its evidence or verification limits.
 
+This document is the monitoring product/contracts authority; `.beads/` owns tasks, dependencies and verification evidence. No separate planning document is required. This revision updates the plan only.
+
 The first release is a **read-only operations dashboard**, used by the owner alone, with one access level and an English-only interface. It records failures across the application and sends selective, immediate Telegram alerts.
 
 Retries, source controls, reassessment requests, decision overrides, and article mutations are outside the first release. Ghost remains the editorial CMS.

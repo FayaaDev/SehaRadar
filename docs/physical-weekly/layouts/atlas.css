@@ -1,0 +1,87 @@
+/* THE WEEKLY ATLAS: asymmetric editorial spread, saved Arabic copy only.
+   Six structural units: (251 - 25) / 6 mm; two-unit rail / four-unit feature.
+   Front budget: 44 + 162 + 175 + 8 + 3*5 = 404mm.
+   Back budget: 24 + 362 + 8 + 2*5 = 404mm.
+   Visible overflow is intentional during review; fit needs actual-size rendering. */
+@page { size: 279mm 432mm; margin: 0; }
+* { box-sizing: border-box; }
+:root { --night: #03121c; --sweep: #0d5075; --radar: #45d2e7; --pulse: #a6e7f7; color: var(--night); background: white; font-family: "Print Digits", "Print Text"; font-weight: 600; font-synthesis: none; }
+body { margin: 0; }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3 { font-weight: 600; text-wrap: balance; }
+p { font-size: 12.5pt; line-height: 1.5; text-align: justify; text-align-last: start; }
+bdi { unicode-bidi: isolate; }
+.sheet { width: 279mm; height: 432mm; padding: 14mm; display: grid; gap: 5mm; background: white; break-after: page; }
+.sheet:last-child { break-after: auto; }
+.front { grid-template-rows: 44mm 162mm 175mm 8mm; }
+.back { grid-template-rows: 24mm 362mm 8mm; }
+[data-slot], .front-spread, .back-spread, .briefs, .brief-grid, .article-stack, .summary-rail, .knowledge-rail { min-width: 0; }
+[data-slot], figure { break-inside: avoid; }
+.masthead { display: grid; grid-template-columns: 110mm 1fr 42mm; grid-template-rows: 24mm 15mm; column-gap: 5mm; border-bottom: .8mm solid var(--night); align-content: start; }
+.logo { width: 99mm; height: auto; display: block; }
+.masthead .logo { grid-column: 1; grid-row: 1 / 3; align-self: center; box-sizing: content-box; padding: 2mm 5.5mm; background: var(--night); }
+.masthead h1 { grid-column: 2; grid-row: 1; align-self: center; font-size: 23pt; line-height: 1.3; }
+.week-banner { grid-column: 3; grid-row: 1 / 3; text-align: center; border-inline-start: .7mm solid var(--radar); }
+.week-number { font-size: 64pt; line-height: 1.1; color: var(--sweep); }
+.week-year { font-size: 15pt; line-height: 1.4; }
+.masthead .date-range { grid-column: 2; grid-row: 2; align-self: center; text-align: start; font-size: 12pt; }
+.front-spread { display: grid; grid-template-columns: 80.333mm 165.667mm; gap: 5mm; }
+.summary-rail { border-top: 1.4mm solid var(--radar); padding-top: 3mm; padding-inline-end: 5mm; border-inline-end: .2mm solid var(--sweep); }
+.summary-title { font-size: 20pt; line-height: 1.4; margin-bottom: 3mm; color: var(--sweep); }
+.opening { margin-bottom: 6mm; }
+.opening p { font-size: 13pt; line-height: 1.55; }
+.surveillance { border-top: .3mm solid var(--night); padding-top: 3mm; }
+.surveillance h3 { font-size: 17pt; margin-bottom: 2mm; }
+table { width: 100%; border-collapse: collapse; font-size: 12pt; line-height: 1.35; }
+th { text-align: start; background: var(--pulse); }
+th, td { padding: 1mm .7mm; vertical-align: top; border-bottom: .15mm solid var(--sweep); }
+.lead { display: flow-root; }
+.lead h2 { font-size: 27pt; line-height: 1.3; margin-bottom: 5mm; }
+.lead figure { width: 85mm; float: left; margin: 0 5mm 3mm 0; }
+.photo { display: block; width: 100%; height: auto; object-fit: contain; }
+figcaption { font-size: 9pt; line-height: 1.4; color: var(--sweep); margin-top: 1.5mm; }
+.copy p + p { margin-top: 2mm; }
+.source { display: block; color: var(--sweep); font-size: 9pt; line-height: 1.4; margin-top: 2mm; overflow-wrap: anywhere; }
+.briefs { border-top: .8mm solid var(--night); padding-top: 3mm; }
+.section-title { font-size: 20pt; line-height: 1.3; color: var(--sweep); margin-bottom: 4mm; }
+.brief-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5mm; align-items: start; }
+.brief { grid-column: span 2; }
+.brief:nth-child(n+4) { grid-column: span 3; border-top: .35mm solid var(--radar); padding-top: 3mm; }
+.brief h3 { font-size: 15.5pt; line-height: 1.35; margin-bottom: 2mm; }
+.brief p { line-height: 1.45; }
+.back-head { display: flex; justify-content: space-between; align-items: center; border-top: 1.4mm solid var(--radar); border-bottom: .4mm solid var(--night); }
+.back-head h2 { font-size: 28pt; line-height: 1.3; }
+.back-head p { font-size: 12pt; text-align: start; }
+.back-spread { display: grid; grid-template-columns: 165.667mm 80.333mm; gap: 5mm; }
+.article-stack { display: grid; grid-template-rows: auto 1fr; gap: 8mm; align-content: start; }
+.back-main, .back-support { display: flow-root; }
+.back-main h2 { font-size: 29pt; line-height: 1.3; margin-bottom: 5mm; }
+.back-main figure { width: 94mm; float: right; margin: 0 0 3mm 5mm; }
+.back-support { border-top: .8mm solid var(--night); padding-top: 5mm; }
+.back-support h2 { font-size: 24pt; line-height: 1.35; margin-bottom: 4mm; }
+.back-support figure { width: 74mm; float: left; margin: 0 5mm 3mm 0; }
+.knowledge-rail { border-inline-start: .35mm solid var(--sweep); padding-inline-start: 5mm; }
+.knowledge-rail > .section-title { font-size: 25pt; margin-bottom: 5mm; }
+.knowledge-item + .knowledge-item { margin-top: 5mm; padding-top: 3mm; border-top: .2mm solid var(--sweep); }
+.knowledge-item h3 { font-size: 17pt; line-height: 1.4; margin-bottom: 2mm; color: var(--sweep); }
+.knowledge-item.number { border-top: 1.4mm solid var(--radar); padding-top: 3mm; }
+.number bdi { font-size: 36pt; line-height: 1.25; color: var(--sweep); }
+.knowledge-item.history { border-top: .7mm solid var(--night); }
+.footer { display: flex; gap: 5mm; border-top: .3mm solid var(--night); padding-top: 2mm; align-items: start; }
+.footer p { font-size: 9pt; line-height: 1.4; }
+.page-number { margin-inline-start: auto; white-space: nowrap; color: var(--sweep); }
+.review-note { max-width: 251mm; margin: 6mm auto; padding: 5mm; border-bottom: 1px solid var(--sweep); }
+@media screen {
+  body { background: #e6eef4; padding: 0 12px 24px; }
+  .preview { width: 279mm; margin: auto; }
+  .sheet { margin-bottom: 8mm; }
+}
+@media screen and (max-width: 1100px) { .preview { zoom: .7; } }
+@media screen and (max-width: 780px) { .preview { zoom: .5; } }
+@media screen and (max-width: 560px) { .preview { zoom: .32; } }
+@media screen and (max-width: 360px) { .preview { zoom: .27; } }
+@media print {
+  .review-note { display: none; }
+  .preview { width: auto; margin: 0; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

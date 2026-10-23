@@ -1,0 +1,42 @@
+# Independent physical-weekly verification; no shared smoke services or volumes.
+name: epinews-physical-smoke
+services:
+  print-weekly:
+    image: epinews-physical-smoke-print:local
+    build:
+      context: ../..
+      dockerfile: deployment/print-weekly/Dockerfile
+    network_mode: none
+    shm_size: 1gb
+    volumes:
+      - ../../deployment/print-weekly:/repo/deployment/print-weekly:ro
+      - ../../backend/newsletter:/repo/backend/newsletter:ro
+      - ../../deployment/smoke-branding/fonts:/repo/deployment/smoke-branding/fonts:ro
+      - ../../docs/brand:/repo/docs/brand:ro
+      - ../../docs/MoHweek.jpeg:/repo/docs/MoHweek.jpeg:ro
+      - ../../tests/newsletter/check_print_weekly.py:/repo/tests/newsletter/check_print_weekly.py:ro
+      - ../../docs/physical-weekly:/output
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: physical
+      POSTGRES_PASSWORD: physical-isolated-test
+      POSTGRES_DB: physical
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U physical -d physical]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  editorial-check:
+    image: epinews-physical-smoke-editorial:local
+    build:
+      context: ../..
+      target: backend
+    environment:
+      TEST_DATABASE_URL: postgresql://physical:physical-isolated-test@database:5432/physical
+      PYTHONPATH: /app:/checks
+    volumes:
+      - ../../tests/newsletter:/checks:ro
+    command: [python, -m, unittest, -v, test_editorial, test_digest]

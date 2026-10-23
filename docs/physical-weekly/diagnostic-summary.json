@@ -1,0 +1,572 @@
+{
+  "validation_errors": [],
+  "images": [
+    {
+      "element": "img.logo",
+      "alt": "رادار صحة",
+      "intrinsic_px": [
+        734,
+        235
+      ],
+      "placed_mm": [
+        99,
+        31.69
+      ],
+      "fit": "fill",
+      "background": "rgb(3, 18, 28)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: CDC ترسل خبيراً لدعم احتواء تفشي الحصبة في بنسلفانيا",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        123,
+        69.22
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: إنجلترا تخصص 140 مليون جنيه إسترليني لتعزيز الرعاية العاجلة قبل الشتاء",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        49.2,
+        27.69
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    {
+      "element": "img.photo",
+      "alt": "رسم توضيحي مولّد بالذكاء الاصطناعي: 705 مريض فقط يستخدمون حقن إنقاص الوزن عبر NHS في اسكتلندا",
+      "intrinsic_px": [
+        1672,
+        941
+      ],
+      "placed_mm": [
+        59,
+        33.2
+      ],
+      "fit": "contain",
+      "background": "rgba(0, 0, 0, 0)"
+    }
+  ],
+  "logo_dark_bytes_verified": true,
+  "used_fonts_custom": {
+    "thmanyah sans": true,
+    "Arsenica Arabic Antiqua Trial DemiBd": true
+  },
+  "sheets": [
+    {
+      "side": "front",
+      "safe_bottom_mm": 418,
+      "grids": [
+        {
+          "element": "section.sheet.front",
+          "box_mm": {
+            "left": 0,
+            "top": 0,
+            "right": 279,
+            "bottom": 432,
+            "width": 279,
+            "height": 432
+          },
+          "rows_mm": [
+            44,
+            9,
+            19,
+            108,
+            201,
+            8
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 3
+        },
+        {
+          "element": "article.lead",
+          "box_mm": {
+            "left": 14,
+            "top": 94.99,
+            "right": 265,
+            "bottom": 202.99,
+            "width": 251,
+            "height": 108
+          },
+          "rows_mm": [
+            26.6,
+            75.41
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 4
+        },
+        {
+          "element": "section.headlines.sixcol",
+          "box_mm": {
+            "left": 14,
+            "top": 205.98,
+            "right": 265,
+            "bottom": 406.98,
+            "width": 251,
+            "height": 201
+          },
+          "rows_mm": [
+            10,
+            93.38,
+            88.1
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 3
+        }
+      ],
+      "slots": [
+        {
+          "slot": "F-masthead",
+          "box_mm": {
+            "left": 14,
+            "top": 14,
+            "right": 265,
+            "bottom": 58,
+            "width": 251,
+            "height": 44
+          },
+          "content_bottom_mm": 55.12,
+          "needed_height_mm": 41.12,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 2.88,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-summary",
+          "box_mm": {
+            "left": 14,
+            "top": 60.99,
+            "right": 265,
+            "bottom": 69.99,
+            "width": 251,
+            "height": 9
+          },
+          "content_bottom_mm": 69.46,
+          "needed_height_mm": 8.47,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.53,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-opening",
+          "box_mm": {
+            "left": 14,
+            "top": 72.99,
+            "right": 265,
+            "bottom": 91.99,
+            "width": 251,
+            "height": 19
+          },
+          "content_bottom_mm": 91.45,
+          "needed_height_mm": 18.46,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.54,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-lead",
+          "box_mm": {
+            "left": 14,
+            "top": 94.99,
+            "right": 265,
+            "bottom": 202.99,
+            "width": 251,
+            "height": 108
+          },
+          "content_bottom_mm": 196.8,
+          "needed_height_mm": 101.81,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.18,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-brief-1",
+          "box_mm": {
+            "left": 184.67,
+            "top": 222.5,
+            "right": 265,
+            "bottom": 315.88,
+            "width": 80.33,
+            "height": 93.38
+          },
+          "content_bottom_mm": 296.64,
+          "needed_height_mm": 74.13,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 19.25,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-brief-2",
+          "box_mm": {
+            "left": 99.33,
+            "top": 222.5,
+            "right": 179.67,
+            "bottom": 315.88,
+            "width": 80.33,
+            "height": 93.38
+          },
+          "content_bottom_mm": 302.94,
+          "needed_height_mm": 80.44,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 12.94,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-brief-3",
+          "box_mm": {
+            "left": 14,
+            "top": 222.5,
+            "right": 94.34,
+            "bottom": 315.88,
+            "width": 80.34,
+            "height": 93.38
+          },
+          "content_bottom_mm": 310.84,
+          "needed_height_mm": 88.34,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 5.04,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-brief-4",
+          "box_mm": {
+            "left": 184.67,
+            "top": 318.88,
+            "right": 265,
+            "bottom": 406.98,
+            "width": 80.33,
+            "height": 88.1
+          },
+          "content_bottom_mm": 400.12,
+          "needed_height_mm": 81.24,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.86,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-brief-5",
+          "box_mm": {
+            "left": 99.33,
+            "top": 318.88,
+            "right": 179.67,
+            "bottom": 406.98,
+            "width": 80.33,
+            "height": 88.1
+          },
+          "content_bottom_mm": 406.42,
+          "needed_height_mm": 87.54,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.56,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-surveillance",
+          "box_mm": {
+            "left": 14,
+            "top": 318.88,
+            "right": 94.34,
+            "bottom": 406.98,
+            "width": 80.34,
+            "height": 88.1
+          },
+          "content_bottom_mm": 398.69,
+          "needed_height_mm": 79.81,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 8.29,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "F-footer",
+          "box_mm": {
+            "left": 14,
+            "top": 409.98,
+            "right": 265,
+            "bottom": 417.98,
+            "width": 251,
+            "height": 8
+          },
+          "content_bottom_mm": 416.74,
+          "needed_height_mm": 6.76,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 1.24,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        }
+      ]
+    },
+    {
+      "side": "back",
+      "safe_bottom_mm": 418,
+      "grids": [
+        {
+          "element": "section.sheet.back",
+          "box_mm": {
+            "left": 0,
+            "top": 0,
+            "right": 279,
+            "bottom": 432,
+            "width": 279,
+            "height": 432
+          },
+          "rows_mm": [
+            18,
+            162,
+            198,
+            8
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 6
+        },
+        {
+          "element": "section.knowledge.sixcol",
+          "box_mm": {
+            "left": 14,
+            "top": 205.99,
+            "right": 265,
+            "bottom": 403.99,
+            "width": 251,
+            "height": 198
+          },
+          "rows_mm": [
+            10,
+            55.38,
+            119.1
+          ],
+          "columns_mm": [
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67,
+            37.67
+          ],
+          "row_gap_mm": 5
+        }
+      ],
+      "slots": [
+        {
+          "slot": "B-masthead",
+          "box_mm": {
+            "left": 14,
+            "top": 14,
+            "right": 265,
+            "bottom": 32,
+            "width": 251,
+            "height": 18
+          },
+          "content_bottom_mm": 25.38,
+          "needed_height_mm": 11.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 6.62,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-main",
+          "box_mm": {
+            "left": 142,
+            "top": 38,
+            "right": 265,
+            "bottom": 200,
+            "width": 123,
+            "height": 162
+          },
+          "content_bottom_mm": 199.28,
+          "needed_height_mm": 161.28,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0.72,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-support",
+          "box_mm": {
+            "left": 14,
+            "top": 38,
+            "right": 137,
+            "bottom": 200,
+            "width": 123,
+            "height": 162
+          },
+          "content_bottom_mm": 171.19,
+          "needed_height_mm": 133.19,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 28.81,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-section-1",
+          "box_mm": {
+            "left": 184.67,
+            "top": 224.52,
+            "right": 265,
+            "bottom": 271.22,
+            "width": 80.33,
+            "height": 46.71
+          },
+          "content_bottom_mm": 268.23,
+          "needed_height_mm": 43.71,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-section-2",
+          "box_mm": {
+            "left": 99.33,
+            "top": 224.52,
+            "right": 179.67,
+            "bottom": 279.9,
+            "width": 80.33,
+            "height": 55.38
+          },
+          "content_bottom_mm": 271.05,
+          "needed_height_mm": 46.53,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 8.85,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-section-3",
+          "box_mm": {
+            "left": 14,
+            "top": 224.52,
+            "right": 94.34,
+            "bottom": 279.9,
+            "width": 80.34,
+            "height": 55.38
+          },
+          "content_bottom_mm": 279.9,
+          "needed_height_mm": 55.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 0,
+          "overflow_top_mm": 0.26,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-section-4",
+          "box_mm": {
+            "left": 142,
+            "top": 284.89,
+            "right": 265,
+            "bottom": 346.27,
+            "width": 123,
+            "height": 61.38
+          },
+          "content_bottom_mm": 343.27,
+          "needed_height_mm": 58.38,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-section-5",
+          "box_mm": {
+            "left": 14,
+            "top": 284.89,
+            "right": 137,
+            "bottom": 331.6,
+            "width": 123,
+            "height": 46.71
+          },
+          "content_bottom_mm": 328.6,
+          "needed_height_mm": 43.71,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 3,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        },
+        {
+          "slot": "B-footer",
+          "box_mm": {
+            "left": 14,
+            "top": 409.99,
+            "right": 265,
+            "bottom": 417.99,
+            "width": 251,
+            "height": 8
+          },
+          "content_bottom_mm": 416.75,
+          "needed_height_mm": 6.76,
+          "overflow_bottom_mm": 0,
+          "unused_bottom_mm": 1.24,
+          "overflow_top_mm": 0,
+          "overflow_left_mm": 0,
+          "overflow_right_mm": 0
+        }
+      ]
+    }
+  ]
+}
