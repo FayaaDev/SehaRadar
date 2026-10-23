@@ -2,14 +2,19 @@
 
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
+from time import monotonic
 from unittest.mock import patch
 from uuid import uuid4
 
 import httpx2
+from fastapi.testclient import TestClient
 
 from newsletter import assessment, source_assessment as a, worker
-from newsletter.db import connect, initialize
+from newsletter.app import app
+from newsletter.db import connect, initialize, preparation_failures, record_event
 from newsletter.digest import local_today
 from newsletter.services import ServiceError, StoryInput
 import test_source_assessment as core
@@ -144,21 +149,104 @@ class SourceWorkerTests(unittest.TestCase):
             self.assertEqual(self.saved(db, job)["attempts"], 0)
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_source_assessments").fetchone()["n"], 0)
 
-    def test_capture_failures_back_off_independently_without_retirement(self):
+    def test_capture_failures_retire_after_one_retry_without_spending_generation(self):
         with connect() as db:
             job = self.new_job(db, article=True)
-        delays = []
-        with patch("newsletter.worker.render_page", side_effect=ServiceError("Capture unavailable")):
-            for _ in range(10):
+        with patch("newsletter.worker.render_page", side_effect=ServiceError("Capture unavailable")) as render:
+            for expected in ("failed", "retired"):
                 self.assertTrue(worker.process_one(job["id"]))
                 with connect() as db:
                     saved = self.saved(db, job)
-                    self.assertEqual((saved["status"], saved["attempts"]), ("failed", 0))
+                    self.assertEqual((saved["status"], saved["attempts"]), (expected, 0))
+                    self.assertEqual(saved["error"], "Capture unavailable")
                     delay = db.execute("SELECT extract(epoch FROM available_at-clock_timestamp()) AS delay FROM newsletter_jobs WHERE id=%s", (job["id"],)).fetchone()["delay"]
-                    delays.append(float(delay))
+                    if expected == "failed":
+                        self.assertTrue(25 < delay <= 30)
                     self.expedite(db, job)
-        self.assertGreater(delays[1], delays[0])
-        self.assertTrue(3590 < delays[-1] <= 3600)
+            self.assertFalse(worker.process_one(job["id"]))
+            self.assertEqual(render.call_count, 2)
+        initialize()
+        with connect() as db:
+            self.assertEqual((self.saved(db, job)["status"], self.saved(db, job)["attempts"]), ("retired", 0))
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s AND event='generation_retired'", (job["id"],)).fetchone()["n"], 1)
+        self.generate.assert_not_called()
+
+    def test_missing_and_future_dates_retire_without_refetch_or_fabrication(self):
+        for published in (None, local_today() + timedelta(days=1)):
+            with self.subTest(published=published), connect() as db:
+                job = self.new_job(db, article=True)
+                page = {"text": "Saved source", "url": job["source_url"], "title": "Title",
+                        "source_published_at": published}
+                with patch("newsletter.worker.render_page", return_value=page) as render:
+                    for status in ("failed", "retired"):
+                        self.assertTrue(worker.process_one(job["id"]))
+                        saved = self.saved(db, job)
+                        self.assertEqual((saved["status"], saved["attempts"]), (status, 0))
+                        self.assertEqual(saved["source_published_at"], published)
+                        self.assertEqual(saved["raw_content"], page["text"])
+                        self.assertIsNotNone(saved["article_captured_at"])
+                        self.expedite(db, job)
+                    self.assertFalse(worker.process_one(job["id"]))
+                    render.assert_called_once()
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_source_assessments WHERE job_id=%s", (job["id"],)).fetchone()["n"], 0)
+        self.generate.assert_not_called()
+
+    def test_historical_failures_retire_before_fetch_and_cannot_be_operator_retried(self):
+        api = TestClient(app)
+        for status in ("pending", "failed"):
+            with self.subTest(status=status), connect() as db:
+                job = self.new_job(db, article=True)
+                db.execute("UPDATE newsletter_jobs SET status=%s,error='Capture unavailable' WHERE id=%s", (status, job["id"]))
+                for _ in range(3):
+                    record_event(db, job["id"], "generation_failed", attempt=0, detail="generation_error")
+                original = self.saved(db, job)
+                self.assertEqual(api.post(f"/api/jobs/{job['id']}/retry").status_code, 409)
+                with patch("newsletter.worker.render_page", side_effect=AssertionError("extra fetch")):
+                    self.assertTrue(worker.process_one(job["id"]))
+                    self.assertFalse(worker.process_one(job["id"]))
+                saved = self.saved(db, job)
+                self.assertEqual(saved, {**original, "status": "retired"})
+                self.assertEqual(preparation_failures(db, job["id"]), 3)
+                self.assertEqual(api.post(f"/api/jobs/{job['id']}/retry").status_code, 409)
+                self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s AND event='generation_retired'", (job["id"],)).fetchone()["n"], 1)
+        self.generate.assert_not_called()
+
+    def test_successful_preparation_does_not_spend_generation_retry_budget(self):
+        with connect() as db:
+            job = self.new_job(db, article=True)
+        page = {"text": "Saved source", "url": job["source_url"], "title": "Title",
+                "source_published_at": local_today()}
+        with patch("newsletter.worker.render_page", side_effect=[ServiceError("Temporary capture failure"), page]):
+            self.assertTrue(worker.process_one(job["id"]))
+            with connect() as db:
+                self.expedite(db, job)
+            self.assertTrue(worker.process_one(job["id"]))
+        with connect() as db:
+            a.finish_assessment(db, a.claim_assessment(db), core.result())
+        self.generate.side_effect = ServiceError("Generation unavailable")
+        for attempt, status in ((1, "failed"), (2, "retired")):
+            with connect() as db:
+                self.expedite(db, job)
+            self.assertTrue(worker.process_one(job["id"]))
+            with connect() as db:
+                saved = self.saved(db, job)
+                self.assertEqual((saved["attempts"], saved["status"]), (attempt, status))
+                self.assertEqual(preparation_failures(db, job["id"]), 1)
+        self.assertEqual(self.generate.call_count, 2)
+
+    def test_invalid_assessment_configuration_waits_without_spending_preparation_budget(self):
+        with connect() as db:
+            job = self.new_job(db)
+        with patch("newsletter.source_assessment.configured_model", return_value=None):
+            for _ in range(4):
+                self.assertTrue(worker.process_one(job["id"]))
+                with connect() as db:
+                    self.assertEqual((self.saved(db, job)["status"], self.saved(db, job)["attempts"]), ("pending", 0))
+                    self.assertEqual(preparation_failures(db, job["id"]), 0)
+                    self.expedite(db, job)
+        self.assertTrue(worker.process_one(job["id"]))
+        with connect() as db:
+            self.assertIsNotNone(a.status(db, job["id"])["id"])
         self.generate.assert_not_called()
 
     def test_assessment_failures_and_terminal_uncertainty_do_not_spend_generation(self):
@@ -355,13 +443,101 @@ class SourceWorkerTests(unittest.TestCase):
             self.assertEqual(self.saved(db, job)["attempts"], 0)
         self.generate.assert_not_called()
 
-    def test_expired_source_capture_claim_does_not_spend_generation_attempt(self):
+    def test_expired_source_capture_claims_retire_once_without_spending_generation(self):
         with connect() as db:
             job = self.new_job(db)
-            db.execute("""UPDATE newsletter_jobs SET status='processing',claim_token=%s,
+            for status in ("failed", "retired"):
+                db.execute("""UPDATE newsletter_jobs SET status='processing',claim_token=%s,
+                    lease_until=clock_timestamp()-interval '1 second' WHERE id=%s""", (uuid4(), job["id"]))
+                before = self.saved(db, job)
+                self.assertEqual(TestClient(app).post(f"/api/jobs/{job['id']}/retry").status_code, 409)
+                self.assertEqual(self.saved(db, job), before)
+                worker.recover_claims(db)
+                self.assertEqual((self.saved(db, job)["status"], self.saved(db, job)["attempts"]), (status, 0))
+                worker.recover_claims(db)
+            events = db.execute("SELECT event FROM newsletter_events WHERE job_id=%s ORDER BY id", (job["id"],)).fetchall()
+            self.assertEqual([row["event"] for row in events], ["generation_failed", "generation_retired"])
+
+    def test_late_capture_outcomes_cannot_spend_budget_or_overwrite_recovered_claim(self):
+        for fails in (False, True):
+            with self.subTest(fails=fails), connect() as db:
+                job = self.new_job(db, article=True)
+                def late_capture(*args):
+                    db.execute("UPDATE newsletter_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s", (job["id"],))
+                    worker.recover_claims(db)
+                    if fails:
+                        raise ServiceError("Late failure")
+                    return {"text": "Late source", "url": job["source_url"], "title": "Title",
+                            "source_published_at": local_today()}
+                with patch("newsletter.worker.render_page", side_effect=late_capture):
+                    self.assertTrue(worker.process_one(job["id"]))
+                saved = self.saved(db, job)
+                self.assertEqual((saved["status"], saved["attempts"]), ("failed", 0))
+                self.assertEqual(saved["error"], "Worker lease expired")
+                self.assertIsNone(saved["article_captured_at"])
+                self.assertEqual(saved["raw_content"], job["raw_content"])
+                self.assertEqual(preparation_failures(db, job["id"]), 1)
+        self.generate.assert_not_called()
+
+    def test_expired_generation_claim_keeps_its_independent_generation_budget(self):
+        with connect() as db:
+            job, _ = self.ready_job(db)
+            record_event(db, job["id"], "llm_started", attempt=1)
+            db.execute("""UPDATE newsletter_jobs SET status='processing',attempts=1,claim_token=%s,
                 lease_until=clock_timestamp()-interval '1 second' WHERE id=%s""", (uuid4(), job["id"]))
             worker.recover_claims(db)
-            self.assertEqual((self.saved(db, job)["status"], self.saved(db, job)["attempts"]), ("pending", 0))
+            self.assertEqual((self.saved(db, job)["status"], self.saved(db, job)["attempts"]), ("pending", 1))
+            self.assertEqual(preparation_failures(db, job["id"]), 0)
+
+    def test_preparation_lease_expiring_during_settlement_cannot_record_failure(self):
+        with connect() as db:
+            job = self.new_job(db)
+            token = uuid4()
+            db.execute("""UPDATE newsletter_jobs SET status='processing',claim_token=%s,
+                lease_until=clock_timestamp()+interval '5 minutes' WHERE id=%s""", (token, job["id"]))
+            def expire(db, job_id):
+                db.execute("UPDATE newsletter_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s", (job_id,))
+                return 0
+            with db.transaction(), patch("newsletter.worker.preparation_failures", side_effect=expire):
+                worker.fail_preparation(db, job, token, "Late failure")
+            self.assertEqual(self.saved(db, job)["status"], "processing")
+            self.assertEqual(preparation_failures(db, job["id"]), 0)
+            worker.recover_claims(db)
+            self.assertEqual(self.saved(db, job)["error"], "Worker lease expired")
+            self.assertEqual(preparation_failures(db, job["id"]), 1)
+
+    def test_claim_lease_starts_after_advisory_wait_and_previous_llm_event(self):
+        with connect() as db:
+            job = self.new_job(db, article=True)
+            db.execute("UPDATE newsletter_jobs SET attempts=1 WHERE id=%s", (job["id"],))
+        connected = Event()
+        pids = []
+        def worker_connection():
+            db = connect()
+            pids.append(db.info.backend_pid)
+            connected.set()
+            return db
+        def capture(*args):
+            with connect() as db:
+                after_previous = db.execute("""SELECT lease_until > (SELECT max(created_at)
+                    FROM newsletter_events WHERE job_id=%s AND event='llm_started') + interval '5 minutes'
+                    AS after_previous FROM newsletter_jobs WHERE id=%s""", (job["id"], job["id"])).fetchone()["after_previous"]
+                self.assertTrue(after_previous)
+            raise ServiceError("Capture unavailable")
+        with ThreadPoolExecutor(max_workers=1) as pool, connect() as blocker, connect() as observer, \
+                patch("newsletter.worker.connect", side_effect=worker_connection), \
+                patch("newsletter.worker.render_page", side_effect=capture):
+            with blocker.transaction():
+                blocker.execute("SELECT pg_advisory_xact_lock(710301)")
+                pending = pool.submit(worker.process_one, job["id"])
+                self.assertTrue(connected.wait(5))
+                deadline = monotonic() + 5
+                while blocker.info.backend_pid not in observer.execute("SELECT pg_blocking_pids(%s) AS pids", (pids[0],)).fetchone()["pids"]:
+                    if monotonic() > deadline:
+                        self.fail("Worker did not wait for the claim lock")
+                    Event().wait(.01)
+                record_event(observer, job["id"], "llm_started", attempt=1)
+            self.assertTrue(pending.result(timeout=5))
 
     def test_old_automatic_queue_stops_but_explicit_historical_request_can_run(self):
         with connect() as db:

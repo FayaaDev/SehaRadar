@@ -80,6 +80,18 @@ use separate capped backoff and never spend generation attempts. Jev
 `source-editorial-v1` replaces the health classifier; optional embedding
 configuration is retained.
 
+**Bounded source preparation — source-only, 2026-10-23:** extraction and
+missing/future-publication-date failures under `source-editorial-v1` allow one
+retry after 30 seconds, then retire on the second failure. Expired preparation
+claims consume the same budget. Generation attempts and Jev provider/uncertainty
+budgets remain independent; waiting for model configuration or a Jev decision
+does not consume preparation failures. Saved attempt-zero `generation_failed`
+events count toward the limit; already-exhausted jobs retire when next claimed,
+before another fetch. New failures use canonical detail `source_preparation`.
+Retirement preserves source evidence, errors and history. Generic retry cannot
+reset this budget or clear an unsettled source-policy processing claim. This
+fix requires separate production rollout approval.
+
 **Complete classifier configuration retirement — user-authorized:**
 `RELEVANCE_FILTER_URL`, `RELEVANCE_FILTER_API_KEY`, `RELEVANCE_SKIP_CONFIDENCE`
 and `CLASSIFY_API_KEY` must be absent from active Compose and production environment
