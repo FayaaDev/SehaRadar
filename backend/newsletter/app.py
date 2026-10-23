@@ -12,7 +12,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
 
-from newsletter.db import ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS, connect, initialize, record_event
+from newsletter.db import (ACQUISITION_FAILURES, ACQUISITION_POLICY, MAX_GENERATION_ATTEMPTS,
+                           MAX_PREPARATION_FAILURES, connect, initialize, preparation_failures, record_event)
 from newsletter.services import (ServiceError, approval_required, cd_request, llm_configured, public_url,
                                  sync_sources)
 from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timezone, scheduled_weekday
@@ -697,6 +698,11 @@ def retry(job_id: int):
             raise HTTPException(409, "Completed stories cannot be regenerated")
         if job["status"] == "retired" or job["attempts"] >= MAX_GENERATION_ATTEMPTS:
             raise HTTPException(409, "Job generation attempt limit reached; retired jobs cannot be retried")
+        if job["assessment_policy"] == source_assessment.POLICY:
+            if preparation_failures(db, job_id) >= MAX_PREPARATION_FAILURES:
+                raise HTTPException(409, "Source preparation attempt limit reached; retry cannot reset its history")
+            if job["status"] == "processing":
+                raise HTTPException(409, "Source-policy claims must be settled by worker recovery before retry")
         # Retry preserves the recorded policy and never bypasses its assessment gate.
         updated = db.execute("""UPDATE newsletter_jobs SET status='pending',error=NULL,available_at=now(),
             claim_token=NULL,lease_until=NULL WHERE id=%s AND

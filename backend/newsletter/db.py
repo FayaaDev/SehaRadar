@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 
 MAX_GENERATION_ATTEMPTS = 2
+MAX_PREPARATION_FAILURES = 2
 ACQUISITION_POLICY = "telegram-acquisition-v1"
 MAX_ACQUISITION_ATTEMPTS = 3
 ACQUISITION_FAILURES = frozenset(("access_restricted", "browser_session", "no_article",
@@ -27,7 +28,7 @@ Event = Literal[
 EVENTS = frozenset(Event.__args__)
 EVENT_DETAILS = frozenset(("story_retained", "generation_error", "story_save_error",
                            "ghost_error", "ghost_revision_unconfirmed", "ghost_reconciled", "jev_non_draftable",
-                           "assessment_inconclusive", "source_freshness")) | ACQUISITION_FAILURES
+                           "assessment_inconclusive", "source_freshness", "source_preparation")) | ACQUISITION_FAILURES
 
 
 # Public-health topics seeded once on a fresh database; editors own them afterwards.
@@ -66,6 +67,13 @@ def record_event(db, job_id: int, event: Event, *, attempt: int | None = None,
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], autocommit=True,
                            row_factory=dict_row, connect_timeout=10)
+
+
+def preparation_failures(db, job_id):
+    # Attempt-zero failures cover saved history before preparation had its own code.
+    return db.execute("""SELECT count(*) AS n FROM newsletter_events WHERE job_id=%s
+        AND event='generation_failed' AND (attempt=0 OR detail='source_preparation')""",
+        (job_id,)).fetchone()["n"]
 
 
 def activate_assessments(db):
