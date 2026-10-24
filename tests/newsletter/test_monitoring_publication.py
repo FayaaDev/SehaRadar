@@ -31,6 +31,7 @@ class PublicationMonitoringTests(unittest.TestCase):
             "GHOST_API_URL": "http://ghost:2368", "GHOST_PUBLIC_URL": "https://news.test",
             "GHOST_ADMIN_API_KEY": "a" * 24 + ":" + "b" * 64,
             "APP_TOKEN": "", "EPINEWS_REQUIRE_AUTH": "false", "EPINEWS_GHOST_ONLY": "false",
+            "MONITORING_TELEGRAM_ENABLED": "true",
         })
         env.start()
         self.addCleanup(env.stop)
@@ -129,6 +130,29 @@ class PublicationMonitoringTests(unittest.TestCase):
     def records(self, kind):
         return [json.loads(row[0]) for row in self.spool.execute("SELECT payload FROM projections WHERE kind=?", (kind,))]
 
+    def recover(self, incident):
+        sent = []
+        monitor.send_alerts_once(self.spool, now=datetime.now(timezone.utc),
+                          send=lambda text, identity: sent.append(identity) or {"outcome": "sent", "message_id": 1})
+        before = list(self.calls)
+        saved = self.conn.execute("SELECT to_jsonb(p) AS row FROM newsletter_publications p").fetchall()
+        weekly = self.conn.execute("SELECT to_jsonb(d) AS row FROM newsletter_digests d").fetchall()
+        work = monitor._recovery_check(self.spool, db.connect)
+        call = next(work)
+        with self.assertRaises(StopIteration):
+            work.send(call())
+        recovered = next(i for i in self.records("incidents") if i["incident_id"] == incident["incident_id"])
+        self.assertEqual(recovered["lifecycle"], "recovered")
+        self.assertFalse(recovered["uncertain"])
+        self.assertEqual(self.calls, before + ["GET"])
+        self.assertEqual(self.conn.execute("SELECT to_jsonb(p) AS row FROM newsletter_publications p").fetchall(), saved)
+        self.assertEqual(self.conn.execute("SELECT to_jsonb(d) AS row FROM newsletter_digests d").fetchall(), weekly)
+        alerts = [a for a in self.records("alerts") if a["incident_id"] == incident["incident_id"]]
+        self.assertEqual({a["transition"] for a in alerts}, {"open", "recovered"})
+        monitor.send_alerts_once(self.spool, now=datetime.now(timezone.utc),
+                          send=lambda text, identity: sent.append(identity) or {"outcome": "sent", "message_id": 2})
+        self.assertEqual(len(sent), 2)
+
     def test_ambiguous_create_immediately_qualifies_and_exact_readback_reconciles(self):
         publication.process_publication(self.story)
         failed = self.row()
@@ -155,6 +179,7 @@ class PublicationMonitoringTests(unittest.TestCase):
         self.assertFalse(incident["uncertain"])
         # One verified observation is not the monitor's two-success recovery policy.
         self.assertEqual(incident["lifecycle"], "active")
+        self.recover(incident)
 
     def test_absent_readback_keeps_original_uncertainty_without_resend(self):
         self.mode = "timeout-before"
@@ -270,6 +295,7 @@ class PublicationMonitoringTests(unittest.TestCase):
         self.assertEqual(self.calls, ["GET", "GET", "PUT", "GET"])
         self.assertTrue(self.row()["image_completed"])
         self.assertFalse(next(i for i in self.records("incidents") if i["incident_id"] == incident["incident_id"])["uncertain"])
+        self.recover(incident)
 
     def test_absent_image_readback_never_claims_reconciliation_or_resends(self):
         self.prepare_image_put()

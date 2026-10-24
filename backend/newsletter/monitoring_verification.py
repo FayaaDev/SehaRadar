@@ -3,7 +3,8 @@
 Monitor integration: register independent callables ghost_probe(connect=...),
 source_probe(connect=...), mysql_probe(). Each returns {events, task, vantage}.
 Default batches are one oldest-checked identity, so slow inventories rotate rather
-than starve. Call every 30 seconds; API reads only the resulting PG state payloads.
+than starve. Poll sources every second, other probes every 30 seconds. Inventories
+whose serial reads exceed the API's 65s TTL still become stale; API reads only PG state.
 Pass the worker's DISCOVERY_INTERVAL_HOURS to the monitor (not CD's watch timer).
 MySQL uses MONITORING_MYSQL_HOST/PORT/USER/PASSWORD/DATABASE, a read-only account.
 No Docker socket, workflow locks, business writes or publication processors.

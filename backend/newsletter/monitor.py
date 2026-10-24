@@ -432,6 +432,8 @@ def _project(db, event, now):
             for attempt, write in list(writes.items()):
                 if when >= write["occurred_at"] and all(event["references"].get(k) == v for k, v in write["references"].items()
                                                        if v is not None and k not in ("evidence", "request_id")):
+                    incident["recovery_operation"] = {"operation_id": event["operation_id"],
+                                                       "references": event["references"]}
                     del writes[attempt]
             if not writes:
                 del unresolved[event["operation_id"]]
@@ -1315,6 +1317,108 @@ def _canonical_check(spool, reader):
         _collector_status(spool, "canonical_collection", now, [{"code": "collection_unavailable"}])
 
 
+def _read_recovery(connect, incident, target):
+    """Confirm the saved write identity with SELECTs and a Ghost GET only."""
+    from . import digest, publication
+
+    refs = target["references"]
+    component, operation = incident["component"], incident["operation"]
+    with connect() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+        conn.execute("SET TRANSACTION READ ONLY")
+        conn.execute("SET LOCAL statement_timeout='2s'")
+        if component == "weekly":
+            row = cur.execute("SELECT * FROM newsletter_digests WHERE id=%s", (refs.get("digest_id"),)).fetchone()
+            if (not row or row["mutation_pending"] or row["pending_update"] is not None
+                    or str(row["revision"]) != refs.get("revision") or row["status"] != "delivered"
+                    or target["operation_id"] != f"weekly-{operation}:{row['id']}:{row['revision']}"):
+                return None
+        else:
+            row = cur.execute("""SELECT p.story_id,p.integration_id,p.ghost_id,p.status,p.ghost_status,
+                p.sent_revision,p.published_revision,p.mutation_pending,p.image_completed,p.image_url,
+                s.job_id,j.image_policy,i.caption,i.credit,i.image_sha256,
+                (SELECT id FROM newsletter_events WHERE job_id=s.job_id
+                 AND event='publication_write_started' AND revision=p.sent_revision ORDER BY id DESC LIMIT 1) AS write_id
+                FROM newsletter_publications p JOIN newsletter_stories s ON s.id=p.story_id
+                JOIN newsletter_jobs j ON j.id=s.job_id
+                LEFT JOIN newsletter_fast_track_images i ON i.job_id=j.id WHERE p.story_id=%s""",
+                (refs.get("story_id"),)).fetchone()
+            if not row or str(row["job_id"]) != refs.get("job_id") or row["status"] != "published":
+                return None
+            if component == "publication":
+                if (row["mutation_pending"] or str(row["sent_revision"]) != refs.get("revision")
+                        or row["published_revision"] != row["sent_revision"]
+                        or target["operation_id"] != "publication-write:" + str(row["write_id"])):
+                    return None
+            elif (not row["image_completed"]
+                  or (refs.get("image_sha256") is not None and row["image_sha256"] != refs["image_sha256"])
+                  or target["operation_id"] != "image-write:" + str(row["ghost_id"]) + ":" + hashlib.sha256(
+                      (row["image_url"] or "").encode()).hexdigest()):
+                return None
+    if not row["ghost_id"] or (refs.get("ghost_id") is not None and row["ghost_id"] != refs["ghost_id"]):
+        return None
+    with httpx.Client(timeout=4, follow_redirects=False) as client:
+        post = publication.lookup(client, row)
+    if not post:
+        return None
+    if component == "publication":
+        verified = publication.acknowledged(post, row)
+    elif component == "weekly":
+        verified = (post.get("status") in ("draft", "scheduled", "published") and bool(row["managed_html"])
+                    and digest.managed_section(post.get("html", "")) == row["managed_html"])
+    else:
+        uploaded = row["image_policy"] == "telegram-upload-v1"
+        verified = (bool(row["image_url"]) and isinstance(post.get("title"), str)
+                    and post.get("feature_image") == row["image_url"]
+                    and post.get("feature_image_alt") == (post["title"] if uploaded else
+                        publication.ILLUSTRATION_LABEL + ": " + post["title"])[:191]
+                    and post.get("feature_image_caption") == (publication.source_image_caption(row) if uploaded
+                        else publication.ILLUSTRATION_LABEL))
+    if not verified:
+        return None
+    identity = str(uuid.uuid4())
+    return validate_event({"schema_version": 1, "event_id": identity, "occurred_at": _stamp(),
+        "component": component, "operation": operation, "operation_id": target["operation_id"],
+        "attempt_id": identity, "kind": "outcome", "outcome": "success", "severity": "info",
+        "code": "operation_reconciled", "summary": "Saved write identity verified by read-only follow-up.",
+        "scope": {"kind": incident["scope_kind"], "id": incident["scope_id"]},
+        "instance_id": "monitor-recovery", "version": None, "references": refs,
+        "retry": {"state": "none", "attempt": None, "next_at": None}, "detail": {}})
+
+
+def _recovery_check(spool, connect):
+    # ponytail: one rotating incident/30s; batch if recovery inventory grows.
+    rows = spool.execute("SELECT id,payload FROM projections WHERE kind='incidents' "
+        "AND json_extract(payload,'$.lifecycle')='active' "
+        "AND ((json_extract(payload,'$.component')='publication' AND json_extract(payload,'$.operation')='publication') "
+        "OR (json_extract(payload,'$.component')='image' AND json_extract(payload,'$.operation')='association') "
+        "OR (json_extract(payload,'$.component')='weekly' AND json_extract(payload,'$.operation') IN ('create','refresh'))) "
+        "AND (json_type(payload,'$.recovery_operation') IS NOT NULL "
+        "OR json_type(payload,'$.unresolved_operations') IS NOT NULL) "
+        "ORDER BY id<=?,id LIMIT 1", (_cursor(spool, "recovery") or "",)).fetchall()
+    for row in rows:
+        incident = json.loads(row["payload"])
+        target = incident.get("recovery_operation")
+        for operation_id, writes in incident.get("unresolved_operations", {}).items():
+            if writes:
+                target = {"operation_id": operation_id, "references": next(iter(writes.values()))["references"]}
+                break
+        if not target:
+            prior = spool.execute("SELECT e.envelope FROM events e JOIN incident_events m USING(event_id) "
+                "WHERE m.incident_id=? AND e.envelope<>'' AND json_extract(e.envelope,'$.code')='operation_reconciled' "
+                "AND json_extract(e.envelope,'$.outcome')='success' ORDER BY e.occurred_at DESC,e.event_id DESC LIMIT 1",
+                (row["id"],)).fetchone()
+            if prior:
+                target = json.loads(prior[0])
+        with spool:
+            _set_cursor(spool, "recovery", row["id"])
+        if target:
+            event = yield lambda: _read_recovery(connect, incident, target)
+            if event:
+                with spool:
+                    _accept(spool, event, _stamp(), fresh=True)
+                collect_once(spool, now=_stamp(), probes={}, canonical_reader=None)
+
+
 def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: False):
     """Only this thread touches SQLite. Yielded network calls cannot stall probes."""
     pending, due = {}, {}
@@ -1353,15 +1457,17 @@ def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: F
 
         # One authoritative monotonic next-start per component/task/vantage.
         for name, probe in probes.items():
+            # Rotate watch evidence within its 65s TTL; slow/large inventories still expire.
+            interval = 1 if getattr(probe, "task", None) == "watch_verification" else 30
             key = "probe:" + name
             started = time.monotonic()
             next_due = due.get(key, started)
             if started < next_due or key in pending:
                 continue
-            missed = max(0, int((started - next_due) // 30))
+            missed = max(0, int((started - next_due) // interval))
             if missed or started - next_due > 1:
                 _collector_status(spool, "scheduler", _stamp(), [{"code": "probe_deadline_missed"}])
-            due[key] = next_due + (missed + 1) * 30
+            due[key] = next_due + (missed + 1) * interval
             blocked = key in _running and _running[key][0].is_alive()
             launch(key, _probe_check(spool, name, probe, _stamp(), missed, blocked, started - next_due), 4.9)
 
@@ -1376,6 +1482,7 @@ def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: F
         for key, interval, work in (
             ("canonical", 5, lambda: _canonical_check(spool, canonical_reader)),
             ("replay", 5, lambda: _replay(spool, now=_stamp(), connect=connect, clock=_stamp)),
+            ("recovery", 30, lambda: _recovery_check(spool, connect)),
         ):
             if tick >= due.get(key, 0) and key not in pending and not (key in _running and _running[key][0].is_alive()):
                 due[key] = tick + interval

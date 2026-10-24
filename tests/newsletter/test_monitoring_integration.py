@@ -229,12 +229,19 @@ class MonitoringHTTPTests(unittest.TestCase):
         self.assertTrue(cursor, "Start real monitor and wait for at least two replayed events")
         following = self.get("/monitoring/api/events?" + urlencode({"limit": 1, "cursor": cursor})).json()
         self.assertNotEqual(page["data"]["items"][0]["event_id"], following["data"]["items"][0]["event_id"])
+        self.assertEqual(following["meta"]["as_of"], page["meta"]["as_of"])
+        replay = self.get("/monitoring/api/events?" + urlencode({"limit": 1, "cursor": cursor})).json()
+        self.assertEqual(replay["data"], following["data"])
         self.get("/monitoring/api/events?" + urlencode({"component": "postgres", "cursor": cursor}), 422)
         self.get("/monitoring/api/incidents?" + urlencode({"cursor": cursor}), 422)
-        expired = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-        expired["as_of"] = "2000-01-01T00:00:00Z"
-        encoded = base64.urlsafe_b64encode(json.dumps(expired).encode()).decode().rstrip("=")
-        self.get("/monitoring/api/events?" + urlencode({"cursor": encoded}), 410)
+        retained = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        retained["as_of"] = "2000-01-01T00:00:00Z"
+        encoded = base64.urlsafe_b64encode(json.dumps(retained).encode()).decode().rstrip("=")
+        history = self.get("/monitoring/api/events?" + urlencode({"cursor": encoded})).json()
+        self.assertEqual(history["meta"]["as_of"], retained["as_of"])
+        # No age expiry: this pre-collection watermark excludes later ingestion.
+        self.assertEqual(history["data"]["items"], [])
+        self.assertIsNone(history["data"]["next_cursor"])
 
 
 if __name__ == "__main__":

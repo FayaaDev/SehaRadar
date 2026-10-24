@@ -451,14 +451,16 @@ def publication_frozen(db, row, post):
 def create_draft(db, row):
     """Create the week's Ghost draft once; ambiguous outcomes only ever reconcile."""
     scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
-    refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id")}
+    refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id"), "revision": row.get("revision", 1)}
+    operation_id = f"weekly-create:{row['id']}:{refs['revision']}"
     mutation_attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
             post = lookup(client, row)
             frozen = publication_frozen(db, row, post)
             if post is None and row["mutation_pending"]:
-                observe("weekly", "create", "uncertain", scope=scope, references=refs, code="weekly_write_unverified")
+                observe("weekly", "create", "uncertain", scope=scope, references=refs,
+                        operation_id=operation_id, code="weekly_write_unverified")
                 db.execute("""UPDATE newsletter_digests SET status='blocked',updated_at=now(),
                     error='Uncertain Ghost write: draft not found. Inspect Ghost; retry only rechecks identity.'
                     WHERE id=%s""", (row["id"],))
@@ -492,11 +494,12 @@ def create_draft(db, row):
             db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_id=%s,ghost_url=%s,
                 mutation_pending=false,error=NULL,updated_at=now() WHERE id=%s""", (post["id"], post["url"], row["id"]))
             observe("weekly", "create", "success", scope=scope,
-                    references={**refs, "ghost_id": post["id"]}, conn=db, progress=True)
+                    references={**refs, "ghost_id": post["id"]}, conn=db, progress=True, operation_id=operation_id,
+                    code="operation_reconciled" if row["mutation_pending"] else "create")
     except ServiceError as exc:
         definitive = mutation_attempted and isinstance(exc, GhostError) and exc.definitive
         observe("weekly", "create", "uncertain" if (mutation_attempted or row["mutation_pending"]) and not definitive else "failure",
-                scope=scope, references=refs)
+                scope=scope, references=refs, operation_id=operation_id)
         db.execute("""UPDATE newsletter_digests SET status='failed',error=%s,updated_at=now(),
             mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END WHERE id=%s""",
                    (str(exc), definitive, row["id"]))
@@ -510,7 +513,9 @@ def finish_update(db, row, pending, post):
                (Jsonb(pending["inputs"]), pending["section"], post["html"],
                  len(pending["inputs"]["stories"]), pending["revision"], post["url"], row["id"]))
     observe("weekly", "refresh", "success", scope={"kind": "task", "id": "weekly:" + str(row["id"])},
-            references={"digest_id": row["id"], "revision": pending["revision"], "ghost_id": post["id"]}, conn=db, progress=True)
+            references={"digest_id": row["id"], "revision": pending["revision"], "ghost_id": post["id"]}, conn=db, progress=True,
+            operation_id=f"weekly-refresh:{row['id']}:{pending['revision']}",
+            code="operation_reconciled" if row["mutation_pending"] else "refresh")
 
 
 def update_payload(post, previous, section):
@@ -538,6 +543,7 @@ def refresh_digest(db, row):
     """Refresh until first publication; frozen and uncertain updates only reconcile."""
     scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
     refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id"), "revision": row.get("revision")}
+    pending = row["pending_update"]
     attempted = False
     try:
         with httpx.Client(timeout=30, follow_redirects=False) as client:
@@ -634,7 +640,8 @@ def refresh_digest(db, row):
     except ServiceError as exc:
         definitive = attempted and isinstance(exc, GhostError) and exc.definitive
         observe("weekly", "refresh", "uncertain" if (attempted or row["mutation_pending"]) and not definitive else "failure",
-                scope=scope, references=refs)
+                scope=scope, references={**refs, "revision": pending["revision"] if pending else refs["revision"]},
+                operation_id=f"weekly-refresh:{row['id']}:{pending['revision'] if pending else refs['revision']}")
         db.execute("""UPDATE newsletter_digests SET status=%s,error=%s,updated_at=now(),
             mutation_pending=CASE WHEN %s THEN false ELSE mutation_pending END WHERE id=%s""",
                    ("failed" if attempted else "blocked", str(exc), definitive, row["id"]))

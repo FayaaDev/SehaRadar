@@ -8,38 +8,68 @@ else
 fi <<'PY'
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-import json
 
 from newsletter.db import connect
 
 sql = """
 WITH bounds AS (SELECT clock_timestamp() AS asof),
-cohort AS (
-    SELECT j.*, s.enabled, s.present, s.article_mode
+articles AS (
+    SELECT j.*
     FROM newsletter_jobs j
     JOIN newsletter_sources s ON s.id = j.source_id
-    CROSS JOIN bounds b
-    WHERE j.article_captured_at >= b.asof - interval '6 hours'
-      AND j.article_captured_at <= b.asof
-      AND j.article_url IS NOT NULL
+    WHERE j.article_url IS NOT NULL
       AND s.enabled AND s.present AND s.article_mode
 ),
-cohort_rows AS (
-    SELECT c.id, c.status, c.attempts, c.error, c.relevance_version,
-           EXISTS (SELECT 1 FROM newsletter_events e
-                   WHERE e.job_id = c.id AND e.event = 'relevance_skipped') AS non_health,
-           coalesce((SELECT json_agg(json_build_object(
-               'status', a.status, 'attempts', a.attempts,
-               'verdict', a.fidelity_verdict, 'confidence', a.fidelity_confidence
-           ) ORDER BY a.id)
-           FROM newsletter_stories s
-           JOIN newsletter_assessments a ON a.story_id = s.id
-           WHERE s.job_id = c.id AND a.attempts > 0), '[]'::json) AS assessments
-    FROM cohort c
+discovered AS (
+    SELECT j.* FROM articles j CROSS JOIN bounds b
+    WHERE j.discovered_at BETWEEN b.asof - interval '6 hours' AND b.asof
+),
+acquisition_failures AS (
+    SELECT e.* FROM newsletter_events e JOIN articles j ON j.id=e.job_id CROSS JOIN bounds b
+    WHERE e.created_at BETWEEN b.asof - interval '6 hours' AND b.asof
+      AND (e.event IN ('acquisition_failed','acquisition_retired')
+           OR (e.event IN ('generation_failed','generation_retired')
+               AND (e.detail='source_preparation' OR e.attempt=0)
+               AND (j.article_captured_at IS NULL OR e.created_at<j.article_captured_at)))
+),
+assessments AS (
+    SELECT a.* FROM newsletter_source_assessments a JOIN articles j ON j.id=a.job_id
+    WHERE a.policy='source-editorial-v1'
+),
+attempt_starts AS (
+    SELECT h.assessment_id,h.attempt,h.claimed_at
+    FROM newsletter_source_assessment_attempts h JOIN assessments a ON a.id=h.assessment_id
+    UNION
+    SELECT id,attempts,claimed_at FROM assessments WHERE attempts>0 AND claimed_at IS NOT NULL
+),
+started AS (
+    SELECT h.* FROM attempt_starts h CROSS JOIN bounds b
+    WHERE h.claimed_at BETWEEN b.asof - interval '6 hours' AND b.asof
+),
+settled AS (
+    SELECT h.* FROM newsletter_source_assessment_attempts h
+    JOIN assessments a ON a.id=h.assessment_id CROSS JOIN bounds b
+    WHERE h.completed_at BETWEEN b.asof - interval '6 hours' AND b.asof
 )
-SELECT (SELECT asof FROM bounds) AS asof,
-       coalesce(json_agg(to_jsonb(cohort_rows) ORDER BY id), '[]'::json) AS jobs
-FROM cohort_rows
+SELECT b.asof,
+    (SELECT count(*) FROM discovered) AS discovered,
+    (SELECT count(*) FROM discovered WHERE article_captured_at IS NULL) AS uncaptured,
+    (SELECT count(*) FROM discovered WHERE article_captured_at IS NULL AND status='failed') AS failed,
+    (SELECT count(*) FROM discovered WHERE article_captured_at IS NULL AND status='retired') AS retired,
+    (SELECT count(*) FROM articles WHERE article_captured_at BETWEEN b.asof - interval '6 hours' AND b.asof) AS captured,
+    (SELECT count(*) FROM acquisition_failures) AS acquisition_failures,
+    (SELECT count(DISTINCT job_id) FROM acquisition_failures) AS acquisition_jobs,
+    (SELECT count(*) FROM acquisition_failures WHERE event IN ('acquisition_retired','generation_retired')) AS acquisition_retirements,
+    (SELECT count(*) FROM assessments WHERE created_at BETWEEN b.asof - interval '6 hours' AND b.asof) AS requests,
+    (SELECT count(*) FROM started) AS started,
+    (SELECT count(DISTINCT assessment_id) FROM started) AS started_requests,
+    (SELECT count(*) FROM settled) AS settled,
+    (SELECT count(*) FROM settled WHERE outcome='eligible') AS eligible,
+    (SELECT count(*) FROM settled WHERE outcome='excluded') AS excluded,
+    (SELECT count(*) FROM settled WHERE outcome='withheld') AS withheld,
+    (SELECT count(*) FROM settled WHERE outcome='inconclusive') AS inconclusive,
+    (SELECT count(*) FROM settled WHERE outcome='failed') AS jev_failed
+FROM bounds b
 """
 
 with connect() as db, db.transaction():
@@ -51,57 +81,17 @@ start = asof.timestamp() - 6 * 60 * 60
 riyadh = ZoneInfo("Asia/Riyadh")
 window_start = datetime.fromtimestamp(start, timezone.utc).astimezone(riyadh)
 window_end = asof.astimezone(riyadh)
-jobs = result["jobs"]
-if isinstance(jobs, str):
-    jobs = json.loads(jobs)
-
-screened = [j for j in jobs if j["relevance_version"] == "positive-health-v1"
-            or j["non_health"]
-            or j["error"] in ("Health classifier unavailable; retry scheduled",
-                              "Health classifier inconclusive; retry scheduled")]
-passed = sum(j["relevance_version"] == "positive-health-v1" for j in screened)
-non_health = sum(j["non_health"] for j in screened)
-unavailable = sum(j["error"] == "Health classifier unavailable; retry scheduled" for j in screened)
-inconclusive = sum(j["error"] == "Health classifier inconclusive; retry scheduled" for j in screened)
-assessments = [a for j in jobs for a in j["assessments"]]
-attempted = [a for a in assessments if a["attempts"] > 0]
-completed = [a for a in attempted if a["status"] == "complete"]
-undraftable = sum(a["verdict"] == "non_draftable" and (a["confidence"] or 0) >= 0.70
-                  for a in completed)
-draftable = sum(a["verdict"] == "draftable" and (a["confidence"] or 0) >= 0.70
-                for a in completed)
-missing_date = sum(j["status"] == "retired" and
-                   j["error"] == "Source freshness held: missing article publication date"
-                   for j in jobs)
 
 print("Seha stats — past 6 hours")
 print(f"Window: {window_start:%-d %b %Y %H:%M}–{window_end:%-d %b %Y %H:%M} Riyadh time")
-print(f"- Eligible ChangeDetection articles captured: {len(jobs)}")
-print(f"- Reached health screening: {len(screened)}")
-if passed or unavailable or inconclusive or non_health:
-    details = []
-    if passed:
-        details.append(f"{passed} passed")
-    if unavailable:
-        retired = sum(j["error"] == "Health classifier unavailable; retry scheduled"
-                      and j["status"] == "retired" for j in screened)
-        details.append(f"{unavailable} classifier check{' was' if unavailable == 1 else 's were'} unavailable and retried" +
-                       (f" until the job{' retired' if retired == 1 else 's retired'}" if retired else ""))
-    if inconclusive:
-        details.append(f"{inconclusive} classifier check(s) inconclusive")
-    if non_health:
-        details.append(f"{non_health} confidently non-health")
-    print("- " + "; ".join(details) + ".")
-print(f"- Reached Jev: {len(attempted)}; {len(completed)} assessment{' was' if len(completed) == 1 else 's were'} completed.")
-print(f"- Marked undraftable: {undraftable}.", end=" ")
-if completed and undraftable == 0 and draftable == len(completed):
-    print("The completed assessment" + ("s were" if len(completed) > 1 else " was") + " draftable.")
-elif completed:
-    print(f"{draftable} completed assessment(s) were draftable.")
-else:
-    print("No completed assessment in this window.")
-if missing_date:
-    noun = "article" if missing_date == 1 else "articles"
-    print(f"The remaining captured {noun} retired because the publication date was missing, before health screening.")
+print("Scope: currently enabled, present, article-mode ChangeDetection sources.")
+print(f"- Discovered article jobs: {result['discovered']} (by discovered_at).")
+print(f"- Discovered cohort currently uncaptured: {result['uncaptured']}; failed: {result['failed']}; retired: {result['retired']}.")
+print(f"- Acquisition failure events: {result['acquisition_failures']} across {result['acquisition_jobs']} jobs; {result['acquisition_retirements']} retirement events (by event created_at).")
+print(f"- Eligible ChangeDetection articles captured: {result['captured']} (by article_captured_at).")
+print(f"- Jev source-editorial-v1 requests created: {result['requests']} (by assessment created_at).")
+print(f"- Jev attempts started: {result['started']} across {result['started_requests']} requests (by claimed_at).")
+print(f"- Jev attempts settled: {result['settled']}; eligible: {result['eligible']}; excluded: {result['excluded']}; withheld: {result['withheld']}; inconclusive: {result['inconclusive']}; failed: {result['jev_failed']} (by attempt completed_at).")
+print("Activity counts use independent windows, including older jobs; cohort statuses are current, not failure times.")
 print("These counts come from a read-only query of Fayaalink’s production database.")
 PY
