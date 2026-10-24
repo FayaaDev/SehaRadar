@@ -1,0 +1,74 @@
+{
+  "task": "SehaRadar-z20t",
+  "verified_at": "2026-10-24T01:12:00Z",
+  "authorization": {"production_deployment": true, "staging": "explicitly skipped", "commit_push": false},
+  "policy": {
+    "dashboard": "Canonical classification, incident qualification, membership, lifecycle and evidence retained unchanged.",
+    "telegram": "Shared eligibility check at intent creation (open and recovered) and immediately before sending pending/failed alerts. Attention/expected outcomes, retired/blocked/skipped/excluded/withheld/inconclusive codes and editorial rejection codes are dashboard-only. Source/assessment uncertainty is dashboard-only; technical failures remain eligible under existing qualification thresholds. Uncertain mutations on other components remain eligible, including job-scoped publication, image and weekly writes; recovery retains the original uncertainty classification.",
+    "legacy_queue": "Ineligible pending/failed items become suppressed with code dashboard_only and next_attempt_at NULL. No send attempt is created. Existing attempt metadata is retained; sent/uncertain/sending receipts are never suppressed or deleted. Historical incidents without failure_outcome use existing code and unresolved-operation evidence.",
+    "unchanged": ["five-second canonical/replay cadence", "thirty-second probes", "generation retry budget", "publication/reconciliation barriers", "canonical producer module"]
+  },
+  "local_files": ["backend/newsletter/monitor.py", "tests/newsletter/test_monitor.py", "deployment/monitor_alert_filter_z20t.evidence.json"],
+  "production": {
+    "service_recreated": "monitor",
+    "image_tag": "epinews-monitor:z20t",
+    "image": "sha256:03712c5729ec1267d6c1c5e6c5e4ce65ec7c84b4dddaabd7b335fa0ca15846fd",
+    "previous_image": "sha256:51f36397c04535f853cfc90b0e704c6ff326fc4d3a742099024699e1e31e4d76",
+    "backend_worker_image": "sha256:51f36397c04535f853cfc90b0e704c6ff326fc4d3a742099024699e1e31e4d76",
+    "module_sha256": "2b93f572039b34cf67c9772bab3a01d627f612b2ff60a179c2cfc9e58c6b13ea",
+    "source_runtime_hash_match": true,
+    "packaged_python_json_difference": ["monitor.py"],
+    "effective_compose_difference": "services.monitor.image only",
+    "monitor_environment_command_user_workdir_mounts_preserved": true,
+    "other_container_id_image_start_markers_preserved": 61,
+    "nine_production_services": "running; healthy where healthchecks exist; zero restarts",
+    "shared_gateway_pid": 789541,
+    "shared_gateway_started": "2026-10-22 18:37:03 server local time",
+    "plugin_changes": false,
+    "remote_source_files": ["backend/newsletter/monitor.py", "tests/newsletter/test_monitor.py"],
+    "remote_config_change": "/srv/docker/epinews/fayaalink.compose.yml: monitor image changed to epinews-monitor:z20t",
+    "build": "Derived from the exact previous runtime image, COPY only monitor.py; network-none build, no dependency installation. Build recipe/context retained at /srv/docker/epinews/monitor-z20t-build/."
+  },
+  "backup": {
+    "path": "/srv/backups/epinews-monitor-z20t-20261024/",
+    "cold_spool_and_logs": "monitoring.tar (monitor held); producer services remained running",
+    "original_source": "monitor-before.py and test_monitor-before.py",
+    "configuration": "original root/overlay Compose, private env files, original monitor inspect and effective Compose JSON",
+    "rollback_image_tag": "epinews-backend:before-z20t",
+    "rollback": "Hold monitor only. Preserve the current spool and all send receipts. Restore original monitor source from monitor-before.py and change only monitor image back to epinews-backend:before-z20t in the deployed overlay. Recreate monitor only with explicit production root/overlay/env and processing/monitoring profiles, --no-deps --no-build --pull never. Do not restore the old spool over current receipts or restore databases. Suppressed historical noisy intents remain recorded and terminal."
+  },
+  "tests": {
+    "runtime": "Disposable containers on production Docker, --network none, no production env/database/spool mounts, tmpfs test state; Mac Docker unavailable; no staging services started.",
+    "monitor_suite": {"run": 103, "passed": 93, "skipped": 10, "failed": 0, "log": "tests.log"},
+    "final_image_focused": {"run": 7, "passed": 7, "skipped": 0, "failed": 0, "log": "final-image-tests.log"},
+    "regression_red": "Prior image fails the new canonical dashboard-only test on an unwanted generation_retired alert; final image passes. red-prior-image.log.",
+    "coverage": ["retained canonical dashboard incidents/events and replay", "routine open/recovered delivery filtering", "legacy pending/failed suppression across restart", "unchanged sent receipts", "source uncertainty versus technical failure", "provider/Ghost/worker failures", "job-scoped uncertain writes and exact recovery", "existing Telegram rejection/backoff, timeout, crash barrier and reconciliation checks"],
+    "fixture_corrections": "Initial isolated run lacked two sibling test imports; rerun mounted existing test/deployment fixtures and passed. Red-run tmpfs increased from 128MiB to 256MiB to satisfy the existing 128MiB reserve. No application changes for fixture setup."
+  },
+  "preservation": {
+    "before": {"incidents": 138, "sent_receipts": 147, "queued": 0, "noisy_queued": 0, "sqlite_integrity": "ok", "events": 21202},
+    "after": {"incidents": 138, "sent_receipts": 147, "queued": 0, "noisy_queued": 0, "sqlite_integrity": "ok", "events": 21468, "unacknowledged_events": 1},
+    "all_prior_alert_ids_incident_ids_retained": true,
+    "all_147_prior_receipts_identical": true,
+    "live_suppressed_items": 0,
+    "synthetic_transport_only": true,
+    "historical_telegram_deletion": false,
+    "manual_provider_article_vote_or_telegram_test": false,
+    "workflow_database_cleanup": false
+  },
+  "live_routes": {
+    "passed": 12,
+    "apex": {"/": 301, "/health": 200, "/news/": 200, "/weekly-newsletter/": 200, "/tag/weekly-newsletter/": 200, "/ghost/": 200, "/monitoring/": 302, "/monitoring/api/incidents": 302},
+    "origin": {"/health": 200, "/news/": 200, "/monitoring/": 302, "/monitoring/api/incidents": 302},
+    "log": "routes.txt"
+  },
+  "deferred_preexisting_collection_problem": {
+    "status": "Monitor resumed but canonical collection remains degraded; do not interpret small local pending count as canonical freshness.",
+    "before_deployment": "Cold backup already had 108 canonical collection errors, last successful collection 00:49:56Z; admission drops began 00:49:42Z and collection errors 00:50:01Z.",
+    "root_evidence": "On identical cold spool and real read-only captured canonical batch, BOTH previous and new image drop admission at item index39: page_count5746, freelist1, max_pages6016. Full canonical admission rolls back without moving cursor. Reproduced in disposable network-none copies; production read transaction rolled back.",
+    "at_011200Z": {"cursor_lag_seconds": 1326.530678, "canonical_collection_error": "collection_unavailable", "last_successful_at": "2026-10-24T00:49:56.001079Z"},
+    "follow_up": "Separate spool admission/compaction-capacity recovery work is required. No allocation/retention/cursor/barrier changes made in this scoped rollout.",
+    "evidence": ["admission-old.json", "admission-new.json", "canonical-batch.json", "canonical-diagnosis.log", "live-followup.json", "monitor-before.log"]
+  },
+  "parent_owned": ["AGENTS.md", "deployment/FAYAALINK.md", "bead closure"]
+}

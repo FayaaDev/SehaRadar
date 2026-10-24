@@ -1,5 +1,285 @@
 # EpiNews on FayaaLink
 
+## Monitoring ingestion backlog — recovered 2026-10-24 (SehaRadar-h1bv)
+
+User authorized production recovery and explicitly skipped staging. This resolves
+the canonical collection degradation recorded in the z20t rollout below.
+
+- Root cause: spool pressure rejected a batch after its admitted prefix, rolling
+  back both admission and compaction progress. Repeated tombstone sweeps and
+  UPDATE-only envelope eviction also prevented effective page reclamation. The
+  monitor now commits admitted prefixes/maintenance progress, with the canonical
+  cursor unchanged until the entire batch is accounted for; retries deduplicate
+  saved event IDs. Completed sweeps persist a zero boundary, and newly evicted
+  tombstones are packed atomically. Capacity, deduplication, acknowledgement and
+  send barriers, existing pressure-retention rules and Telegram filtering remain.
+- Only monitor was recreated: `epinews-monitor:h1bv-r2`, image
+  `sha256:8fea39019893985f1aaa394b6f82e1ce7c0386dd9b0c82fc62df284379bf2bd1`.
+  Only packaged `newsletter/monitor.py` changed; backend/worker remain on
+  `51f36397…`. Overlay changes only monitor image, preserving environment/mounts.
+- Root-only backup `/srv/backups/epinews-monitor-h1bv-20261024T012500Z/`
+  contains cold spool/log archives, original source/config, captured batch,
+  preservation manifests, tests, live recovery evidence and `ROLLBACK.txt`.
+  Archive hash rechecks passed; prior z20t backup was untouched. For rollback,
+  hold monitor, restore `monitor-before.py` and `epinews-monitor:before-h1bv`
+  in the deployed overlay, then recreate only monitor with explicit production
+  Compose/env/profiles. Retain current spool/cursors/receipts; do not overwrite
+  resumed state with an old spool. Reverting code can reintroduce the admission bug.
+- Initial backup checkpoint:8,248 canonical operational events behind,1,809.33s
+  lag; backlog subsequently reached10,159. Bounded single-writer replay drained
+  canonical and local work to zero. Nine normal-scheduler samples across
+  `01:52:17–01:57:06Z` covered57 successful cycles,0–7 fresh arriving events,
+  1.19–5.95s lag and zero collection/replay errors. PostgreSQL high-water matches
+  were observed. Final `01:59:24Z` checkpoint:2.406s lag, two fresh operational
+  events awaiting the next cycle, zero job-event/assessment backlog. This verifies
+  actual canonical freshness rather than relying only on local pending count.
+- Preserved all21,855 prior event identities/digests/barriers,147 original sent
+  receipts,138 incidents and prior memberships/attempts. Existing pressure retention
+  compacted19,567 already-acknowledged/processed detail envelopes; no unacknowledged
+  detail or canonical PostgreSQL history was deleted. Normal processing sent14
+  technical/recovery notifications, zero routine-retirement replay notifications;
+  pending/failed/uncertain alert queues were zero. No test sends or forced source
+  sync/generation/publication/votes.
+- Original image remained stuck after30 cold-copy cycles. Final image admitted the
+  captured batch in one cycle, then30×50-event batches without retries. Full monitor
+  suite105 tests:95 passed/10 environment skips; final-image focused9/9, live
+  routes12/12. Tests ran in network-isolated disposable Docker containers without
+  production credentials/network/transports. All nine services running, healthy
+  where checked, zero restarts; all eight other app markers and53 unrelated
+  container markers retained, shared gateway PID789541 unchanged.
+- An evidence-reader transaction briefly delayed writes during validation; it was
+  corrected to close SQLite reads before external checks, and subsequent monitoring
+  cycles/logs were clean. Existing discovery/synchronization failures remain separate
+  from this recovered monitoring-ingestion issue. Historical incidents remain as
+  evidence; no manual incident recovery/deletion, plugin reload, commit or push.
+- Local evidence: `deployment/monitor_backlog_h1bv.evidence.json`; cold-copy check
+  `tests/newsletter/check_monitor_backlog_cold.py`; operational recovery/verification
+  scripts `deployment/monitor_backlog_h1bv{,_recover,_verify}.py`.
+
+## Telegram monitoring noise filter — deployed 2026-10-24 (SehaRadar-z20t)
+
+User requested removing routine monitoring messages from Telegram and explicitly
+skipped staging. A shared delivery check in `monitor.py` now excludes routine
+retirements/blocked/skipped/editorial rejections and nonactionable source uncertainty
+at both open/recovered intent creation and final send. Dashboard event/incident
+classification remains unchanged. Technical failures retain existing qualification
+thresholds; uncertain publication/image/weekly writes remain Telegram-eligible.
+Legacy ineligible pending/failed alerts become `suppressed/dashboard_only`; existing
+attempt metadata and sent/uncertain receipts remain intact.
+
+- Only `monitor` was recreated, on image
+  `sha256:03712c5729ec1267d6c1c5e6c5e4ce65ec7c84b4dddaabd7b335fa0ca15846fd`.
+  Only packaged `monitor.py` differs from prior image `51f36397…`; source/runtime
+  hashes match. Backend/worker retain `51f36397…`. Deployed overlay changes only
+  `services.monitor.image` to `epinews-monitor:z20t`, preserving its environment,
+  command and mounts. Five-second collection/replay and thirty-second probes remain.
+- Backup `/srv/backups/epinews-monitor-z20t-20261024/` includes cold monitoring
+  spool/logs, original source/config and rollback image `epinews-backend:before-z20t`.
+  Rollback holds monitor only, restores original monitor source/image and recreates
+  only that service with explicit production Compose/env/profiles. Preserve current
+  spool and send receipts; do not restore an older spool over resumed state.
+- Offline network-isolated suite:103 tests,93 passed/10 skipped; final-image focused
+  checks7/7. Regression fails on the prior image's unwanted retirement notification.
+  Synthetic transports covered dashboard preservation, routine open/recovered
+  filtering, legacy queue suppression, provider/Ghost/worker failures, uncertain
+  writes and existing Telegram retry/reconciliation. No staging or live test sends.
+- All147 previous sent receipts byte-identical and all138 prior incidents retained.
+  No pending/noisy alerts before or after. All nine services running, healthy where
+  checked, zero restarts;61 other container markers preserved, shared gateway
+  PID789541 unchanged.12 live apex/origin checks passed. No historical Telegram
+  message deletion, database cleanup, plugin changes, commit or push.
+- **Known degradation discovered, not caused by this filter:** cold backup already
+  contained canonical collection errors starting00:50Z, last success00:49:56Z.
+  Both old/new images fail identical cold-spool admission at batch item39 due to
+  page headroom; the batch rolls back without advancing its cursor. Lag at01:12Z
+  was1,326.5s. A low local pending count does not establish canonical freshness.
+  Admission/compaction recovery is tracked separately as `SehaRadar-h1bv`; no
+  capacity/retention/cursor/barrier changes were made in this scoped rollout.
+- Detailed evidence: `deployment/monitor_alert_filter_z20t.evidence.json` and
+  the protected production backup's test, admission-diagnosis and route logs.
+
+## Unfinished-job cleanup — completed 2026-10-24 (SehaRadar-202l)
+
+User authorized the one-time pending/failed cleanup and explicitly skipped staging.
+Frozen cutoff `2026-10-24T00:36:54Z`; committed `00:37:10Z`. All18 formerly failed
+jobs had already retired under the deployed preparation limit before the cutoff;
+the selected cohort therefore contained36 pending jobs and zero failed jobs.
+
+- Deleted36 jobs,37 associated events,36 source assessments and47 assessment
+  attempts. Added36 `(source_id,article_url)` identities to the existing discovery
+  baseline (503→539), preserving deduplication without retaining captured content.
+- Root-only backup `/srv/backups/epinews-job-cleanup-20261024T003542Z-202l/`
+  holds the69,176,530-byte custom PostgreSQL dump, exact ID/row manifests,
+  fingerprints, service state and `ROLLBACK.txt`. Archive listing and SHA-256
+  recheck passed. Local procedure/evidence:
+  `deployment/job_cleanup_202l.py`, `deployment/job_cleanup_202l.evidence.json`.
+- Full transaction rollback rehearsal passed before commit. Fingerprints across38
+  public tables verified protected tables and noncandidate rows unchanged, including
+  865 other jobs (625 complete,204 retired,36 skipped),63,127 other events, all
+  stories/delivery/feedback/editorial memory and61 blocked Ghost publications.
+  Only the two exact assessment immutability triggers were temporarily disabled;
+  original enabled states were restored before commit, all public trigger states
+  matched afterward, and foreign-key enforcement remained active.
+- Worker/backend/monitor were held and restored on the same containers/images/config.
+  All nine services running, healthy where checked, zero restarts;59 other container
+  start markers preserved.14 apex/origin route checks passed. Through `00:41:03Z`,
+  all36 baseline identities remained present and zero deleted URLs were re-enqueued.
+  No forced discovery/provider/article/message test, staging startup, code-behavior
+  change, commit or push. First attempt aborted before DML on a monitoring-reference
+  type mismatch, restored services, then a fresh backup preceded the successful run.
+- Rollback: hold worker/backend/monitor and selectively restore exact frozen rows
+  from the dump in FK order, accounting for job insertion-policy triggers and
+  preserving sequence high-water marks. Remove only newly inserted baseline keys
+  after checking subsequent dependencies. Do not restore the entire dump over
+  resumed production; that would overwrite later legitimate writes. Audit JSON
+  bytea strings are not a direct restore format; follow backup `ROLLBACK.txt`.
+- Future terminal Jev decisions can still appear as pending; queue-state handling
+  and any ongoing deletion/retention policy remain separate follow-up work.
+
+## Full main retry/monitoring rollout — deployed 2026-10-24 (SehaRadar-i1ri.1)
+
+User authorized full `eefda77c729118c32b4832bd7c487f2fa76d1093`, including
+previously undeployed weekly publication freeze and editorial dictionaries, and
+explicitly skipped staging. No commit/push. Parent owns Cloudflare Access/reader;
+this server deployment made no Cloudflare changes.
+
+### Backup, source and final runtime
+
+- Initial coherent backup: `/srv/backups/epinews-eefda77-20261024-i1ri/`.
+  Access audience was initially unavailable; original containers/images/effective
+  Compose and writers were restored, with fresh native polls and 20 live GET/auth
+  checks. After the parent supplied Access configuration, a **fresh coherent backup**
+  preceded cutover: `/srv/backups/epinews-eefda77-resume-20261023T232848Z/`.
+  Both preserve source/dirty/untracked state, private configuration, logical PG/MySQL,
+  Ghost content, CD datastore, native profile/SQLite, manifests and rollback tags.
+- All 517 tracked source blobs matched the main artifact before deployment notes
+  and the cadence fix below. Existing Git metadata remains `ed1f25d`; source was
+  installed as a tracked-file artifact, not a reset/pull. Unrelated `502.md` and
+  original dirty source survive in place/backups. Do not infer deployed code from
+  production `git rev-parse HEAD` alone.
+- Final backend/worker/monitor image:
+  `sha256:51f36397c04535f853cfc90b0e704c6ff326fc4d3a742099024699e1e31e4d76`.
+  All packaged Python/JSON assets match canonical source; relative to `eefda77`,
+  only runtime `monitor.py` has the two-line cadence fix below.
+- UI: `sha256:d1db40211328f291d4445b4df3cf418e1066556524d35724e3874cc1ff682cd3`.
+  CD: `sha256:ab28b53cf0995a896cf8eb23f0391971610d9d5168e44dbd584d6d2e9c0bfa05`.
+  Backend dependencies and `editorial.py`/both dictionary assets are packaged and
+  verified. The previous surgical db/digest runtime drift is superseded.
+- The established `/srv/docker/epinews/fayaalink.compose.yml` permanently carries
+  monitoring additions; continue using explicit deployed root/overlay/`.env`,
+  profiles `processing` and `monitoring`. Original `.env` bytes and existing
+  environment values/storage mappings are preserved. No contained seha-bot cutover.
+  Private `monitoring-identity.env` configures the parent-supplied Access audience,
+  team `fayaalink.cloudflareaccess.com`, owner `drfayaa@gmail.com`, public origin
+  `https://seharadar.com`. `monitoring.env` holds SELECT-only MySQL probe credentials,
+  existing editorial bot/chat send-only credentials and bounded probes.
+- Persistent state: `/srv/data/epinews/editorial-memory/` and
+  `/srv/data/epinews/monitoring/{backend,worker,renderer,spool}/`. Monitor sees
+  producer logs read-only; backend/worker/spool use UID10001, CD logs GID10001.
+  Dedicated CD Dockerfile installs its logging helper. Memory version17 repaired
+  its durable Markdown artifact with no artifact error.
+
+### Live-discovered cadence fix (SehaRadar-i1ri.1.1)
+
+Main's 100-event internal collection/replay batches ran every30 seconds. Live
+workers emitted **122 observations/30 seconds**; the cursor fell minutes behind
+and generated stale-heartbeat notices despite live threads. Preserve those notices
+and delivery identities; they are deployment evidence, not test messages.
+
+Changed only internal canonical collection and spool replay to **5-second** cadence;
+external probes remain30 seconds and alert qualification/backoff code is unchanged.
+The new offline regression failed at3 dispatches instead of at least13 in66 seconds,
+then passed. Complete monitor suite: **100 checks,90 passed/10 environment skips**.
+The existing transport test now correlates its target incident independently of
+additional collector-outage alerts. Scoped PG dump and cold spool archive were
+captured before the image replacement; all31 canonical PG tables matched while
+held, and only `monitor.py` differed between the two full-main images.
+
+Live cursor lag fell to **1.1 seconds**, pending events to4, with all nine trusted
+worker heartbeats fresh; all nine backlog-driven heartbeat episodes subsequently
+recovered through normal evidence. No barriers, incidents or messages were cleared.
+Subsequent verification remained current at2.8 seconds of cursor lag,71 fresh pending
+events between batches and trusted heartbeat ages around7 seconds, with no collector
+errors or missed observations.
+Pre-cadence full-main image remains `epinews-backend:eefda77-i1ri`
+(`sha256:fad2bb32753eb0a157c43dcb181f401e8447a986dbc35c56a1ffc0db9c746b72`).
+
+### Verification and remaining coverage
+
+- Initial offline441 checks: net322 passed/119 skips after launcher fixture
+  `PYTHONPATH` correction. Disposable **network-none, tmpfs PostgreSQL**, with no
+  production network/env/data mounts:222 checks, net221 passed/one skip after a
+  synthetic key was supplied to one mocked-provider fixture. CD/native22 checks:
+  21 passed/one backend-only skip. Real native Python3.14.7/PTB22.8 registration,
+  routing and task checks passed. No production SQL test schemas or workflow fixtures.
+- Before first writer resume: **all31 canonical PG table fingerprints**, Ghost posts,
+  **449 non-log Ghost files**, prior native SQLite rows and private profile config
+  matched. Normal processing/monitoring writes advance after resume; this is a
+  held-boundary preservation result, not a post-resume frozen-data claim.
+- **36 grouped live GET/auth checks** passed: public/origin/internal routes and
+  private monitoring shell/assets/API denied anonymous/operator-token/malformed JWT
+  requests with no-store. Six public apex/origin monitoring checks redirect to Access.
+  Valid-owner browser/session and reader deployment belong to the parent; this
+  server agent did not establish an authenticated owner-session acceptance result.
+- Nine services running, healthy where checked, zero restarts; worker/native/dashboard
+  resumed, shared gateway PID**789541** retained, **46 unrelated running markers**
+  preserved. Profile-only reload/reconnect advanced fresh polls1→3→4. Runtime logs
+  have no traceback or producer-setup failure. SQLite spool integrity `ok`; PG ingest
+  and replay advance. Real incident alerts are enabled; no deliberate live test send.
+- Native plugin/helper are installed at current main, but structured native logging
+  remains **accepted missing coverage**: import-time `os.environ` does not consume
+  Hermes named-profile secret scope. Shared process environment was not changed.
+  Top-level monitoring API/worker/native/Telegram/Buffer probes remain unknown where
+  unconfigured; worker loop observations are separate. Browser HTTP `/stats` is not
+  a render-completion test. Same-host loss detection remains unavailable.
+
+Evidence in the fresh backup: `held-preservation.json`, `live-get-routes.json`,
+`verification.json`, `live-followup.json`, `cadence-{diagnosis,applied,images}.json`,
+`cadence-{red,green,build}.log`, `cadence-postgres.dump`,
+`cadence-monitor-spool.tar`, `cadence-live-followup.json`,
+`cadence-drain-verification.json`, module hashes, private runtime logs and manifests.
+
+### Scoped rollback
+
+Hold worker/backend/monitor and only seha-bot/profile dashboard; preserve monitor
+spool/logs and every external-send barrier. Restore original installed plugin and
+deployed configuration from the backup; retag
+`epinews-{backend,ui,changedetection}:before-eefda77-i1ri` to their `:fayaalink` tags,
+then recreate only affected app services with explicit Compose/env. Restore previous
+canonical files from the initial source snapshot if reverting source too; retain
+unrelated work. Serve/reload/reconnect only seha-bot, require fresh successful polls,
+then resume previous writers. No shared-gateway restart or database restore is
+needed for code rollback; retain additive schema, monitoring state and receipts.
+Cloudflare/reader rollback is recorded below.
+
+### Cloudflare reader and Access completion (SehaRadar-i1ri)
+
+- Dedicated Access application `66ac46a6-9caa-4510-9585-9789641b79e7` protects
+  `/monitoring` and `/monitoring/*` on both `seharadar.com` and
+  `origin.seharadar.com`. Reusable policy `3943bd99-18f9-4e23-8ad5-083108b2bf01`
+  allows only `drfayaa@gmail.com`, using the existing GitHub identity provider.
+  Origin verification uses the matching audience and Cloudflare signing keys.
+- Reader `seharadar-reader` version `823c71ad-715c-4828-a00e-37dec6981bad`
+  is deployed at100%, message `eefda77 monitoring passthrough`; deployment ID
+  `ddd0b69f-7ca6-4731-84b2-2433fd5d7dcc`. Current `seharadar.com/*` route ID is
+  `5bc991c31de349ad907322ee2788d402`. Unassigned Kanban exclusions retain IDs
+  `ade48ad81e8548db82432191419e6429` and `3daf888c8cf94725867daccc73b77c48`.
+- Reader typecheck,42 tests/1,066 assertions, production build, deployment dry-run,
+  lifecycle/load-script self-checks and strict script typecheck passed.30 live checks
+  passed public news/weekly/archive/article/media/static/health/auth/private routes.
+  Monitoring shell/deep links/assets/API on both hostnames redirect to Access with
+  no-store. Docker verification was unavailable because the Mac daemon was stopped;
+  equivalent Bun checks passed. Historical reader capacity/visual deferrals remain.
+- Browser navigation reached the configured GitHub login. No signed-in owner session
+  was available; the user explicitly chose **Leave check pending**. Valid-owner
+  end-to-end dashboard acceptance remains unverified, rather than a passed check.
+- Prior reader version `297c13df-d924-42e8-bb55-fd0f29fba169` and deployment
+  `cd29115e-46e0-4f42-96a3-df7eaf72606d` are the reader-only rollback target.
+  Private local evidence and `ROLLBACK.md` are under
+  `/var/folders/2q/1rqmfh096px8z_t_bpn660dr0000gn/T/opencode/reader-eefda77/`.
+  Restore only that Worker version when required, preserving current route lookup,
+  Kanban exclusions, Access protection and the authoritative origin verifier.
+
 ## Telegram reply images — deployed 2026-10-22 (SehaRadar-5fe7)
 
 User authorized implementation and deployment, explicitly continuing the staging

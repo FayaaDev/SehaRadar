@@ -204,6 +204,76 @@ class MonitorTests(unittest.TestCase):
         self.add(event(retry=retry), event(component="alert_transport", outcome="uncertain"))
         self.assertEqual(len(self.records("alerts")), 1)
 
+    def test_routine_canonical_incidents_remain_dashboard_only(self):
+        from newsletter.monitoring_events import _canonical_event
+        for index, (transition, detail) in enumerate((
+                ("generation_retired", None), ("publication_blocked", "assessment_inconclusive"),
+                ("publication_blocked", "jev_non_draftable"), ("generation_skipped", None))):
+            with self.subTest(transition=transition, detail=detail):
+                item = _canonical_event("newsletter_events", {
+                    "id": index, "job_id": index, "event": transition, "detail": detail,
+                    "created_at": NOW, "attempt": 2, "revision": 1})
+                self.add(item)
+        self.assertEqual(len(self.records("incidents")), 3)
+        self.assertTrue(any(i["qualified_at"] for i in self.records("incidents")))
+        self.assertEqual(self.records("alerts"), [])
+        self.replay()
+        self.assertTrue(all(item["event_id"] in self.pg.events for item in
+                            [json.loads(r[0]) for r in self.db.execute("SELECT envelope FROM events")]))
+
+    def test_legacy_routine_open_and_recovery_queue_suppressed_receipts_retained(self):
+        with patch.object(m, "_telegram_eligible", return_value=True):
+            self.add(event(component="generation", operation="generation", code="generation_retired",
+                           outcome="attention", scope={"kind": "job", "id": "1"}))
+            self.send(0)
+            self.add(event(10, component="generation", operation="generation", code="generation_retired",
+                           outcome="success", scope={"kind": "job", "id": "1"}),
+                     event(20, component="generation", operation="generation", code="generation_retired",
+                           outcome="success", scope={"kind": "job", "id": "1"}), seconds=20)
+        opening = next(a for a in self.records("alerts") if a["transition"] == "open")
+        incident = self.records("incidents")[0]
+        incident.pop("failure_outcome")  # Pre-policy spool, including already recovered episodes.
+        with self.db:
+            m._put(self.db, "incidents", incident["incident_id"], incident, NOW)
+            for state in ("pending", "failed"):
+                m._put(self.db, "alerts", state, dict(opening, state=state, next_attempt_at=m._stamp(NOW)), NOW)
+        self.db.close()
+        self.db = m.open_spool(self.path)
+        for _ in range(4):
+            self.send(30, lambda *_: self.fail("Routine legacy queue must not send"))
+        self.assertEqual(m._get(self.db, "alerts", opening["alert_id"]), opening)
+        self.assertEqual(sum(a["state"] == "suppressed" for a in self.records("alerts")), 3)
+        self.assertEqual(self.records("incidents")[0]["lifecycle"], "recovered")
+
+    def test_source_uncertainty_dashboard_only_but_failures_and_writes_notify(self):
+        for component, outcome, code in (("source_assessment", "attention", "inconclusive"),
+                                         ("source", "uncertain", "source_uncertain")):
+            self.add(event(component=component, outcome=outcome, code=code,
+                           retry={"state": "exhausted", "attempt": 2, "next_at": None}))
+        self.assertEqual(len(self.records("incidents")), 2)
+        self.assertEqual(self.records("alerts"), [])
+        for component, operation, outcome, code in (
+                ("generation", "provider_request", "failure", "provider_unavailable"),
+                ("source_assessment", "assess", "failure", "failed"),
+                ("ghost", "read_probe", "failure", "read_unavailable"),
+                ("worker", "progress_probe", "failure", "work_overdue"),
+                ("publication", "publication", "uncertain", "publication_blocked")):
+            self.add(event(component=component, operation=operation, outcome=outcome, code=code,
+                           scope={"kind": "job", "id": component},
+                           retry={"state": "exhausted", "attempt": 2, "next_at": None}))
+        for _ in range(5):
+            self.assertEqual(self.send(0)["sent"], 1)
+        self.assertEqual(sum(a["state"] == "sent" for a in self.records("alerts")), 5)
+        # Exact uncertain write reconciliation still emits recovery after policy filtering.
+        write = next(i for i in self.records("incidents") if i["component"] == "publication")
+        operation_id = next(iter(write["unresolved_operations"]))
+        self.add(event(30, component="publication", operation="publication", outcome="success",
+                       code="operation_reconciled", operation_id=operation_id,
+                       scope={"kind": "job", "id": "publication"}),
+                 event(60, component="publication", operation="publication", outcome="success",
+                       scope={"kind": "job", "id": "publication"}), seconds=60)
+        self.assertEqual(self.send(60)["sent"], 1)
+
     def test_pg_down_two_cycles_alert_attempt_under_sixty_seconds(self):
         def fail():
             raise OSError("private connection details")
@@ -338,6 +408,30 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(m._cursor(self.db, "canonical"), {"newsletter_events": 42})
         self.assertEqual(calls, [(None, 100), (None, 100)])
 
+    def test_canonical_pressure_commits_prefix_and_maintenance_without_advancing_cursor(self):
+        items = [event(), event(1), event(2)]
+        batch = {"events": items, "next_cursor": {"position": 3}, "coverage": {}}
+        def room(db, size, now):
+            if db.execute("SELECT count(*) FROM events").fetchone()[0] == 1:
+                m._set_cursor(db, "event_repack_through", 42)
+                return False
+            return True
+        with patch.object(m, "_room", side_effect=room):
+            failed = self.collect(canonical_reader=lambda **_: batch)
+        self.assertTrue(failed["errors"])
+        self.assertEqual(failed["stored"], 1)
+        self.assertIsNone(m._cursor(self.db, "canonical"))
+        self.assertEqual(m._cursor(self.db, "event_repack_through"), 42)
+        self.db.close()
+        self.db = m.open_spool(self.path)
+        self.assertEqual(self.db.execute("SELECT event_id FROM events WHERE event_id=?", (items[0]["event_id"],)).fetchone()[0], items[0]["event_id"])
+        recovered = self.collect(30, canonical_reader=lambda **_: batch)
+        self.assertFalse(recovered["errors"])
+        self.assertEqual((recovered["stored"], recovered["duplicate"]), (2, 1))
+        self.assertEqual(m._cursor(self.db, "canonical"), {"position": 3})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM events WHERE event_id IN (?,?,?)",
+                                        [item["event_id"] for item in items]).fetchone()[0], 3)
+
     def test_log_cursor_persistence_rotation_and_atomic_admission(self):
         path = Path(self.directory.name) / "source.log"
         path.write_text("")
@@ -429,6 +523,29 @@ class MonitorTests(unittest.TestCase):
                                               (item["event_id"],)).fetchone()), ("", 0, 2))
         self.assertEqual(m.accept_event(self.db, item), "duplicate")
         self.assertEqual(m._get(self.db, "state", "gap:spool_pressure")["dropped_events"], 1)
+
+    def test_completed_tombstone_sweep_is_not_repeated_and_new_evictions_are_packed(self):
+        with self.db:
+            item = event()
+            raw = m._json(m.validate_event(item))
+            self.db.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
+                            (item["event_id"], item["occurred_at"], raw, "digest", 1, 1, None, 0))
+            for n in range(1100):
+                self.db.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
+                                (str(n), m._stamp(NOW), "", "digest", 1, 1, None, 0))
+            m._set_cursor(self.db, "event_repack_through", 0)
+        before = dict(self.db.execute("SELECT event_id,rowid FROM events"))
+        with patch.object(m, "BUDGET", 1024):
+            with self.db:
+                m._room(self.db, 0, NOW)
+        after = dict(self.db.execute("SELECT event_id,rowid FROM events"))
+        self.assertEqual({key: after[key] for key in before if key != item["event_id"]},
+                         {key: value for key, value in before.items() if key != item["event_id"]})
+        self.assertNotEqual(after[item["event_id"]], before[item["event_id"]])
+        self.assertEqual(tuple(self.db.execute("SELECT digest,envelope,acknowledged,processed,blocked FROM events WHERE event_id=?",
+                                               (item["event_id"],)).fetchone()), ("digest", "", 1, 1, 0))
+        self.assertEqual(m._cursor(self.db, "event_repack_through"), 0)
+        self.assertIsNone(m._get(self.db, "state", "gap:spool_pressure"))
 
     def test_retention_metadata_does_not_require_age_verification(self):
         self.collect()
@@ -833,17 +950,45 @@ class MonitorTests(unittest.TestCase):
             else:
                 scheduler(self.db, **kwargs)
 
+    def test_internal_collection_drains_faster_than_external_probe_cadence(self):
+        starts = {name: [] for name in ("canonical", "replay", "probe")}
+
+        def work(name):
+            def collect(*args, **kwargs):
+                starts[name].append(time.monotonic())
+                yield lambda: None
+            return collect
+
+        def probe():
+            starts["probe"].append(time.monotonic())
+            return event(outcome="success")
+
+        with patch.object(m, "_canonical_check", side_effect=work("canonical")), \
+             patch.object(m, "_replay", side_effect=work("replay")):
+            self.run_scheduler({"postgres": probe}, lambda: self.pg,
+                               lambda *_: {"outcome": "sent"}, duration=66)
+        for name in ("canonical", "replay"):
+            self.assertGreaterEqual(len(starts[name]), 13)
+            self.assertLessEqual(max(b - a for a, b in zip(starts[name], starts[name][1:])), 5.1)
+        self.assertEqual(len(starts["probe"]), 3)
+        self.assertGreaterEqual(min(b - a for a, b in zip(starts["probe"], starts["probe"][1:])), 30)
+
     def test_configured_telegram_scheduler_rejection_backoff_and_recovery_without_pg(self):
         incident = self.qualify()
         requests = []
+        collector_alerts = []
         client_type = m.httpx.Client
         def transport(request):
             self.assertEqual(str(request.url), "https://api.telegram.org/botsynthetic-only/sendMessage")
             self.assertEqual(json.loads(request.content)["chat_id"], "-1")
             with sqlite3.connect(self.path) as reader:
                 payload, = reader.execute("SELECT payload FROM projections WHERE kind='alerts' "
-                    "AND json_extract(payload,'$.state')='sending'").fetchone()
+                    "AND json_extract(payload,'$.state')='sending' AND json_extract(payload,'$.text')=?",
+                    (json.loads(request.content)["text"],)).fetchone()
             barrier = json.loads(payload)
+            if barrier["incident_id"] != incident["incident_id"]:
+                collector_alerts.append(barrier["alert_id"])
+                return m.httpx.Response(200, json={"ok": True, "result": {"message_id": 100}})
             requests.append((barrier["alert_id"], barrier["attempt_id"], m._dt(m._stamp())))
             if len(requests) == 1:
                 return m.httpx.Response(429, json={"ok": False, "parameters": {"retry_after": 30}})
@@ -862,6 +1007,7 @@ class MonitorTests(unittest.TestCase):
             self.assertGreaterEqual(retry_seconds, 30)
             self.assertEqual(self.records("alerts")[0]["state"], "sent")
             self.assertTrue(m._get(self.db, "state", "replay")["errors"])
+            self.assertTrue(collector_alerts)
             self.assertFalse(m._get(self.db, "state", "cleanup")["errors"])
             self.add(event(70, outcome="success"), event(100, outcome="success"), seconds=100)
             with patch(__name__ + ".NOW", NOW + timedelta(seconds=100)), patch.object(m, "ingest_events", self.pg.ingest):
@@ -870,7 +1016,8 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(requests[2][0], incident["incident_id"] + ":recovered")
         self.assertEqual({a["state"] for a in self.records("alerts")}, {"sent"})
         outcomes = [json.loads(r[0])["outcome"] for r in self.db.execute("SELECT envelope FROM events WHERE "
-                    "json_extract(envelope,'$.component')='alert_transport' AND json_extract(envelope,'$.kind')='outcome' ORDER BY occurred_at")]
+                    "json_extract(envelope,'$.component')='alert_transport' AND json_extract(envelope,'$.kind')='outcome' "
+                    "AND incident_id=? ORDER BY occurred_at", (incident["incident_id"],))]
         self.assertEqual(outcomes, ["failure", "success", "success"])
         print(m._json({"configured_telegram_requests": len(requests), "synthetic_clock_retry_seconds": retry_seconds,
                        "pg_independent_dispatch": True, "recovery_notifications": 1}))

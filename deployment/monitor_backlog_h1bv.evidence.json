@@ -1,0 +1,101 @@
+{
+  "bead": "SehaRadar-h1bv",
+  "status": "production_recovered_parent_owns_closure",
+  "authorization": "Root-cause fix and production recovery; staging explicitly skipped; no commit/push",
+  "backup": "/srv/backups/epinews-monitor-h1bv-20261024T012500Z",
+  "actual_initial_backup_observation_utc": "2026-10-24T01:20:03.410546Z",
+  "protected_evidence": "deployment-evidence.json, verification-final.log, final-verification.json, final-canonical.json, steady-final-monitor.log, tests-final-complete.log, final-image-focused.log, cold-red.log, cold-final-green.log, repack-red.log, recovery-drain.log, compose-before.json, compose-final.json, final-image.json, ROLLBACK.txt",
+  "root_cause": [
+    "Canonical batch pressure rolled back the admitted prefix and bounded compaction progress, preserving the same failing cursor indefinitely.",
+    "Completed tombstone sweeps were restarted on subsequent pressure checks; UPDATE-only envelope eviction left sparse live pages and required repeatedly scanning already-packed history."
+  ],
+  "fix": [
+    "Commit admitted canonical prefixes and maintenance progress; advance the canonical cursor only after every batch event is stored, duplicated, or durably quarantined as a conflict.",
+    "Persist zero as the completed sweep boundary and atomically pack newly evicted tombstones immediately, retaining event IDs, digests, acknowledgements, memberships and barriers."
+  ],
+  "runtime": {
+    "monitor_tag": "epinews-monitor:h1bv-r2",
+    "monitor_image": "sha256:8fea39019893985f1aaa394b6f82e1ce7c0386dd9b0c82fc62df284379bf2bd1",
+    "rollback_tag": "epinews-monitor:before-h1bv",
+    "rollback_image": "sha256:03712c5729ec1267d6c1c5e6c5e4ce65ec7c84b4dddaabd7b335fa0ca15846fd",
+    "backend_worker_image_unchanged": "sha256:51f36397c04535f853cfc90b0e704c6ff326fc4d3a742099024699e1e31e4d76",
+    "only_changed_packaged_module": "newsletter/monitor.py",
+    "only_effective_compose_change": "services.monitor.image",
+    "monitor_environment_command_mounts_preserved": true,
+    "spool_capacity_and_shared_budget_unchanged": true
+  },
+  "recovery": {
+    "initial_operational_rows_behind": 8248,
+    "initial_cursor_lag_seconds": 1809.330708,
+    "intermediate_normal_collection_rows_behind": 10159,
+    "bounded_single_writer_drain_cycles": 1049,
+    "bounded_drain_seconds": 363.0839099440491,
+    "bounded_drain_final_canonical_operational_and_local_remaining": 0,
+    "steady_sample_window_utc": ["2026-10-24T01:52:17.276166Z", "2026-10-24T01:57:06.371999Z"],
+    "steady_samples": 9,
+    "successful_cycle_version_increase": 57,
+    "steady_lag_range_seconds": [1.18766, 5.946555],
+    "steady_operational_rows_range": [0, 7],
+    "steady_collection_replay_errors": 0,
+    "continued_diagnostics_through_final_verification": 0,
+    "exact_postgres_highwater_matches_observed": true,
+    "final_observed_at_utc": "2026-10-24T01:59:24.782882Z",
+    "final_cursor_lag_seconds": 2.406033,
+    "final_new_operational_rows_waiting_next_normal_cycle": 2,
+    "final_newsletter_events_behind": 0,
+    "final_assessment_attempts_behind": 0,
+    "final_operational_cursor": ["2026-10-24T01:59:22.376849Z", "f7ac33c6-8fd6-4494-9158-7dc6acdbef49"],
+    "final_postgres_operational_highwater": ["2026-10-24T01:59:24.458143Z", "9667226e-1e52-4d0c-bf8e-3c6bd6ee27c9"]
+  },
+  "tests": {
+    "execution": "Production-host disposable Docker containers --network none; cold copies and code fixtures only; no production credentials/database/network or live transports in tests",
+    "old_image_captured_batch": "Failed to advance after 30 cycles",
+    "partial_commit_only_image_repack_regression": "Failed as expected",
+    "final_image_exact_captured_batch": "Passed in one cycle",
+    "final_image_sustained_50_event_batches": 30,
+    "sustained_batch_retries": 0,
+    "full_monitor_suite_total": 105,
+    "full_monitor_suite_passed": 95,
+    "full_monitor_suite_environment_skips": 10,
+    "final_image_focused_passed": 9,
+    "live_routes_passed": 12,
+    "git_diff_check": "passed"
+  },
+  "preservation": {
+    "prior_event_identities_digests_and_barriers": 21855,
+    "prior_sent_receipts_byte_identical": 147,
+    "prior_incidents_retained": 138,
+    "prior_membership_pairs_retained": 1423,
+    "prior_attempts_retained": 990,
+    "prior_successful_attempts_retained": 23,
+    "original_eligible_acknowledged_processed_details": 19837,
+    "original_eligible_details_evicted_under_existing_pressure_policy": 19567,
+    "unacknowledged_detail_evicted": 0,
+    "spool_pressure_gap_absent": true,
+    "canonical_postgres_history_deletion": false,
+    "all_nine_services_running_healthy_where_checked_zero_restarts": true,
+    "all_eight_other_production_container_markers_preserved": true,
+    "unrelated_container_markers_preserved_including_stopped": 53,
+    "unrelated_running_container_markers_preserved": 43,
+    "shared_gateway_pid_unchanged": 789541,
+    "backup_directory_mode": "0700 root-owned",
+    "cold_archive_sha256_rechecks_passed": 3,
+    "prior_z20t_backup_untouched": true
+  },
+  "notifications": {
+    "telegram_filter_preserved": true,
+    "prior_sent_receipts": 147,
+    "final_sent_receipts": 161,
+    "normal_new_technical_or_recovery_notifications": 14,
+    "routine_retirement_notifications": 0,
+    "pending_failed_uncertain_alerts_at_final_snapshot": 0,
+    "test_sends_or_manual_provider_article_vote_discovery_actions": 0
+  },
+  "validation_transient": "Initial evidence verification held a SQLite read transaction across Docker/HTTP checks, briefly delaying monitor writes. Verification now closes SQLite before external checks. Preserved diagnostics; clean follow-up window and final log check show no continued errors.",
+  "remaining_observed_issues": [
+    "Existing discovery synchronize and synchronization loop_failed incidents remain; source acquisition quality/failures are separate from the recovered monitoring canonical ingestion.",
+    "Historical generation_retired and prior collection incidents remain recorded; they were not deleted or manually marked recovered."
+  ],
+  "rollback": "Hold monitor only, restore monitor-before.py and epinews-monitor:before-h1bv in the deployed overlay, recreate monitor with explicit root/overlay/.env and processing/monitoring profiles. Retain current spool, cursors and receipts; do not restore an old spool over resumed state.",
+  "parent_owned_docs_and_bead": "AGENTS.md and deployment/FAYAALINK.md not edited by this execution; bead remains in_progress for parent review/closure"
+}

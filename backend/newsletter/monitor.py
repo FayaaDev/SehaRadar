@@ -243,8 +243,9 @@ def _room(db, size, now):
     if available():
         return True
     # Sweep lossless tombstones before discarding any retained envelopes. New
-    # rowids move packed rows past the persisted sweep boundary. Bound each
-    # call to ten 100-row batches; an incomplete sweep defers lossy eviction.
+    # rowids move packed rows past the persisted sweep boundary. Zero records
+    # completion: new tombstones are packed at eviction, never swept repeatedly.
+    # Bound each call to ten 100-row batches; an incomplete sweep defers eviction.
     through = _cursor(db, "event_repack_through")
     if through is None:
         through = db.execute("SELECT coalesce(max(rowid),0) FROM events").fetchone()[0]
@@ -257,26 +258,29 @@ def _room(db, size, now):
         if len(empty) > 100:
             _set_cursor(db, "event_repack_through", through)
         else:
-            db.execute("DELETE FROM cursors WHERE name='event_repack_through'")
+            _set_cursor(db, "event_repack_through", 0)
         if available():
             return True
         if len(empty) <= 100:
             break
     else:
         return False
-    acknowledged = db.execute("SELECT event_id,occurred_at FROM events WHERE acknowledged=1 "
+    acknowledged = db.execute("SELECT * FROM events WHERE acknowledged=1 "
                               "AND processed=1 AND envelope<>'' ORDER BY occurred_at,event_id LIMIT 100").fetchall()
     if acknowledged:
         _gap(db, "multiple", "acknowledged_detail_evicted", now, len(acknowledged), acknowledged[0]["occurred_at"])
-        db.executemany("UPDATE events SET envelope='' WHERE event_id=?", [(r["event_id"],) for r in acknowledged])
-        # Repack these newly emptied rows on the next pass before losing any
-        # unacknowledged detail; UPDATE alone need not free a live page.
-        return available()
-    rows = db.execute("SELECT event_id,occurred_at,envelope FROM events WHERE processed=1 "
-                      "AND acknowledged=0 AND envelope<>'' ORDER BY occurred_at LIMIT 100").fetchall()
+        rows = acknowledged
+    else:
+        rows = db.execute("SELECT * FROM events WHERE processed=1 "
+                          "AND acknowledged=0 AND envelope<>'' ORDER BY occurred_at LIMIT 100").fetchall()
+        if rows:
+            _gap(db, "multiple", "spool_pressure", now, len(rows), rows[0]["occurred_at"])
     if rows:
-        _gap(db, "multiple", "spool_pressure", now, len(rows), rows[0]["occurred_at"])
-        db.executemany("UPDATE events SET envelope='',blocked=2 WHERE event_id=?", [(r["event_id"],) for r in rows])
+        # Reinsert the small tombstones atomically; UPDATE leaves sparse live pages.
+        db.executemany("DELETE FROM events WHERE event_id=?", [(r["event_id"],) for r in rows])
+        db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)", [
+            (r["event_id"], r["occurred_at"], "", r["digest"], r["acknowledged"], r["processed"],
+             r["incident_id"], r["blocked"] if r["acknowledged"] else 2) for r in rows])
     # Deletions reuse pages, but never pretend they have reduced actual file size.
     return available()
 
@@ -311,7 +315,21 @@ def accept_event(spool, event: dict) -> str:
         return "dropped"
 
 
+def _telegram_eligible(incident):
+    # Delivery policy only: routine outcomes still qualify dashboard incidents.
+    code = incident.get("code", "")
+    uncertain = (incident.get("uncertain") or incident.get("failure_outcome") == "uncertain"
+                 or "unresolved_operations" in incident)
+    if uncertain:
+        return incident.get("component") not in ("source", "source_assessment", "assessment")
+    return (incident.get("failure_outcome") not in ("attention", "expected")
+            and not code.endswith(("_retired", "_blocked", "_skipped", "_excluded", "_withheld", "_inconclusive"))
+            and code not in ("inconclusive", "excluded", "withheld", "assessment_inconclusive", "jev_non_draftable"))
+
+
 def _intent(db, incident, transition, now):
+    if not _telegram_eligible(incident):
+        return
     key = incident["incident_id"] + ":" + transition
     if _get(db, "alerts", key):
         return
@@ -384,6 +402,7 @@ def _project(db, event, now):
         incident["job_id"] = event["references"].get("job_id")
     fresh = _dt(now) - timedelta(seconds=600) < _dt(when) <= _dt(now)
     if failure:
+        incident["failure_outcome"] = event["outcome"]
         incident["occurrence_count"] += 1
         inserted = (db.execute("INSERT OR IGNORE INTO attempts VALUES (?,?,?)", (key, event["attempt_id"], when)).rowcount
                     if event["outcome"] in ("failure", "uncertain") else 0)
@@ -791,12 +810,17 @@ def collect_once(spool, *, now, probes, canonical_reader, _ready=None) -> dict:
                 for event in result["events"]:
                     outcome = _accept(spool, event, now)
                     if outcome not in admitted:
-                        raise ValueError("Canonical admission incomplete")
+                        break
                     admitted[outcome] += 1
-                _set_cursor(spool, "canonical", result["next_cursor"])
-                _put(spool, "state", "canonical", result["coverage"], now)
+                else:
+                    _set_cursor(spool, "canonical", result["next_cursor"])
+                    _put(spool, "state", "canonical", result["coverage"], now)
             for outcome, count in admitted.items():
                 counts[outcome] += count
+            # Keep the admitted prefix and bounded compaction progress on pressure.
+            # The unchanged cursor retries the batch; saved event IDs deduplicate it.
+            if sum(admitted.values()) != len(result["events"]):
+                raise ValueError("Canonical admission incomplete")
         except Exception:
             counts["errors"].append({"component": "canonical", "code": "collection_unavailable"})
     try:
@@ -961,6 +985,12 @@ def _send_alert(spool, *, now, send, clock=None):
     if not row:
         return counts
     alert = json.loads(row["payload"])
+    incident = _get(spool, "incidents", alert["incident_id"], {})
+    if not _telegram_eligible(incident):
+        with spool:
+            alert.update(state="suppressed", code="dashboard_only", next_attempt_at=None)
+            _put(spool, "alerts", row["id"], alert, now)
+        return counts
     if alert["transition"] == "recovered" and "text" in alert:
         opening = _get(spool, "alerts", alert["incident_id"] + ":open", {})
         alert["text"] = alert["text"].split(" Opening delivery:", 1)[0] + f" Opening delivery: {opening.get('state', 'unknown')}."
@@ -1251,8 +1281,8 @@ def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: F
                     launch(key, _send_alert(spool, now=_stamp(), send=send, clock=_stamp), 10)
             due["sender"] = tick + 5
         for key, interval, work in (
-            ("canonical", 30, lambda: _canonical_check(spool, canonical_reader)),
-            ("replay", 30, lambda: _replay(spool, now=_stamp(), connect=connect, clock=_stamp)),
+            ("canonical", 5, lambda: _canonical_check(spool, canonical_reader)),
+            ("replay", 5, lambda: _replay(spool, now=_stamp(), connect=connect, clock=_stamp)),
         ):
             if tick >= due.get(key, 0) and key not in pending and not (key in _running and _running[key][0].is_alive()):
                 due[key] = tick + interval

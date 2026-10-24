@@ -1,0 +1,67 @@
+{
+  "task": "SehaRadar-202l",
+  "production_execution": "completed",
+  "staging": "explicitly skipped by user",
+  "backup_directory": "/srv/backups/epinews-job-cleanup-20261024T003542Z-202l",
+  "cutoff_utc": "2026-10-24T00:36:54.449025Z",
+  "committed_at_utc": "2026-10-24T00:37:10.679280Z",
+  "last_observation_utc": "2026-10-24T00:41:03.281560Z",
+  "candidate_statuses": {"pending": 36, "failed": 0},
+  "deleted": {
+    "newsletter_jobs": 36,
+    "newsletter_events": 37,
+    "newsletter_source_assessments": 36,
+    "newsletter_source_assessment_attempts": 47
+  },
+  "job_ids": [1049, 1053, 1057, 1070, 1073, 1074, 1075, 1094, 1095, 1108, 1114, 1119, 1121, 1124, 1126, 1128, 1140, 1146, 1156, 1157, 1164, 1165, 1166, 1167, 1168, 1180, 1198, 1209, 1213, 1214, 1216, 1218, 1220, 1233, 1235, 1237],
+  "baseline": {"previous_rows": 503, "new_rows": 36, "final_rows": 539},
+  "backup": {
+    "file": "postgres.dump",
+    "bytes": 69176530,
+    "sha256": "432677b8844502682da7c99b20cc9e86d7a1d7eb519eaaa2c8871e747cd3278a",
+    "pg_restore_list_verified": true,
+    "sha256_reverified_after_resume": true,
+    "root_only_directory": true
+  },
+  "verification": {
+    "full_cleanup_transaction_rollback_rehearsal": "passed before commit; jobs, full baseline, noncohort fingerprints and triggers restored",
+    "public_tables_fingerprinted": 38,
+    "protected_tables_and_noncohort_rows": "identical across held commit boundary",
+    "preserved_noncohort_jobs": 865,
+    "preserved_noncohort_events": 63127,
+    "preserved_job_statuses": {"complete": 625, "retired": 204, "skipped": 36},
+    "blocked_ghost_publications_preserved": 61,
+    "triggers": "only the two newsletter_source_assessment_frozen triggers disabled transactionally; both restored to original O state before commit; all public trigger definitions/states identical after resume",
+    "foreign_keys": "fresh catalog validated under table locks; no protected references; no FK disabling",
+    "discovery_known_set_union": "all 36 source_id/article_url identities remain known via baseline",
+    "candidate_urls_reenqueued": 0,
+    "post_resume_observation_seconds": 229,
+    "route_checks_passed": 14,
+    "route_checks": "apex and origin: health/news/weekly/archive 200, sources API 401, retired staff-data 410, admin redirects to Ghost",
+    "services": "all nine running, health-checked services healthy, zero restarts; original container IDs/images/config hashes preserved",
+    "held_services_restored": ["worker", "backend", "monitor"],
+    "other_container_start_markers_preserved": 59,
+    "unrelated_original_running_containers_preserved": 41
+  },
+  "server_evidence_files": [
+    "maintenance.py", "observe-maintenance.py", "plan.json", "cohort-before.json",
+    "rehearsal.json", "rehearsal-baseline-inserted.json", "execute.json",
+    "execute-baseline-inserted.json", "postgres.dump", "restore-list.txt",
+    "backup-manifest.json", "services-before.json", "services-after.json",
+    "routes-original.json", "routes.json", "archive-verification.json", "followup.json",
+    "observe-003806.json", "observe-003951.json", "observe-004103.json", "ROLLBACK.txt"
+  ],
+  "execution_notes": [
+    "First attempt at 00:33:59Z aborted before any DML on a text-versus-integer monitoring-reference check; all writers restored and 59 other markers preserved. Corrected check, then fresh backup and full successful run.",
+    "Initial route expectation incorrectly used historical empty-archive 404. Current apex and origin archives are populated and return 200 with Arabic heading/article links; original results retained alongside corrected evidence.",
+    "No staging, production fixtures, forced discovery, generation, publication, Telegram/plugin/shared-gateway changes, commit or push. Parent owns bead closure and project/deployment documentation."
+  ],
+  "rollback": [
+    "Hold worker/backend/monitor with explicit deployed root/overlay/.env Compose files and profiles processing/monitoring.",
+    "Use root-only postgres.dump and exact plan/cohort manifests. Do not restore full dump into a resumed live database because subsequent legitimate writes would be lost.",
+    "Selective restoration requires a separately authorized isolated dump extraction and original-row insertion in FK order: jobs, events/source assessments, then source assessment attempts. Preserve original job assessment_policy despite insertion triggers and retain sequence high-water marks.",
+    "Remove only keys recorded in execute-baseline-inserted.json after checking later dependencies; preserve all pre-existing baselines. Recheck fingerprints/triggers, then restore originally running services.",
+    "cohort-before.json bytea representations are audit evidence, not a direct restore format. ROLLBACK.txt in the backup records these limits."
+  ],
+  "blockers": []
+}
