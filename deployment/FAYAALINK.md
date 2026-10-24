@@ -1,5 +1,144 @@
 # EpiNews on FayaaLink
 
+## Physical Weekly — deployed 2026-10-24, monitoring degraded (SehaRadar-0tp.11)
+
+User authorized commit, push and production deployment, explicitly skipping
+staging. Source `23d89d7a2b34c3a82218b20233240417f742e779` and production follow-up
+`338a0fba4525b8d42b146ce14a9c69f3b570667e` are pushed. Classic front + paired back,
+native Ghost print controls, immutable PostgreSQL print storage, the separate
+renderer and public-reader download integration are deployed. **Print deployment
+is complete; monitoring is actively stale/collection-failed. This is not an
+entire-system healthy verdict.** No existing weekly was prepared, saved, approved
+or exported; acceptance `.9` remains partial and `.12` remains pending.
+
+### Exact deployed runtime and configuration
+
+| Service | Image tag | Image SHA-256 |
+| --- | --- | --- |
+| backend | `epinews-backend:print-23d89d7` | `c326b11419a881dd006f8e1c8bc61333bfbc1809d02a37fbcde8c907fdc64ce4` |
+| worker | `epinews-worker:print-23d89d7` | `51075299f5081d853f28109a0edb227ef43fbac5bf88217af9d9339b7b0cb673` |
+| Ghost | `epinews-ghost:print-fix-338a0fb` | `9302c964bd4d8b873d922375d14bffc13689674ab5df7a4827b3f998aeb6b5ce` |
+| physical-renderer | `epinews-physical-renderer:print-fix-338a0fb` | `58bcbe1c989c3c5de48d9eefc18f6cf9c3bdd73a7ae44b241dd4d8dcb98ecb78` |
+
+Backend derives from its own `e5887f…` fourfixes base, replacing only `app.py`,
+`db.py` and new physical code; worker derives from its own `70557e…` base,
+replacing only `worker.py`, `db.py` and new physical code. Monitor retains its
+original `bc10e20c…` image, container and configuration. UI, capture browser,
+ChangeDetection and databases are unchanged. Server Git HEAD remains historical
+`ed1f25d`; dirty work was preserved, with no pull/reset. Canonical files were
+transferred from the committed artifact; Git HEAD is not runtime provenance.
+
+**Retain all five deployed Compose files**, in this order, under
+`/srv/docker/epinews/`: `docker-compose.yml`, `fayaalink.compose.yml`,
+`article-dictionaries.compose.yml`, `fourfixes.compose.yml`, `print.compose.yml`.
+Supply the private production `.env` explicitly. Production has no `.env.local`;
+the print overlay explicitly supplies private envfiles. Backend/worker original
+environment, mounts, commands and settings are preserved except the added renderer
+URL/network. The renderer receives a protected token envfile containing `APP_TOKEN`
+and non-secret configuration, not all application secrets. Only backend, worker
+and renderer join private internal `epinews_physical`; no renderer host port.
+Renderer runs UID1000, read-only root, tmpfs `/tmp`, with **`HOME=/tmp` baked into
+the image** to fix native Chrome crash-handler startup under that runtime.
+
+Production `single-theme.sh` bypasses the image entrypoint, so the print installer
+was added explicitly. The persistent exported active
+`production-theme/edition-epinews-ea97608` index/post templates and content-hashed
+download JS were updated before startup copied them; the follow-up changed only
+the post template there. All original branding assets remain. Native Ghost `has`
+matches tag display names, not slugs: the final template uses `foreach tags` with
+`#match slug` and `../id`. Do not restore the incorrect slug-as-display-name test.
+
+### Backups, preservation and checks
+
+- Coherent backup `/srv/backups/epinews-print-23d89d7-20261024T200043Z/` held
+  worker/backend/monitor/Ghost and the seha-bot profile. PostgreSQL **all40 prior
+  public tables, including31 business tables**, MySQL **98 tables**, Ghost-content
+  archive, native SQLite and spool fingerprints matched. The two new print tables
+  were empty. All **183 sent-alert payloads and34 missing-body identity rows**
+  matched exactly. Scoped follow-up backup
+  `/srv/backups/epinews-print-fix-338a0fb-20261024T204520Z/` contains configuration,
+  theme and source files; no new database backup or schema change.
+- Deployed-image checks: **98 backend +64 worker/shared executions,99 distinct
+  checks** passed. Final renderer suite **20/20 passed**. Initial19/20 failed
+  because a negative fixture overflowed before reaching its fallback diagnostic;
+  a shorter fixture, supplemental native check and full final suite passed.
+  Offline bridge/DOM/native actual-Ghost installer checks passed, as did committed
+  `check_weekly_print_template.cjs` against the packaged native Ghost template.
+- **35 final apex/origin routes passed**. Native authenticated print-state GET
+  returned200 for weekly `6ad3e1feedcb3000015bd899`: version0, composition null,
+  idle. Panel inspection at1440×1000 and390×844 showed no overflow, outside the
+  editor with Ghost Update disabled. JS/CSS returned200 with exact source hashes.
+  Both origin weekly pages have the correct post placeholder and one hashed
+  script; normal news has neither. Browser placeholders are hidden with no href;
+  direct availability/PDF return404 with no-store, as no artifact exists.
+- Live validated renderer fixture: **10,270,476-byte PDF, exactly two279×432mm
+  pages**. Initial render8.6s; backend6.90s and worker6.68s; final backend through
+  the new renderer7.30s. This is renderer/runtime proof, not an exported edition.
+- Final **10 services running, eight health-checked healthy, zero restarts**.
+  Follow-up recreated only Ghost/renderer; worker briefly held and resumed with
+  the same ID/configuration. Other-container markers:48 preserved initially,
+  50 at follow-up; all43 unrelated markers preserved. Shared gateway PID789541
+  unchanged; scoped bot resumed with23 final polls. No test post/message/vote,
+  provider generation or existing-weekly editorial mutation.
+
+### Public-reader deployment reported by parent
+
+Worker version `69a4d0b0-a1b0-40da-b4b2-1d0e3e18895f`, source `23d89d7`, deployed
+at2026-10-24T20:23:15Z; deployment `54b352dd-8d7e-492c-af18-3db238306b2c`, prior
+version `823c71ad-715c-4828-a00e-37dec6981bad`. Current reader route
+`5f8f5287ffff44b7b39ab8c1a40ec98a`; look up the current `seharadar.com/*` route
+before rollback because Wrangler may recreate IDs. Unassigned Kanban exclusions
+`ade48ad81e8548db82432191419e6429` and `3daf888c8cf94725867daccc73b77c48` are
+unchanged. Origin remains `https://origin.seharadar.com`, local=false; secrets
+and ASSETS preserved. Production build/dry-run passed;50 tests/typecheck reran
+green after the template fix. Deployment checks:33 live checks,12 metadata/body
+comparisons covering66 paragraphs, and sample image200. Existing weekly path
+`/nshr-rdr-sh-lsbw-lwbyy-41-l-m-2026/` retains21 saved members.
+
+### Active monitoring degradation — unresolved
+
+An initial fresh/zero-lag post-resume observation did **not** persist. All13
+samples over146s,20:28:15–20:30:41Z, were stale: actual cursor lag191.6–236.6s,
+canonical backlog843–1051. Final20:48:17Z: **stale, `collection_failed`, lag313.35s**;
+cumulative admission drops40,919, collection-unavailable8,545 and replay1,267.
+Admission failures and PostgreSQL event-INSERT lock timeouts already existed at
+20:00:17Z, before rollout. Spool headroom requires strictly greater than1,114,112
+bytes: baseline1,122,304 had only8KiB spare; later exactly1,114,112 failed.
+Safely reclaimable identities fell300→0. The unchanged monitor's reader held a
+ShareLock blocking event INSERT at its100ms lock timeout; its own IP was confirmed.
+An absent `ingested_at` index is **not an established root cause**.
+
+The rollout hold coincided with worsening backlog; its contribution cannot be
+isolated. No evidence implicates the new print tables: there were no compositions
+or artifact workload. All183/34 preserved records remain exact. No monitor repair,
+restart, configuration or index changes were made. Parent owns priority1 diagnosis
+under existing `SehaRadar-oq37`; partial coverage alone does not describe this state.
+Evidence in the initial backup: `monitor-diagnosis-summary.json`,
+`monitor-diagnosis-2min.json`, `monitor-spool-baseline-comparison.json`,
+`monitor-capacity-baseline-comparison.json`, `monitor-lock-holder-diagnosis.json`.
+
+### Evidence, remaining acceptance and rollback
+
+Initial backup retains rollout-status, held-verification, final-runtime-markers,
+final-server-verification, route-checks, monitoring-observation, browser-verification,
+COMMANDS and checksums. Follow-up evidence includes `final-verification.json`,
+`routes.json`, `browser-verification.json`, `held-preservation.json`,
+`renderer-image-proof.json`, test logs, PDF and PNGs.
+
+`.9` remains **partial**: actual prepare/save/preview/approval/export/replacement
+end-to-end, populated-artifact recreation/restore,100% Actual size and real
+long-edge duplex proof remain pending. `.12` existing-weekly editorial proof was
+not performed. `.11` is deployed with the known monitoring issue above; staging
+was waived, not passed. Earlier source-only/no-build records are historical.
+
+Full deployment rollback:
+`python3 /srv/backups/epinews-print-23d89d7-20261024T200043Z/rollback.py rollback`.
+Scoped follow-up rollback:
+`python3 /srv/backups/epinews-print-fix-338a0fb-20261024T204520Z/rollback.py`.
+Both scripts passed syntax checks. They retain live PostgreSQL print data, spool
+and receipts; do not cold-restore the backup as a code rollback. Reader rollback
+is separate and requires the current route lookup described above.
+
 ## Four monitoring/statistics fixes — deployed 2026-10-24 (SehaRadar-3ikv)
 
 User selected **Deploy with existing checks**, explicitly skipping Compose staging.

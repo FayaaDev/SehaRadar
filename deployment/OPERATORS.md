@@ -1,13 +1,17 @@
 # SehaRadar operators
 
-## Physical Weekly — source-complete 2026-10-24
+## Physical Weekly — deployed 2026-10-24
 
 **Classic Newspaper front + paired back is the selected standard for all future
-new physical editions.** Source integration is authorized and implemented;
-staging was explicitly skipped. No runtime container build, staging or production
-rollout, commit or push is claimed. Full behavior, storage/service details,
-historical baseline and evidence are in the
-[print runtime runbook](print-weekly/README.md#current-runtime--source-complete-2026-10-24).
+new physical editions.** User authorized commit/push/deployment and skipped staging.
+Source `23d89d7a2b34c3a82218b20233240417f742e779` and follow-up
+`338a0fba4525b8d42b146ce14a9c69f3b570667e` are pushed and deployed, including
+separate renderer, native Ghost panel and reader integration. Full behavior,
+storage/service details and evidence are in the
+[print runtime runbook](print-weekly/README.md#current-runtime--deployed-2026-10-24)
+and [deployment record](FAYAALINK.md#physical-weekly--deployed-2026-10-24-monitoring-degraded-seharadar-0tp11).
+**Monitoring is actively stale/collection-failed; print deployment does not mean
+the entire system is healthy.** Earlier source-only status is historical.
 
 ### Editorial sequence
 
@@ -64,33 +68,60 @@ historical baseline and evidence are in the
   **same bytes**, without regeneration.
 - Downloads are presentation additions in both the Cloudflare vinext public
   reader and origin theme templates/scripts, **never writes into stored Ghost
-  HTML**. Authorized production installation must also update the persistent
+   HTML**. Production installation updated the persistent
   active theme under `/srv/docker/epinews/production-theme/edition-epinews-ea97608`;
-  its installer can overwrite the weekly overlay's templates.
+   its installer can overwrite the weekly overlay's templates. Retain native
+   `foreach tags` / `#match slug` / `../id` matching; Ghost `has` uses display names.
 - Back up complete PostgreSQL: `newsletter_print_editions` holds pointers/export
   state; `newsletter_print_versions` holds immutable composition/source/dictionary
   data, frozen embedded HTML, approval, hashes/checks and PDF **`bytea`**. The prior
-  representative PDF was **10,269,284 bytes (~10.3 MB)**, not a runtime size proof.
+   prototype PDF was10,269,284 bytes; deployed renderer fixture **10,270,476 bytes
+   (~10.3 MB)** is runtime proof, not a saved managed edition.
   `pg_dump` includes all print data; **no artifact volume** is needed. Retain the
   existing coherent MySQL/Ghost-content/configuration backup too. Never delete
   print-version history or clear barriers during retry/restore/rollback.
 - The new internal-network `physical-renderer` is separate from the capture
   browser and needs its **own `deployment/print-weekly/Dockerfile.runtime` build**.
-  It requires `APP_TOKEN`, but current root Compose's shared `.env.local` envfile
-  passes **all original values**, not only that token. Backend/worker connect via
-  `PHYSICAL_RENDERER_URL`; preserve the original configuration and secret values.
+   It is built/deployed with UID1000/read-only root/tmpfs `/tmp` and image-baked
+   `HOME=/tmp` for native Chrome. Root Compose's shared `.env.local` is source
+   configuration; production has no such file. Production `print.compose.yml`
+   explicitly supplies private envfiles and gives renderer only `APP_TOKEN` plus
+   non-secret configuration. Only backend/worker/renderer join internal
+   `epinews_physical`; no host port. Backend/worker connect via
+   `PHYSICAL_RENDERER_URL`, preserving original env/mounts/commands/settings otherwise.
+   Retain all five overlays: root/fayaalink/article-dictionaries/fourfixes/print,
+   and the explicit print installer in production `single-theme.sh`.
 
 ### Evidence boundary and remaining acceptance
 
-Current evidence: **99 scoped backend/editorial/worker checks** (including 42 print
-tests with disposable native PostgreSQL and synthetic transports), **20 local
-Chrome renderer tests**, offline bridge/injected-DOM/installer checks, and public
-reader **50 tests/typecheck/build** passed. Compose passed **static configuration
-validation only**. Real Ghost/native HTTP, authenticated browser/mobile,
-service recreation persistence, runtime container build and actual-size/duplex
-proof remain pending under **`SehaRadar-0tp.9`** acceptance. **`.11` deployment** and
-**`.12` existing-weekly editorial/physical proof** remain separate: source
-completion authorizes neither rollout nor automatic creation for a past issue.
+Deployed checks: **98 backend +64 worker/shared executions,99 distinct**, renderer
+**20/20**, offline bridge/DOM/native Ghost installer and packaged-template checks
+passed. Reader50 tests/typecheck/build/dry-run passed; tests/typecheck reran green
+after the template fix. Final35 apex/origin routes passed; authenticated state at
+weekly `6ad3e1feedcb3000015bd899` is version0/composition null/idle. Native panel
+visuals passed1440×1000/390×844 without overflow, outside the editor with Update
+disabled. Assets matched source hashes; weekly placeholders remain hidden/no href,
+normal news has none, and direct availability/PDF404 no-store is expected.
+The live renderer fixture produced two279×432mm pages; final backend render7.30s.
+No existing-weekly prepare/save/approval/export or test post/message/vote/provider
+generation occurred. Its21 saved members remain unchanged.
+
+`.9` remains **partial**: actual prepare/save/preview/approval/export/replacement
+end-to-end, populated-artifact recreation/restore and actual-size/duplex proof
+remain pending. **`.11` is deployed with known monitoring degradation**;
+**`.12` existing-weekly editorial/physical proof was not performed**. Staging was
+waived, not passed. Coherent backup preserved40 prior PG tables/98 MySQL tables,
+content/native SQLite/spool and183 sent payloads/34 missing-body identities; new
+print tables were empty. Retain live print data/spool/receipts on code rollback.
+
+Final20:48:17Z monitoring was **stale/collection_failed,313.35s lag**, after13
+stale samples over146s with backlog843–1051. Admission and event-INSERT lock
+timeouts predate rollout; the hold coincided with worsening backlog but its
+contribution cannot be isolated. No evidence ties this to print workload (none
+existed). No monitor repair/restart/config/index change was made; parent owns
+priority1 `SehaRadar-oq37` diagnosis. Service health checks do not establish
+monitoring freshness. Exact image identities, backup paths, diagnosis evidence
+and syntax-checked rollback commands are in the deployment record above.
 
 ## Telegram acquisition — deployed 2026-10-20
 

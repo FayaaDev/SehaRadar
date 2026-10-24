@@ -7,11 +7,12 @@ front plus [the Classic back](layouts/classic-newspaper-back.png), also recorded
 [the two-page PDF](layouts/classic-newspaper.pdf). See the
 [fixed design contract](layouts/DESIGN.md) and [retained alternatives](layouts/README.md).
 
-For epic `SehaRadar-0tp`, source Ghost/backend integration is now authorized;
-staging is explicitly skipped this session. Actual-size physical/duplex proof
-and real Ghost/service-recreation acceptance remain pending separately. No
-production deployment, commit or push is authorized, and no completed backend
-functionality or new test results are claimed here. Future new issues default
+For epic `SehaRadar-0tp`, the user subsequently authorized commit, push and deployment;
+the integration is deployed with source `23d89d7` and correction `338a0fb`.
+Staging was explicitly skipped. Actual-size physical/duplex proof and populated
+editorial/export lifecycle and artifact recreation/restore acceptance remain pending.
+Current checks and deployment evidence are in [the runtime runbook](../../deployment/print-weekly/README.md).
+No existing weekly was prepared or exported during rollout. Future new issues default
 to Classic; frozen prior compositions/PDFs retain their approved template inputs
 and must not regenerate on template changes.
 

@@ -1,5 +1,27 @@
 # Cloudflare frontend migration plan
 
+## Physical-weekly reader update — deployed 2026-10-24
+
+User authorized commit, push and deployment with staging skipped. Source `23d89d7`
+is live on `seharadar-reader`, version `69a4d0b0-a1b0-40da-b4b2-1d0e3e18895f`,
+deployment `54b352dd-8d7e-492c-af18-3db238306b2c` (20:23:15 UTC). Both weekly
+views check current print availability and show a download only for a completed
+approved artifact; exact public print GET endpoints proxy uncached to origin.
+The existing weekly has no prepared composition/artifact: both endpoints correctly
+return 404/no-store and neither reader view shows a download.
+
+Production build/dry run, 33 live route/cache checks and 12 content/metadata
+comparisons passed; all 66 sampled paragraphs and a current image were preserved.
+Reader tests/typecheck remain green (50 tests). Origin, secret/bindings and
+query-redacted observability are preserved. Active reader route ID is now
+`5f8f5287ffff44b7b39ab8c1a40ec98a`; the unassigned Kanban exclusions are unchanged.
+Re-query routes before rollback because Wrangler may recreate IDs. Previous
+version `823c71ad-715c-4828-a00e-37dec6981bad` remains available for rollback.
+`338a0fb` fixes only the origin template/runtime packaging/tests; the reader's
+deployed application source remains identical. See `deployment/FAYAALINK.md` for
+server rollout, backups, active monitoring degradation and remaining acceptance.
+Earlier deployment records below are historical.
+
 ## Production update — 2026-10-22 (2026-10-21 UTC)
 
 User explicitly approved production and skipped further staging (`SehaRadar-8siq.6`).

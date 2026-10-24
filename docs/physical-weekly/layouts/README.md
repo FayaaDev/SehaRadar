@@ -11,11 +11,12 @@ Numbering retains the later baseline and supersedes the original no-page-numbers
 The [fixed Classic geometry](DESIGN.md) governs new issues. Frozen prior
 compositions and PDFs retain their approved template inputs and must not
 regenerate on template changes. Other layouts remain comparison evidence.
-Source Ghost/backend integration for `SehaRadar-0tp` is now authorized; staging
-is explicitly skipped this session. Physical actual-size/duplex proof and real
-Ghost/service-recreation acceptance remain pending separately. No production,
-commit or push is authorized; this update claims no completed backend functionality
-or new tests. Historical technical checks and “SHIP” wording retain their limited scope.
+The user subsequently authorized commit, push and deployment of `SehaRadar-0tp`;
+source `23d89d7` and correction `338a0fb` are deployed, with staging skipped.
+Physical actual-size/duplex proof, populated editorial/export lifecycle and artifact
+recreation/restore acceptance remain pending. See the [runtime runbook](../../../deployment/print-weekly/README.md)
+for current checks and production evidence. Historical technical checks and “SHIP”
+wording retain their limited scope.
 
 ## Selected layout and full front/back alternatives
 

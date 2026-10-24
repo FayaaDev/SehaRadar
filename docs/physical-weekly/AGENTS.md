@@ -7,9 +7,10 @@ On **2026-10-24**, the user explicitly selected
 `layouts/classic-newspaper-front.png`; after the matching back was announced,
 the user said **“Proceed”**. Use that front with `layouts/classic-newspaper-back.png`
 and the two-page `layouts/classic-newspaper.pdf` as the paired reference.
-Source Ghost/backend integration for epic `SehaRadar-0tp` is now authorized.
-Staging is explicitly **skipped this session**; physical actual-size/duplex proof
-and real Ghost/service-recreation acceptance remain pending separately.
+The user subsequently authorized commit, push and deployment of epic `SehaRadar-0tp`;
+source `23d89d7` and correction `338a0fb` are deployed. Staging was explicitly
+**skipped**; physical actual-size/duplex proof, populated editorial/export lifecycle
+and artifact recreation/restore acceptance remain pending separately.
 This supersedes the earlier no-selection/exploration-only scope. Earlier “SHIP”
 wording remains limited to its reviewed artifact; it is not new test evidence.
 
@@ -85,6 +86,8 @@ Docker checks were explicitly skipped for the layout alternatives, and staging
 is waived this session. Use the dedicated project for eventual authorized staging.
 Use Bun for JavaScript and UV for Python.
 
-Source Ghost/backend integration is authorized; this document does not assert
-completed runtime acceptance. No commit, push, production deployment or distribution
-is authorized. Follow Beads for the remaining acceptance and rollout work.
+Production integration is deployed under the user's commit/push/deploy instruction;
+this document does not assert completed end-to-end or physical-print acceptance.
+No existing issue was prepared/approved/exported during deployment. Follow Beads
+and `deployment/FAYAALINK.md` for remaining acceptance, monitoring degradation and
+the separately curated existing-weekly edition.

@@ -8,7 +8,7 @@ The physical edition uses the same رادار صحة identity and follows the di
 
 This document records the approved design and implementation plan for epic `SehaRadar-0tp`. On **2026-10-24**, the user selected **Classic Newspaper** via `docs/physical-weekly/layouts/classic-newspaper-front.png`; after the matching back was announced, the user said **“Proceed”**. The selection covers the paired front/back design and its two-page `classic-newspaper.pdf` as the standard for all future new physical issues.
 
-**Current authorization:** source Ghost/backend integration may proceed. Staging is explicitly **skipped for this session**. Actual-size physical/duplex proof and real Ghost/service-recreation acceptance remain pending separate acceptance; selection is not evidence that those checks passed or that integration is complete. No production deployment, commit or push is authorized. This scope supersedes the earlier planning-only restriction.
+**Current authorization/status:** the user subsequently requested **“Commit, push, deploy”**. Source `23d89d7` and correction `338a0fb` are committed/pushed and the integration is deployed to Fayaalink and the existing Cloudflare reader. Staging was explicitly skipped. Actual-size physical/duplex proof, populated editorial/export lifecycle and artifact recreation/restore acceptance remain pending; no existing weekly was prepared or exported during rollout. See `deployment/FAYAALINK.md` for verified checks, backups and active monitoring degradation. This supersedes the earlier planning/source-only restriction.
 
 ## 2. Fixed output contract
 

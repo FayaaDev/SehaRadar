@@ -1,11 +1,14 @@
 # Public reader
 
-**Production deployed 2026-10-22:** `seharadar-reader` version
-`2338c7d5-5d34-4e6d-a9c6-367d49d567e5` (merged source `1eb0c19`) serves `seharadar.com/*` using
+**Production updated 2026-10-24:** `seharadar-reader` version
+`69a4d0b0-a1b0-40da-b4b2-1d0e3e18895f` (source `23d89d7`) serves `seharadar.com/*` using
 `https://origin.seharadar.com`. Keep the unassigned `/kanban` and `/kanban/*`
 Worker route exclusions. User approved production and skipped further staging;
 the historical capacity failure and deferred checks below remain unresolved.
-See `../deployment/FAYAALINK.md` for verification and route-only rollback.
+Physical-weekly availability/download integration is deployed; 33 live edge checks
+and 12 content comparisons passed. Existing issue print endpoints return 404/no-store
+because no composition or artifact was created. See `../deployment/FAYAALINK.md`
+for verification, prior Worker version and rollback; look up the current route ID first.
 
 Final test cleanup: reader/failure-reader, smoke UI, Ghost and Ghost MySQL are
 stopped; their data is retained. Existing backend/PostgreSQL services were left

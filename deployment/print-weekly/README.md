@@ -1,6 +1,6 @@
 # Physical Weekly — runtime operations and historical prototype
 
-## Current runtime — source-complete, 2026-10-24
+## Current runtime — deployed, 2026-10-24
 
 The user selected **Classic Newspaper front + paired back** as the standard for
 all future new physical editions and authorized source integration. The runtime
@@ -10,14 +10,18 @@ is implemented in `backend/newsletter/physical.py`, the additive print schema in
 [Classic front, back and PDF](../../docs/physical-weekly/layouts/README.md), with
 geometry in the [Classic design contract](../../docs/physical-weekly/layouts/DESIGN.md).
 The [approved scope](../../PhysicalNewsletter.md) and
-[operator workflow](../OPERATORS.md#physical-weekly--source-complete-2026-10-24)
+[operator workflow](../OPERATORS.md#physical-weekly--deployed-2026-10-24)
 provide the editorial context.
 
-**Staging was explicitly skipped. No runtime container build, staging run,
-production deployment, commit or push has been performed for this integration.**
-Source completion does not close `SehaRadar-0tp.9` acceptance;
-`SehaRadar-0tp.11` deployment and `SehaRadar-0tp.12` editorial/physical proof of
-the existing published weekly remain separate pending work.
+**Production deployed with user-authorized commit/push and staging waiver.**
+Source `23d89d7a2b34c3a82218b20233240417f742e779` and follow-up
+`338a0fba4525b8d42b146ce14a9c69f3b570667e` are pushed. Runtime images and the
+public reader are deployed; exact identities, preservation evidence and rollback
+are in the [deployment record](../FAYAALINK.md#physical-weekly--deployed-2026-10-24-monitoring-degraded-seharadar-0tp11).
+`SehaRadar-0tp.11` is deployed with **active stale/collection-failed monitoring**,
+not entire-system health. `.9` remains partial; `.12` existing-weekly editorial/
+physical proof remains pending. No existing weekly was prepared, saved, approved
+or exported. Earlier source-only/no-build evidence below is a historical checkpoint.
 
 The week-41 six-column prototype below is **historical baseline evidence**, not
 the current runtime template or a command for exporting managed weekly issues.
@@ -122,9 +126,11 @@ vinext `public-web/app/weekly-newsletter/page.tsx` and `[slug]/page.tsx` check
 availability and append the link; origin `weekly-index.hbs` / `weekly-post.hbs`
 use `weekly-print-download-v1.js` installed as a content-hashed theme asset.
 The reader proxies the exact public GET endpoints to the origin without caching.
-On an authorized production rollout, synchronize the persistent active theme
+Production synchronized the persistent active theme
 `/srv/docker/epinews/production-theme/edition-epinews-ea97608` as well: its installer
-runs after the weekly overlay and can replace its templates. **Never mutate a
+runs after the weekly overlay and can replace its templates. Retain both copies.
+The native post template uses `foreach tags` / `#match slug` / `../id`, because
+Ghost `has` matches display names, not slugs. **Never mutate a
 weekly post's stored Ghost HTML to insert the download.**
 
 ### Storage, backups and runtime service
@@ -134,8 +140,9 @@ weekly post's stored Ghost HTML to insert the download.**
 | `newsletter_print_editions` | Digest identity; current, requested and downloadable version pointers; status, failure attempts, availability time, claim token, lease and error |
 | `newsletter_print_versions` | Immutable composition/source/dictionary JSON; first successful frozen HTML and hash/template/checks; approval; final PDF `bytea`, SHA-256 and checks |
 
-The prior representative PDF was **10,269,284 bytes (about 10.3 MB)**; this is
-baseline sizing evidence, not a measurement of the integrated runtime. PostgreSQL
+The historical prototype PDF was **10,269,284 bytes**; the deployed runtime's
+validated fixture PDF was **10,270,476 bytes (about 10.3 MB)**, not an exported
+managed edition. PostgreSQL
 `bytea` keeps artifacts with their edition/version metadata. A complete `pg_dump`
 includes both tables, JSON, frozen HTML/embedded resources and PDF bytes: **no
 extra print-artifact volume is required**. Include them in the existing coherent
@@ -153,20 +160,56 @@ the pinned Chrome base, UV-installed render dependencies, template, fonts and lo
 it runs as UID 1000 with read-only root and temporary `/tmp`, without artifact
 mounts. `APP_TOKEN` is the only required application credential for its authenticated
 `/html` and `/render` requests; `/health` is local-service health. **Current Compose
-uses shared `env_file: .env.local`, so the service inherits all original values
-in that file, not only `APP_TOKEN`.** Preserve existing configuration and do not
-print resolved secrets during validation.
+uses shared `env_file: .env.local` in source only.** Production has no `.env.local`;
+`print.compose.yml` explicitly supplies private envfiles, with only `APP_TOKEN`
+and non-secret configuration for the renderer, not all application secrets.
+Production uses internal `epinews_physical` for backend/worker/renderer only,
+no host port, UID1000/read-only root/tmpfs `/tmp`, and image-baked `HOME=/tmp`.
+The latter fixes native Chrome crash-handler startup. Retain all five deployed
+overlays: root, fayaalink, article-dictionaries, fourfixes, print. Backend/worker
+original environment/mounts/commands/settings remain except renderer URL/network.
+Production `single-theme.sh` bypasses the image entrypoint; retain its explicit
+print-installer invocation and synchronized persistent active theme.
 
-The **separate renderer runtime image must be built**, in addition to the affected
+The **separate renderer runtime image was built and deployed**, in addition to the affected
 backend/worker and Ghost integration images and public-reader build, before an
-authorized runtime rollout. Building the root backend or the old prototype image
+authorized runtime rollout. Future builds of the root backend or old prototype image
 does not build this service. Layout/font/runtime changes require that separate
 build for newly previewed versions; frozen versions continue to use their saved
 HTML. No build/start command here authorizes starting a local or production stack.
 
-### Current evidence and pending acceptance
+### Deployed results and pending acceptance
 
-Final scoped source-integration checks:
+- Deployed-image checks passed: **98 backend +64 worker/shared executions,
+  99 distinct checks**. Final renderer **20/20** passed; the initial19/20 was a
+  negative fixture overflowing before its intended fallback diagnostic, corrected
+  with a shorter fixture, supplemental native check and full final-suite rerun.
+  Offline bridge/DOM/native actual-Ghost installer checks and packaged-template
+  `check_weekly_print_template.cjs` passed. Reader50 tests/typecheck/build/dry-run
+  passed, with tests/typecheck rerun green after the template fix.
+- **35 final apex/origin route checks passed**. Authenticated native Ghost state
+  at weekly `6ad3e1feedcb3000015bd899` returned200, version0/composition null/idle.
+  Desktop1440×1000/mobile390×844 panel visuals showed no overflow, outside the
+  editor with Update disabled; exact-hash JS/CSS returned200. Both origin weekly
+  pages have the correct placeholder and one hashed script; normal news has
+  neither. Browser placeholders remain hidden/no href; availability/PDF404 no-store
+  is expected because there is no approved artifact.
+- Live renderer fixture: **two279×432mm pages,10,270,476 bytes**; initial8.6s,
+  backend6.90s, worker6.68s, final backend→new renderer7.30s. No production
+  prepare/save/approval/export, test post/message/vote or provider generation.
+- Coherent held backup preserved all40 prior PostgreSQL public tables (31 business),
+  98 MySQL tables, Ghost content/native SQLite/spool; two new print tables empty.
+  All183 sent-alert payloads and34 missing-body identities matched. Final10
+  services running/eight health-checked healthy/zero restarts is service evidence,
+  **not monitoring freshness**. Final monitoring20:48:17Z remained stale/
+  collection_failed,313.35s lag; all13 prior samples over146s were stale with
+  backlog843–1051. Admission/INSERT lock-timeout evidence predates rollout;
+  rollout-hold contribution cannot be isolated. No monitor repair/restart/config/
+  index change occurred. See the deployment record for diagnosis and backups.
+
+### Historical source-completion checks
+
+Scoped checks at the earlier source-only checkpoint:
 
 - **99 backend/editorial/worker checks passed**: 42 print composition, real local
   PostgreSQL/API and synthetic-transport tests, 56 existing digest/editorial
@@ -191,13 +234,13 @@ Renderer dependency pins/native Chrome instructions are in
 `tests/newsletter/test_physical_renderer.py`. Reader commands are in
 `public-web/README.md`. These checks do not replace the pending runtime acceptance.
 
-`SehaRadar-0tp.9` remains pending real Ghost/native HTTP, authenticated browser and
-desktop/mobile panel/download checks, success/failure/replacement flows and
-container recreation persistence. Runtime container build, **100% / Actual size**
-tabloid inspection and real long-edge duplex proof are also pending. These checks
-are distinct from `SehaRadar-0tp.11` deployment and `SehaRadar-0tp.12` manual
-editorial/physical proof for the existing published issue. The latter requires
-explicit selections and approval, not automatic historical enrollment.
+`SehaRadar-0tp.9` is **partial**: deployed native HTTP/authenticated desktop/mobile
+panel checks and runtime build/rendering passed. Actual prepare/save/preview/
+approval/export/replacement end-to-end and populated-artifact recreation/restore
+remain pending, as do **100% / Actual size** tabloid inspection and real long-edge
+duplex proof. `.11` deployment is complete with the known monitoring degradation;
+`.12` manual editorial/physical proof for the existing published issue was not
+performed. It requires explicit selections and approval, not historical enrollment.
 
 ## Historical baseline — week 41 print revision, 2026-10-22
 
