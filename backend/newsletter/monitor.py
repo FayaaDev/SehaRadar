@@ -307,6 +307,8 @@ def accept_event(spool, event: dict) -> str:
 
 
 def _telegram_eligible(incident):
+    if os.environ.get("MONITORING_TELEGRAM_ENABLED", "false").lower() != "true":
+        return False
     # Delivery policy only: routine outcomes still qualify dashboard incidents.
     code = incident.get("code", "")
     uncertain = (incident.get("uncertain") or incident.get("failure_outcome") == "uncertain"

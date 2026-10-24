@@ -162,7 +162,7 @@ class MonitoringIntegrationTests(unittest.TestCase):
             "MONITORING_ENVIRONMENT": "epinews-smoke",
             "MONITORING_ACCESS_TEST_JWKS_FILE": str(Path(directory) / "jwks.json"),
             "MONITORING_SPOOL_PATH": str(Path(directory) / "spool.sqlite3"),
-            "MONITORING_PROBES": "[]", "MONITORING_TELEGRAM_BOT_TOKEN": "synthetic-only",
+            "MONITORING_PROBES": "[]", "MONITORING_TELEGRAM_ENABLED": "true", "MONITORING_TELEGRAM_BOT_TOKEN": "synthetic-only",
             "MONITORING_TELEGRAM_CHAT_ID": "-1",
         }), patch.object(monitor, "_scheduler", scheduler), patch("sys.argv", ["fixture", "monitor"]):
             try:

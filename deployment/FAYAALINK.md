@@ -1,5 +1,43 @@
 # EpiNews on FayaaLink
 
+## All monitoring Telegram alerts disabled — deployed 2026-10-24 (SehaRadar-xbe8)
+
+User explicitly requested all monitoring alerts disabled in Telegram and skipped
+staging for direct production deployment. Monitoring remains dashboard-only;
+article announcements, voting and bot/plugin runtime are unchanged. This supersedes
+the technical-failure exceptions in the earlier Telegram noise-filter rollout.
+
+- Shared intent and final-send eligibility now check `MONITORING_TELEGRAM_ENABLED`,
+  default false. Root Compose defaults false and the production monitor overlay
+  explicitly persists `"false"`. Pending/failed alerts are suppressed before the
+  send barrier; prior sent/uncertain receipts remain intact.
+- Only monitor recreated, from the exact deployed capacity-repair image with only
+  `monitor.py` replaced: `epinews-monitor:xbe8`, image
+  `sha256:cfecafefa9ae76eb8f3b2fc9021f3c786a7c068d9c9ae0b69966133dd1e87242`.
+  The initial image encountered a source-file permission restart loop; explicit
+  runtime ownership corrected it. Final container started **13:37:17Z** and has
+  zero restarts. Backend, worker, bot and other services retained their runtime.
+- Full network-none Docker engine checks: **117 tests, 104 passed, 13 optional
+  skips**. Eight final-image offline checks passed. The regression covers disabled
+  technical alerts/recovery, pending/failed suppression across spool reopen,
+  unchanged sent receipts and continued event replay. Synthetic transport fixtures
+  explicitly opt in; no live Telegram test message was sent.
+- **70-second production observation:** zero new send attempts, all **183 sent
+  receipts unchanged**, zero pending/failed/sending/uncertain alerts. Collection and
+  probe state advanced; final collection/replay error-free with zero canonical lag.
+  Nine EpiNews services running, healthy where checked, zero final-container
+  restarts; **51 other running-container markers/configurations preserved**.
+- Health, news, monitoring and `/monitoring/api/overview` passed; overview reports
+  fresh data. Article/voting GET routes retain authentication responses.
+  `/api/monitoring/status` is not an endpoint (404). Existing source/watch coverage
+  gaps remain visible on the dashboard.
+- Protected cold spool/config/source backup and exact commands/evidence:
+  `/srv/backups/epinews-monitor-telegram-xbe8-20261024/`, including `COMMANDS.md`
+  and `final-evidence.json`. Rollback restores the capacity-compatible original
+  image/config/source **while retaining the current spool and receipts**:
+  `sudo -n sh /srv/backups/epinews-monitor-telegram-xbe8-20261024/rollback.sh`.
+  No commit or push.
+
 ## Monitoring capacity repair — deployed 2026-10-24 (SehaRadar-obcl)
 
 User explicitly authorized commit, push and production rollout after isolated

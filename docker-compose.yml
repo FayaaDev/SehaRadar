@@ -231,6 +231,7 @@ services:
       # Native remains unknown until its external runtime and read-only mount exist.
       # Four producer caps total 16 MiB; SQLite+journal must use SPOOL_BUDGET=48 MiB.
       MONITORING_PROBES: ${MONITORING_PROBES:-[{"component":"postgres","kind":"postgres","dsn_env":"DATABASE_URL"},{"component":"backend","kind":"http","url":"http://backend:8000/health"},{"component":"ghost","kind":"ghost"},{"component":"changedetection","kind":"source"},{"component":"mysql","kind":"mysql"},{"component":"storage","kind":"storage","operation":"storage_probe","path":"/var/lib/epinews-monitor/monitor.sqlite3","logs":["/var/log/producers/backend/events.jsonl","/var/log/producers/worker/events.jsonl","/var/log/producers/renderer/events.jsonl"]},{"component":"backend_logs","kind":"log","path":"/var/log/producers/backend/events.jsonl"},{"component":"worker_logs","kind":"log","path":"/var/log/producers/worker/events.jsonl"},{"component":"renderer_logs","kind":"log","path":"/var/log/producers/renderer/events.jsonl"}]}
+      MONITORING_TELEGRAM_ENABLED: ${MONITORING_TELEGRAM_ENABLED:-false}
       MONITORING_TELEGRAM_BOT_TOKEN: ${MONITORING_TELEGRAM_BOT_TOKEN:-}
       MONITORING_TELEGRAM_CHAT_ID: ${MONITORING_TELEGRAM_CHAT_ID:-}
     volumes:

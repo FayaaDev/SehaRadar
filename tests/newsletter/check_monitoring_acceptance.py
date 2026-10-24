@@ -808,7 +808,7 @@ def runtime_restore():
             assert source_parity, "Restore image must match every checkout newsletter module"
         run("monitor", images["backend"], detached=True, network=prefix,
             environment=env | {"MONITORING_SPOOL_PATH": "/spool/monitor.sqlite3", "MONITORING_PROBES": "[]",
-                "MONITORING_TELEGRAM_BOT_TOKEN": "synthetic-only", "MONITORING_TELEGRAM_CHAT_ID": "-1"},
+                "MONITORING_TELEGRAM_ENABLED": "true", "MONITORING_TELEGRAM_BOT_TOKEN": "synthetic-only", "MONITORING_TELEGRAM_CHAT_ID": "-1"},
             mounts=(repository, volumes["spool"] + ":/spool", *((volumes["evidence"] + ":/evidence",) if synthetic else ())),
             command=(("python", "-B", script, "runtime-monitor") if synthetic else
                      ("python", "-B", "/workspace/tests/newsletter/monitoring_fixture.py", "monitor")))

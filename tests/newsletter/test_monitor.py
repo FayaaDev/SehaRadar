@@ -127,6 +127,9 @@ class PG:
 
 class MonitorTests(unittest.TestCase):
     def setUp(self):
+        self.telegram = patch.dict(os.environ, {"MONITORING_TELEGRAM_ENABLED": "true"})
+        self.telegram.start()
+        self.addCleanup(self.telegram.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.path = str(Path(self.directory.name) / "monitor.db")
         self.db = m.open_spool(self.path)
@@ -242,6 +245,30 @@ class MonitorTests(unittest.TestCase):
         retry = {"state": "exhausted", "attempt": 2, "next_at": None}
         self.add(event(retry=retry), event(component="alert_transport", outcome="uncertain"))
         self.assertEqual(len(self.records("alerts")), 1)
+
+    def test_disabled_telegram_keeps_incidents_suppresses_queue_and_preserves_receipts(self):
+        self.qualify()
+        self.send()
+        sent = self.records("alerts")[0]
+        with self.db:
+            for state in ("pending", "failed"):
+                m._put(self.db, "alerts", state, dict(sent, state=state, next_attempt_at=m._stamp(NOW)), NOW)
+        self.db.close()
+        self.db = m.open_spool(self.path)
+        with patch.dict(os.environ, {"MONITORING_TELEGRAM_ENABLED": "false"}):
+            self.add(event(60, outcome="success"), event(90, outcome="success"), seconds=90)
+            self.add(event(120, component="monitor", operation="replay", code="replay_unavailable"),
+                     event(150, component="monitor", operation="replay", code="replay_unavailable"), seconds=150)
+            for _ in range(4):
+                self.send(150, lambda *_: self.fail("Disabled monitoring must never call Telegram"))
+            self.assertEqual(len(self.records("incidents")), 2)
+            self.assertEqual(sum(a["state"] == "suppressed" for a in self.records("alerts")), 2)
+            self.assertEqual(m._get(self.db, "alerts", sent["alert_id"]), sent)
+            self.replay()
+            self.assertTrue(self.pg.events)
+        with patch.dict(os.environ):
+            os.environ.pop("MONITORING_TELEGRAM_ENABLED", None)
+            self.assertFalse(m._telegram_eligible({"component": "monitor", "code": "replay_unavailable"}))
 
     def test_routine_canonical_incidents_remain_dashboard_only(self):
         from newsletter.monitoring_events import _canonical_event

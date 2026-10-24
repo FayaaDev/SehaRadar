@@ -145,7 +145,13 @@ Policy with owner-approved numeric thresholds (precise identity/timing semantics
 
 Alerts contain an English summary, impact, first/last occurrence, retry/reconciliation status, and a private dashboard link. They must not contain secrets or full source/model payloads.
 
-Use the existing editorial group and existing bot as a send-only transport, with no second poller. Proposed monitor configuration: `MONITORING_TELEGRAM_CHAT_ID` and `MONITORING_TELEGRAM_BOT_TOKEN`, provisioned privately to match that destination at rollout. Existing feedback/API credentials are not Telegram bot tokens. Staging uses fake chat/token values and a synthetic injected sender; never contact the live group in acceptance tests.
+**Current policy — 2026-10-24:** all monitoring alerts are dashboard-only.
+`MONITORING_TELEGRAM_ENABLED` defaults to false and is explicitly false in production.
+It blocks new alert intents and suppresses pending/failed deliveries, preserving
+existing receipts. Article announcements and voting are independent and remain enabled.
+The transport rules above apply only if monitoring Telegram delivery is explicitly
+re-enabled. Synthetic tests opt in with fake chat/token values and an injected
+sender; never contact the live group in acceptance tests.
 
 Deduplicate by incident and alert transition. Repeated occurrences update incident counts; notify again only on agreed escalation, recurrence after recovery, or recovery. Persist alert intent and delivery status across restarts. Handle ambiguous Telegram sends explicitly rather than blindly resending.
 

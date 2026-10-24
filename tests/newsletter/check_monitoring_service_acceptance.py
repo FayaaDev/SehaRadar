@@ -31,6 +31,7 @@ def records(spool, kind):
 
 def main():
     assert os.environ.get("MONITORING_ENVIRONMENT") == "epinews-smoke"
+    os.environ["MONITORING_TELEGRAM_ENABLED"] = "true"  # Synthetic sender only.
     post = {"id": "a" * 24, "title": "SYNTHETIC edited title", "status": "published",
             "feature_image": None, "feature_image_caption": None}
     watch = {"paused": False, "time_between_check": {"hours": 3}}
