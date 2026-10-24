@@ -893,7 +893,7 @@ class DigestTests(unittest.TestCase):
         for mode in ("put-timeout-after", "put-timeout-before"):
             with self.subTest(mode=mode):
                 with connect() as db:
-                    db.execute("TRUNCATE newsletter_digests")
+                    db.execute("TRUNCATE newsletter_digests CASCADE")
                 self.remote = None
                 self.mode = "ok"
                 digest.build_digest(self.issued)
@@ -1108,7 +1108,7 @@ class DigestTests(unittest.TestCase):
         self.assertEqual((row["status"], self.posts()), ("delivered", 1))
         self.assertEqual(sum(r.url.host == "model.test" for r in self.calls), model_calls, "Saved issue is reused")
         with connect() as db:
-            db.execute("TRUNCATE newsletter_digests")
+            db.execute("TRUNCATE newsletter_digests CASCADE")
         self.remote = None
         self.mode = "timeout-before"
         self.assertEqual(digest.build_digest(self.issued)["status"], "failed")
@@ -1125,12 +1125,12 @@ class DigestTests(unittest.TestCase):
             self.assertEqual(digest.build_digest()["status"], "delivered")
         self.remote = None
         with connect() as db:
-            db.execute("TRUNCATE newsletter_digests")
+            db.execute("TRUNCATE newsletter_digests CASCADE")
             db.execute("UPDATE newsletter_publications SET status='pending'")
         with self.assertRaisesRegex(ServiceError, "No confirmed published Ghost stories in the epidemiological week"):
             digest.build_digest()
         with connect() as db:
-            db.execute("TRUNCATE newsletter_digests")
+            db.execute("TRUNCATE newsletter_digests CASCADE")
             db.execute("UPDATE newsletter_publications SET status='published'")
         with TestClient(app) as api:
             created = api.post("/api/digests")

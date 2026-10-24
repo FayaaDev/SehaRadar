@@ -6,7 +6,9 @@ Produce a curated, print-ready edition of each weekly newsletter for physical pr
 
 The physical edition uses the same رادار صحة identity and follows the digital issue's opening section, but includes only manually selected articles, condensed into image-prominent headlines and brief descriptions.
 
-This document records the approved design and implementation plan. It does not authorize production deployment. No application implementation is included in this planning task.
+This document records the approved design and implementation plan for epic `SehaRadar-0tp`. On **2026-10-24**, the user selected **Classic Newspaper** via `docs/physical-weekly/layouts/classic-newspaper-front.png`; after the matching back was announced, the user said **“Proceed”**. The selection covers the paired front/back design and its two-page `classic-newspaper.pdf` as the standard for all future new physical issues.
+
+**Current authorization:** source Ghost/backend integration may proceed. Staging is explicitly **skipped for this session**. Actual-size physical/duplex proof and real Ghost/service-recreation acceptance remain pending separate acceptance; selection is not evidence that those checks passed or that integration is complete. No production deployment, commit or push is authorized. This scope supersedes the earlier planning-only restriction.
 
 ## 2. Fixed output contract
 
@@ -15,7 +17,7 @@ This document records the approved design and implementation plan. It does not a
 | Paper | Tabloid, 279 × 432 mm, portrait |
 | Physical extent | One sheet, printed double-sided |
 | PDF extent | Exactly two pages: front and back |
-| Pagination | No extra pages, page numbers or article continuations |
+| Pagination | Front numbered 1, back numbered 2; no extra pages or article continuations |
 | Language | Arabic, right-to-left, with correct mixed Arabic/English rendering |
 | Content | Digital opening section followed by a manually selected subset of articles |
 | Article treatment | Prominent image, headline and brief description; no full-length articles |
@@ -46,33 +48,34 @@ Use selected existing images only. Do not generate substitutes for video, audio 
 
 ## 4. Print design
 
-Reference: `docs/MoHweek.jpeg`.
+Approved reference: [Classic front](docs/physical-weekly/layouts/classic-newspaper-front.png), [matching back](docs/physical-weekly/layouts/classic-newspaper-back.png) and [two-page PDF](docs/physical-weekly/layouts/classic-newspaper.pdf). The fixed composition is recorded in [the Classic design contract](docs/physical-weekly/layouts/DESIGN.md).
 
-Adopt its strong masthead, prominent lead story, image-led modular blocks and compact visual hierarchy. Retain رادار صحة branding rather than copying the reference's Ministry of Health identity.
+The earlier `docs/MoHweek.jpeg` reference informed exploration. Classic Newspaper now governs the strong masthead, prominent lead story, ruled news columns and reverse-side knowledge desk, retaining رادار صحة branding. Other layouts and the earlier baseline remain comparison/check evidence.
 
 ### Front
 
 - Branded masthead with the issue date/week.
 - Opening section following the digital issue.
 - Prominent lead article and supporting article blocks.
+- Footer page number **1**.
 
 ### Back
 
 - Additional selected article blocks in a deliberate editorial arrangement.
-- Restrained branding/footer without page numbers or digital navigation.
+- Three-column knowledge desk and restrained branding/footer with page number **2**, without digital navigation.
 
 ### Layout rules
 
 - White paper, dark text and restrained existing brand-color accents; avoid full-page dark website backgrounds.
 - Reuse the current Arsenica Arabic and Thmanyah digit fonts, subject to actual-size readability checks.
-- Start with 12–15 mm printer-safe margins; no full bleed requirement.
-- Use fixed editorial slots and a small set of approved arrangements, not a freeform design canvas.
+- Fixed 14 mm safe margins on 279 × 432 mm pages; 251 × 404 mm content area, no full bleed.
+- Use the fixed Classic editorial slots: six-column base grid with 5 mm gutters; front rows **44 / 9 / 19 / 96 / 213 / 8 mm** with 3 mm gaps; back rows **18 / 162 / 198 / 8 mm** with 6 mm gaps. Detailed lead/news/knowledge geometry is in the Classic design contract.
 - Keep headlines, descriptions and their images together within each slot.
 - Preserve meaningful image content and proportions; flag unsuitable resolution or cropping.
 - Never conceal overflow, clip copy or reduce all text to force a fit.
 - Review the front and back together at actual tabloid print size, including duplex orientation.
 
-**Design gate:** approve a complete front/back prototype before publishing integration is implemented. Exact slot counts and arrangements are settled through this prototype, not assumed from the reference image.
+**Design gate status:** Classic front/back selection is approved and source integration is authorized. Every future new physical issue defaults to Classic. Page numbers 1/2 supersede the original no-page-numbers requirement and retain the later baseline's numbered pages. Physical actual-size/duplex proof remains pending; source implementation does not establish that acceptance.
 
 ## 5. Editorial UI: Ghost weekly-editor panel
 
@@ -81,7 +84,7 @@ Ghost Admin remains the sole editorial dashboard. Add a dedicated print-edition 
 The panel provides:
 
 1. **Issue articles:** image thumbnail, headline and inclusion checkbox for each article belonging to the digital issue.
-2. **Arrangement:** choose an approved layout, front/back slots, order and lead article.
+2. **Arrangement:** use Classic by default; choose front/back slots, order and lead article within its fixed geometry.
 3. **Print copy:** edit the opening, selected headlines and brief descriptions independently of digital content.
 4. **Images:** choose an existing image for each article block.
 5. **Preview:** inspect the two actual tabloid sides, with text-overflow, missing-image and image-resolution feedback.
@@ -115,6 +118,7 @@ The implementation must cover all callers of weekly refresh, not only the routin
 
 - Freeze the approved composition associated with the completed export.
 - Do not automatically regenerate or replace a PDF after a digital edit, article update or template change.
+- Apply the Classic default prospectively to new issues. Preserve frozen prior compositions and artifacts with their approved template inputs; a new template/default must not migrate or regenerate them.
 - Physical corrections are made manually in the Ghost print panel and require an explicit approval and replacement export.
 - Existing exports remain intact if a replacement fails. A successful explicit replacement becomes the downloadable artifact atomically.
 
@@ -183,7 +187,7 @@ This is an explicitly requested initial edition, not an automatic historical bac
 
 | Phase | Deliverable | Acceptance |
 | --- | --- | --- |
-| 1. Design | Complete front/back prototype and approved slot arrangements | Actual-size readability, image hierarchy, opening fit and duplex orientation approved |
+| 1. Design | Classic front/back selected on 2026-10-24; fixed slots approved for source integration | Selection complete; actual-size readability, opening fit and physical duplex proof remain pending |
 | 2. Publication freeze | Published issues excluded from automatic content refresh | Draft refresh still works; late approvals, repeated worker passes and all refresh callers preserve published content; manual Ghost edits still work |
 | 3. Ghost panel | Selection, placement, copy editing, approval and preview | Native authorization, keyboard use, saved-state restoration and important error states verified |
 | 4. PDF export | Durable two-page tabloid artifact | Exact dimensions, embedded Arabic fonts, no clipping or extra pages, no links/digital features, correct approved content |
@@ -191,8 +195,8 @@ This is an explicitly requested initial edition, not an automatic historical bac
 | 6. End-to-end and persistence | Automated regression and real Ghost/browser checks | Publication/approval in either order, render failure/retry, concurrent edits, explicit replacement and service recreation pass |
 | 7. Initial edition and rollout | Physical edition of the existing published weekly | Manual selection approved; final PDF and real double-sided print inspected; live download verified after deployment authorization |
 
-All new-feature testing uses only the isolated `epinews-smoke` Docker project. Keep its worker held except when a scoped test requires processing; keep the normal Mac stack stopped.
+Staging is explicitly skipped this session. When eventual physical-weekly staging is authorized, use only the dedicated `epinews-physical-smoke` Docker project with `tests/newsletter/compose.physical-weekly.yml`. Keep its worker held except when a scoped test requires processing; do not operate the existing feature-work `epinews-smoke` or normal Mac `epinews` stacks. This replaces the earlier physical-weekly `epinews-smoke` instruction without changing historical check evidence.
 
 Test short and overfull compositions, long Arabic headlines, mixed-language copy, missing/low-resolution images, font/image loading failures, failed replacements and post-publication manual edits. Inspect panel/download UI at desktop/mobile widths and the PDF at actual print size. Verify composition and artifact persistence after the relevant database/application service recreation.
 
-Update operating and backup documentation during implementation. No commit, push or production deployment is implied by approval of this plan.
+Update operating and backup documentation during implementation. Real Ghost integration and composition/artifact persistence through service recreation remain separate pending acceptance. This approval/spec update reports no completed backend functionality or new test results. No commit, push or production deployment is authorized.

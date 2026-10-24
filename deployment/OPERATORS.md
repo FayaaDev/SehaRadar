@@ -1,5 +1,97 @@
 # SehaRadar operators
 
+## Physical Weekly — source-complete 2026-10-24
+
+**Classic Newspaper front + paired back is the selected standard for all future
+new physical editions.** Source integration is authorized and implemented;
+staging was explicitly skipped. No runtime container build, staging or production
+rollout, commit or push is claimed. Full behavior, storage/service details,
+historical baseline and evidence are in the
+[print runtime runbook](print-weekly/README.md#current-runtime--source-complete-2026-10-24).
+
+### Editorial sequence
+
+1. Open the saved managed weekly in Ghost Admin and expand the print panel.
+   The Ghost 6.67.0 bridge checks the native staff session and post-edit permission;
+   print controls live outside the editable document.
+2. **Prepare** from the current digital weekly and its saved membership/current
+   public managed articles. Opening/supporting sections and dictionaries are
+   saved for print; **no article or image is automatically selected**. Manually
+   choose up to three independent placements: `front-lead`, `back-main` and
+   `back-support`, with unique article/slot identities. Select an offered existing
+   image and edit the headline, brief, source, alt text and caption for each.
+   Optional saved-text suggestions require explicit application; manual entry
+   does not require a configured model. These edits never change digital articles.
+3. Edit the opening/highlights/surveillance/knowledge, then **Save**. Overcapacity
+   prefilled highlights and surveillance rows remain saved and editable; explicitly
+   reduce them to **at most five highlights and six surveillance rows** before
+   preview. Saving changed copy creates a new version, not approval. Each selected
+   article needs its existing image, headline, brief and source; a study in
+   knowledge needs attribution and must not also occupy an article slot.
+4. **Preview both sides successfully**, then review them. The **first successful
+   preview** freezes that version's exact HTML, template/CSS, images, logo and font
+   bytes, with its hash and checks. Repeated previews/export reuse that HTML.
+   Fit/image failures require explicit editorial correction and another save and
+   preview; no truncation, shrinking or extra page is an acceptable remedy.
+5. **Approve the exact saved version.** First approval queues initial export and
+   waits for publication if needed. A saved correction/re-prepare before public
+   publication cancels that waiting request; preview and approve the new version.
+6. **Publish in Ghost with public visibility.** The worker export loop directly
+   checks `published` + `public` both before rendering and before activation.
+   Draft/scheduled/member-only issues cannot activate a public PDF. If the issue
+   was already public, first approval queues export without a further publish.
+7. Wait for **ready** and verify the individual issue and `/weekly-newsletter/`
+   download, labelled **تحميل النسخة المطبوعة**. Later corrections require
+   **save → successful preview → approve → explicit replacement export**.
+   Approval or a source/template/dictionary edit alone never regenerates or
+   replaces an existing PDF.
+
+### Recovery, download and retention
+
+- Export failures retry the same approved frozen input, **three failed attempts
+  total, 30 seconds apart**. Waiting for public publication does not spend the
+  failure budget. After exhaustion, inspect Ghost/renderer and use the panel's
+  export/replacement action to retry the approved current version. Reload saved
+  state after uncertain requests/version conflicts; do not clear SQL claims,
+  leases or barriers. The previous downloadable artifact survives a failed or
+  pending replacement while the issue remains public.
+- Public availability `/api/public/weekly/{ghost_id}/print` and PDF
+  `/api/public/weekly/{ghost_id}/print.pdf` directly recheck Ghost publication and
+  visibility, use `private, no-store`, and serve only a completed approved artifact.
+  Missing/draft/scheduled/non-public/unpublished/deleted issues return 404;
+  unavailable Ghost reads do not permit serving an old PDF. Unpublishing preserves
+  bytes/history. Republishing the same identity publicly restores access to the
+  **same bytes**, without regeneration.
+- Downloads are presentation additions in both the Cloudflare vinext public
+  reader and origin theme templates/scripts, **never writes into stored Ghost
+  HTML**. Authorized production installation must also update the persistent
+  active theme under `/srv/docker/epinews/production-theme/edition-epinews-ea97608`;
+  its installer can overwrite the weekly overlay's templates.
+- Back up complete PostgreSQL: `newsletter_print_editions` holds pointers/export
+  state; `newsletter_print_versions` holds immutable composition/source/dictionary
+  data, frozen embedded HTML, approval, hashes/checks and PDF **`bytea`**. The prior
+  representative PDF was **10,269,284 bytes (~10.3 MB)**, not a runtime size proof.
+  `pg_dump` includes all print data; **no artifact volume** is needed. Retain the
+  existing coherent MySQL/Ghost-content/configuration backup too. Never delete
+  print-version history or clear barriers during retry/restore/rollback.
+- The new internal-network `physical-renderer` is separate from the capture
+  browser and needs its **own `deployment/print-weekly/Dockerfile.runtime` build**.
+  It requires `APP_TOKEN`, but current root Compose's shared `.env.local` envfile
+  passes **all original values**, not only that token. Backend/worker connect via
+  `PHYSICAL_RENDERER_URL`; preserve the original configuration and secret values.
+
+### Evidence boundary and remaining acceptance
+
+Current evidence: **99 scoped backend/editorial/worker checks** (including 42 print
+tests with disposable native PostgreSQL and synthetic transports), **20 local
+Chrome renderer tests**, offline bridge/injected-DOM/installer checks, and public
+reader **50 tests/typecheck/build** passed. Compose passed **static configuration
+validation only**. Real Ghost/native HTTP, authenticated browser/mobile,
+service recreation persistence, runtime container build and actual-size/duplex
+proof remain pending under **`SehaRadar-0tp.9`** acceptance. **`.11` deployment** and
+**`.12` existing-weekly editorial/physical proof** remain separate: source
+completion authorizes neither rollout nor automatic creation for a past issue.
+
 ## Telegram acquisition — deployed 2026-10-20
 
 `79fd4d1` is deployed on Fayaalink: prospective acquisition retries, bounded

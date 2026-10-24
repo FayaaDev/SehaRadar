@@ -44,11 +44,26 @@ x-app: &app
     NEWSLETTER_WEEKDAY: ${NEWSLETTER_WEEKDAY:-sunday}
     NEWSLETTER_EPI_WEEK: ${NEWSLETTER_EPI_WEEK:-mmwr}
     EPINEWS_TIMEZONE: ${EPINEWS_TIMEZONE:-Asia/Riyadh}
+    PHYSICAL_RENDERER_URL: http://physical-renderer:8010
   depends_on:
     database:
       condition: service_healthy
 
 services:
+  physical-renderer:
+    build:
+      context: .
+      dockerfile: deployment/print-weekly/Dockerfile.runtime
+    image: epinews-physical-renderer:local
+    restart: unless-stopped
+    env_file: .env.local
+    shm_size: 1gb
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,uid=1000,gid=1000
+    networks: [physical]
+
   seha-bot:
     extends:
       file: deployment/seha-bot/compose.yml
@@ -175,6 +190,7 @@ services:
 
   backend:
     <<: *app
+    networks: [default, physical]
     command: [python, -m, newsletter.monitoring_logging, uvicorn, "newsletter.app:app", --host, "0.0.0.0", --port, "8000"]
     volumes:
       - editorial_memory:/data/editorial-memory
@@ -191,6 +207,7 @@ services:
 
   worker:
     <<: *app
+    networks: [default, physical]
     command: [python, -m, newsletter.monitoring_logging, newsletter.worker]
     volumes:
       - editorial_memory:/data/editorial-memory
@@ -262,6 +279,8 @@ services:
 
 networks:
   seha_bot_isolated:
+    internal: true
+  physical:
     internal: true
 
 volumes:

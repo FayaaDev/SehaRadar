@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { getNewsArticle, newsPostMetadata } from "../../lib/ghost"
+import { getNewsArticle, getWeeklyPrintDownload, newsPostMetadata } from "../../lib/ghost"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -22,6 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Article({ params }: Props) {
   const post = await articleForRoute(params)
   if (!post) notFound()
+  const download = await getWeeklyPrintDownload(post)
   return <main className="site-main"><article className="single">
     <header className="single-header gh-canvas">
       <div className="single-meta"><span className="single-meta-item single-meta-date"><time dateTime={post.published_at}>{new Date(post.published_at).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Riyadh" })}</time></span></div>
@@ -31,5 +32,6 @@ export default async function Article({ params }: Props) {
       </figure>}
     </header>
     <div className="single-content gh-content gh-canvas" dir="auto" dangerouslySetInnerHTML={{ __html: post.html }} />
+    {download && <div className="gh-content gh-canvas" dir="rtl"><p><a href={download}>تحميل النسخة المطبوعة</a></p></div>}
   </article></main>
 }

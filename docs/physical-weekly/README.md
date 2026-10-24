@@ -1,8 +1,26 @@
 # Review artifacts — physical weekly, week 41
 
-**Layout exploration is ongoing; no layout has been selected or approved.**
-This directory contains the baseline prototype. See the
-[layout alternatives](layouts/README.md) for the different directions under review.
+**Selected on 2026-10-24: Classic Newspaper, standard for all future new physical issues.**
+The user chose [the Classic front](layouts/classic-newspaper-front.png) and said
+**“Proceed”** after its matching back was announced. The selected pair is that
+front plus [the Classic back](layouts/classic-newspaper-back.png), also recorded in
+[the two-page PDF](layouts/classic-newspaper.pdf). See the
+[fixed design contract](layouts/DESIGN.md) and [retained alternatives](layouts/README.md).
+
+For epic `SehaRadar-0tp`, source Ghost/backend integration is now authorized;
+staging is explicitly skipped this session. Actual-size physical/duplex proof
+and real Ghost/service-recreation acceptance remain pending separately. No
+production deployment, commit or push is authorized, and no completed backend
+functionality or new test results are claimed here. Future new issues default
+to Classic; frozen prior compositions/PDFs retain their approved template inputs
+and must not regenerate on template changes.
+
+## Earlier baseline — retained artifacts and check evidence
+
+The files and results below describe the earlier baseline, not a rerun of Classic.
+Its page numbers are retained by Classic as **1** front / **2** back, superseding
+the original spec's no-page-numbers rule. Classic has fixed 279 × 432 mm pages,
+14 mm margins and the slot geometry documented in `layouts/DESIGN.md`.
 
 **Regenerated and verified on 2026-10-22** in the independent
 `epinews-physical-smoke` print job. Full renderer, self-check and final diagnostics
@@ -50,5 +68,9 @@ Print checks ran with `--no-deps`. A separate portless PostgreSQL and disposable
 editorial-check service in the same new project passed **56 editorial/digest tests**.
 The existing smoke project was untouched. Physical actual-size/long-edge-duplex
 approval remains pending; no commit or deployment was performed.
+
+For eventual authorized staging, use only `epinews-physical-smoke` with
+`tests/newsletter/compose.physical-weekly.yml`; the existing feature-work
+`epinews-smoke` and normal local `epinews` stacks are outside this scope.
 
 ![Revised front and back](pair.png)

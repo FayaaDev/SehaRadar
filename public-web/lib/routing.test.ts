@@ -17,6 +17,31 @@ describe("readerPath", () => {
   })
 })
 describe("Worker boundary", () => {
+  test("only exact public weekly print GET paths reach the origin, uncached with live status and PDF headers", async () => {
+    const base = "/api/public/weekly/0123456789abcdef01234567/print"
+    const unexpected = async () => { throw Error("unexpected dispatch") }
+    for (const path of [base, `${base}.pdf`]) for (const status of [200, 404, 503]) {
+      const response = await handleRequest(request(path), env, unexpected, async (input, init) => {
+        expect(input.url).toBe(`https://origin.seharadar.com${path}`)
+        expect(input.method).toBe("GET")
+        expect(input.headers.has("Authorization")).toBe(false)
+        expect(input.redirect).toBe("manual")
+        expect(init?.cache).toBe("no-store")
+        return new Response("live body", { status, headers: { "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="weekly.pdf"', "Cache-Control": "public, max-age=86400" } })
+      })
+      expect(response.status).toBe(status)
+      expect(await response.text()).toBe("live body")
+      expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="weekly.pdf"')
+      expect(response.headers.get("Content-Type")).toBe("application/pdf")
+      for (const header of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]) expect(response.headers.get(header)).toContain("no-store")
+    }
+    for (const path of [base + "/", base + ".pdf/", base + ".pdf/extra", base + ".png", base + ".rsc", base + ".pdf.rsc", base.replace("0123456789abcdef01234567", "invalid"), base.replace("print", "%70rint"), base.replace("public", "PUBLIC"), "/api/public/weekly", "/api/public/weekly/"]) {
+      expect((await handleRequest(request(path), env, unexpected, unexpected)).status).toBe(404)
+    }
+    for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+      expect((await handleRequest(request(base, { method }), env, unexpected, unexpected)).status).toBe(404)
+    }
+  })
   test("monitoring shell, assets, deep links and API forward Access JWT uncached", async () => {
     const unexpected = async () => { throw Error("unexpected public dispatch") }
     for (const path of ["/monitoring", "/monitoring/", "/monitoring/jobs/42", "/monitoring/assets/app.js", "/monitoring/api/overview", "/monitoring/api/missing", "/%6donitoring/api/events"]) {

@@ -18,7 +18,7 @@ from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 
 from newsletter import articles, buffer_x, digest, editorial_memory, monitoring_events, monitoring_observations as observations
-from newsletter import publication, services, worker, monitor, db as database
+from newsletter import physical, publication, services, worker, monitor, db as database
 
 
 class BoundaryTests(unittest.TestCase):
@@ -307,8 +307,8 @@ class BoundaryTests(unittest.TestCase):
                     if target != observations.supervise_worker_thread]
         self.assertEqual([target for _, target, _ in business],
                          [worker.publication_loop, worker.assessment_loop, worker.source_assessment_loop,
-                          worker.fast_track_loop, worker.buffer_loop])
-        expected = (("publication", "image"), (), ("source_assessment",), ("fast_track",), ("buffer",))
+                           worker.fast_track_loop, worker.buffer_loop, physical.export_loop])
+        expected = (("publication", "image"), (), ("source_assessment",), ("fast_track",), ("buffer",), ())
         for (thread, _, _), tasks in zip(business, expected):
             thread.start.assert_called_once()
             if tasks:
@@ -316,7 +316,8 @@ class BoundaryTests(unittest.TestCase):
             else:
                 self.assertNotIn(thread, observations.WORKER_THREADS)
         supervised = [args[0] for _, target, args, _ in threads if target == observations.supervise_worker_thread]
-        self.assertEqual(supervised[:-1], [thread for thread, target, _ in business if target != worker.assessment_loop])
+        self.assertEqual(supervised[:-1], [thread for thread, target, _ in business
+                                          if target not in (worker.assessment_loop, physical.export_loop)])
         self.assertEqual(observations.WORKER_THREADS[supervised[-1]]["tasks"],
                          ("synchronization", "generation", "memory", "weekly"))
         self.assertTrue(all(daemon for _, _, _, daemon in threads))

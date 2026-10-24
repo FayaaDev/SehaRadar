@@ -5,6 +5,7 @@
             <article class="single">
                 <header class="single-header gh-canvas"><h1 class="single-title">{{title}}</h1></header>
                 <div class="single-content gh-content gh-canvas">{{content}}</div>
+                <div class="gh-content gh-canvas" dir="rtl"><p data-weekly-print-id="{{id}}" hidden><a>تحميل النسخة المطبوعة</a></p></div>
             </article>
         {{else}}
             <div class="single-content gh-content gh-canvas">
@@ -19,3 +20,4 @@
         </div>
     {{/get}}
 </main>
+<script src="{{asset "js/weekly-print-download-v1.js"}}" defer></script>

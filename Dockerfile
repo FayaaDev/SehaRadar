@@ -58,7 +58,9 @@ COPY --chmod=755 deployment/ghost-entrypoint.sh /usr/local/bin/epinews-ghost
 COPY deployment/legacy-privacy-v1.cjs /opt/legacy-privacy-v1.cjs
 COPY deployment/legacy-branding-v1.cjs /opt/legacy-branding-v1.cjs
 COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs deployment/weekly-index.hbs deployment/weekly-post.hbs deployment/weekly-news.hbs deployment/weekly-navigation-v1.hbs deployment/weekly-citation-date-v1.hbs /opt/
+COPY deployment/weekly-print-download-v1.js /opt/weekly-print-download-v1.js
 COPY deployment/feedback-bridge-v1.cjs deployment/install-feedback-v1.cjs deployment/epinews-feedback-v1.js deployment/epinews-feedback-v1.css /opt/
+COPY deployment/print-bridge-v1.cjs deployment/install-print-v1.cjs deployment/epinews-print-v1.js deployment/epinews-print-v1.css /opt/
 RUN chmod 755 /usr/local/bin/epinews-ghost
 ENTRYPOINT ["epinews-ghost"]
 CMD ["node", "current/index.js"]

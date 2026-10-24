@@ -1,0 +1,48 @@
+#epinews-print {
+    width: 100%;
+    max-width: 740px;
+    margin: 0 auto 24px;
+    padding: 16px 0;
+    border-block: 1px solid var(--lightgrey, #e5e5e5);
+    color: inherit;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.7;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+#epinews-print summary { cursor: pointer; min-height: 44px; padding-block: 8px; font-weight: 600; }
+#epinews-print p { margin: 8px 0 12px; font-size: inherit; line-height: inherit; }
+#epinews-print fieldset { min-width: 0; margin: 16px 0; padding: 12px; border: 1px solid var(--lightgrey, #e5e5e5); }
+#epinews-print legend { max-width: 100%; padding-inline: 4px; font-size: 14px; font-weight: 600; white-space: normal; }
+#epinews-print .epinews-print-editor { padding: 0; border: 0; }
+#epinews-print .epinews-print-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px; }
+#epinews-print .gh-btn { height: auto; min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; line-height: 1.5; padding: 10px 12px; }
+#epinews-print .epinews-print-field { display: grid; gap: 4px; margin-block: 12px; font-weight: 400; }
+#epinews-print .epinews-print-field > span { font-weight: 600; }
+#epinews-print input:not([type=checkbox]), #epinews-print textarea, #epinews-print select {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px;
+    border: 1px solid var(--midgrey, #858b94);
+    border-radius: 4px;
+    background: var(--color-popover, #fff);
+    color: var(--color-popover-foreground, inherit);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.7;
+}
+#epinews-print textarea { height: auto; min-height: 100px; resize: vertical; }
+#epinews-print .epinews-print-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+#epinews-print input[type=checkbox] { flex-shrink: 0; width: 20px; height: 20px; margin: 0; }
+#epinews-print img { display: block; max-width: 100%; object-fit: contain; margin-block: 8px; }
+#epinews-print :is(button, input, textarea, select, summary, a):focus-visible { outline: 2px solid var(--blue, #0069d9); outline-offset: 3px; }
+#epinews-print [role=alert] { font-weight: 600; }
+#epinews-print[hidden], #epinews-print [hidden] { display: none; }
+@media (max-width: 600px) {
+    #epinews-print fieldset { padding: 8px; }
+    #epinews-print .epinews-print-actions > .gh-btn { flex: 1 1 160px; }
+}

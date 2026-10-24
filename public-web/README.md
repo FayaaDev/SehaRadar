@@ -18,6 +18,48 @@ Dynamic vinext rendering and Ghost reads are uncached; static files use the
 Cloudflare `ASSETS` fast path. Edited Ghost HTML, metadata, feature images and
 captions remain authoritative. This directory does not authorize production rollout.
 
+## Public weekly print download — source integration
+
+Both individual weekly issues and `/weekly-newsletter/` append the native link
+**تحميل النسخة المطبوعة** only after the backend confirms availability. The reader
+checks weekly-tagged posts server-side through the configured origin, without
+credentials, redirects or caching, using the existing bounded JSON transport and a
+1.5-second optional-check deadline. A 404, 503, timeout or malformed/mismatched
+response omits the link while retaining the digital issue. Ordinary news and
+empty weekly views do not make this check.
+
+Only exact GET `/api/public/weekly/{24-character-lowercase-hex-Ghost-id}/print`
+and its `.pdf` variant forward within this namespace. Both use the existing
+uncached streaming proxy, preserving backend statuses and download headers. The
+backend owns current-publication and approved-artifact eligibility on **every**
+PDF request; link visibility is not authorization or a saved artifact cache.
+
+The origin theme templates use a hidden, issue-ID-bound native link outside
+`{{content}}`. `deployment/weekly-print-download-v1.js` checks the same-origin
+public endpoint with no credentials and reveals only its exact matching download
+path. The weekly installer copies a content-hashed asset and rewrites both
+template references idempotently; it does not alter Ghost post HTML.
+
+Parent integration required in the root Dockerfile's **ghost** target:
+
+```dockerfile
+COPY deployment/weekly-print-download-v1.js /opt/weekly-print-download-v1.js
+```
+
+Keep packaging the updated `weekly-index.hbs`, `weekly-post.hbs` and
+`install-weekly-access-v1.cjs` through the existing weekly COPY instruction.
+The existing startup invocation of `install-weekly-access-v1.cjs` installs the
+asset; no additional entrypoint command is needed. Persistent deployments must
+also apply this installer to their exported active theme when rolled out.
+
+Verification: `bun run test` includes exact API routing, both reader views,
+404/503/error omission, exact returned-path validation, origin-template and
+progressive-enhancement checks, and installer asset/reference idempotency.
+`bun run typecheck` checks the reader types. For this source-only integration,
+the user **skipped staging and end-to-end testing**: real Ghost/browser layout,
+live API/PDF withdrawal and persistence checks were not run. No Docker or
+service operations are part of this change.
+
 ## Runtime and Docker interface
 
 `public-web/compose.smoke.yml` is a standalone Compose file, not an overlay to

@@ -685,6 +685,65 @@ def initialize():
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS pending_update jsonb
                 CHECK (jsonb_typeof(pending_update) = 'object');
             ALTER TABLE newsletter_digests ADD COLUMN IF NOT EXISTS first_published_at timestamptz;
+            -- Print versions/artifacts are independent of digital and article delivery markers.
+            CREATE TABLE IF NOT EXISTS newsletter_print_editions (
+                digest_id bigint PRIMARY KEY REFERENCES newsletter_digests(id),
+                current_version bigint NOT NULL DEFAULT 0 CHECK (current_version >= 0),
+                artifact_version bigint,
+                requested_version bigint,
+                status text NOT NULL DEFAULT 'idle'
+                    CHECK (status IN ('idle','queued','rendering','failed','ready')),
+                attempts integer NOT NULL DEFAULT 0,
+                available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                claim_token uuid,
+                lease_until timestamptz,
+                error text
+            );
+            CREATE TABLE IF NOT EXISTS newsletter_print_versions (
+                digest_id bigint NOT NULL REFERENCES newsletter_print_editions(digest_id),
+                version bigint NOT NULL CHECK (version > 0),
+                composition jsonb NOT NULL CHECK (jsonb_typeof(composition)='object'),
+                sources jsonb NOT NULL CHECK (jsonb_typeof(sources)='object'),
+                dictionaries jsonb NOT NULL CHECK (jsonb_typeof(dictionaries)='object'),
+                frozen_html text,
+                html_sha256 text,
+                template_version text,
+                preview_checks jsonb,
+                approved_at timestamptz,
+                artifact bytea,
+                artifact_sha256 text,
+                artifact_checks jsonb,
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY (digest_id,version),
+                CHECK (approved_at IS NULL OR (frozen_html IS NOT NULL AND html_sha256 IS NOT NULL)),
+                CHECK (artifact IS NULL OR (approved_at IS NOT NULL AND artifact_sha256 IS NOT NULL))
+            );
+            CREATE INDEX IF NOT EXISTS newsletter_print_ready
+                ON newsletter_print_editions(available_at) WHERE requested_version IS NOT NULL;
+            CREATE OR REPLACE FUNCTION newsletter_print_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF TG_OP='DELETE' THEN
+                    RAISE EXCEPTION 'Print versions are retained';
+                END IF;
+                IF (NEW.digest_id,NEW.version,NEW.created_at,NEW.composition,NEW.sources,NEW.dictionaries) IS DISTINCT FROM
+                   (OLD.digest_id,OLD.version,OLD.created_at,OLD.composition,OLD.sources,OLD.dictionaries) OR
+                   (OLD.frozen_html IS NOT NULL AND
+                    (NEW.frozen_html,NEW.html_sha256,NEW.template_version,NEW.preview_checks) IS DISTINCT FROM
+                    (OLD.frozen_html,OLD.html_sha256,OLD.template_version,OLD.preview_checks)) OR
+                   (OLD.approved_at IS NOT NULL AND
+                    (NEW.frozen_html,NEW.html_sha256,NEW.template_version,NEW.preview_checks,NEW.approved_at)
+                    IS DISTINCT FROM
+                    (OLD.frozen_html,OLD.html_sha256,OLD.template_version,OLD.preview_checks,OLD.approved_at)) OR
+                   (OLD.artifact IS NOT NULL AND
+                    (NEW.artifact,NEW.artifact_sha256,NEW.artifact_checks) IS DISTINCT FROM
+                    (OLD.artifact,OLD.artifact_sha256,OLD.artifact_checks)) THEN
+                    RAISE EXCEPTION 'Print version is immutable';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_print_frozen ON newsletter_print_versions;
+            CREATE TRIGGER newsletter_print_frozen BEFORE UPDATE OR DELETE ON newsletter_print_versions
+                FOR EACH ROW EXECUTE FUNCTION newsletter_print_frozen();
             -- Editors choose at approval whether Ghost receives a public post or a draft.
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_status text NOT NULL DEFAULT 'published';
             ALTER TABLE newsletter_publications ADD COLUMN IF NOT EXISTS ghost_only boolean NOT NULL DEFAULT false;

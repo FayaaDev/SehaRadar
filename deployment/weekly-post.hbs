@@ -2,5 +2,9 @@
 <main class="site-main">
     {{#post}}
         {{> "content" width="wide"}}
+        {{#has tag="weekly-newsletter"}}
+            <div class="gh-content gh-canvas" dir="rtl"><p data-weekly-print-id="{{id}}" hidden><a>تحميل النسخة المطبوعة</a></p></div>
+            <script src="{{asset "js/weekly-print-download-v1.js"}}" defer></script>
+        {{/has}}
     {{/post}}
 </main>

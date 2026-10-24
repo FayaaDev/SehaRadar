@@ -414,12 +414,14 @@ def main():
     initialize()
     with connect() as db:
         source_assessment.activate(db)
+    from newsletter.physical import export_loop
     for target, cadence, tasks in (
             (publication_loop, interval, ("publication", "image")),
             (assessment_loop, interval, ()),
             (source_assessment_loop, interval, ("source_assessment",)),
             (fast_track_loop, min(interval, 2), ("fast_track",)),
-            (buffer_loop, interval, ("buffer",))):
+            (buffer_loop, interval, ("buffer",)),
+            (export_loop, interval, ())):
         thread = Thread(target=target, args=(cadence,), daemon=True)
         if tasks:
             register_worker_thread(thread, tasks)

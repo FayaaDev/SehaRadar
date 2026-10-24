@@ -1,0 +1,21 @@
+# Build from the repository root. Chrome matches the production browser pin.
+FROM ghcr.io/astral-sh/uv:0.9.5@sha256:f459f6f73a8c4ef5d69f4e6fbbdb8af751d6fa40ec34b39a1ab469acd6e289b7 AS uv
+FROM dgtlmoon/sockpuppetbrowser@sha256:1d8f72d2ce2085faed4232e5ae1e65c02efe5b831a18e127829b267c260b4fb2 AS dependencies
+USER root
+COPY --from=uv /uv /usr/local/bin/uv
+RUN uv pip install --python python3 --target /opt/print-libs \
+    playwright==1.56.0 pymupdf==1.26.5 pillow==12.0.0 \
+    greenlet==3.5.6 pyee==13.0.1 typing-extensions==4.16.0
+
+FROM dgtlmoon/sockpuppetbrowser@sha256:1d8f72d2ce2085faed4232e5ae1e65c02efe5b831a18e127829b267c260b4fb2 AS runtime
+ENV PYTHONPATH=/opt/print-libs PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    CHROME_BIN=/opt/google/chrome/chrome
+WORKDIR /app
+COPY --from=dependencies /opt/print-libs /opt/print-libs
+COPY deployment/print-weekly/runtime.py deployment/print-weekly/runtime-template.html /app/deployment/print-weekly/
+COPY deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2 /app/deployment/smoke-branding/fonts/
+COPY docs/brand/seharadar-logo-horizontal-dark.png /app/docs/brand/seharadar-logo-horizontal-dark.png
+USER 1000:1000
+EXPOSE 8010
+HEALTHCHECK --interval=30s --timeout=3s CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=2).read()"]
+ENTRYPOINT ["python3", "/app/deployment/print-weekly/runtime.py"]

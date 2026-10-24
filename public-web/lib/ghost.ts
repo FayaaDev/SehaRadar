@@ -159,24 +159,29 @@ export function readGhost(path: string, params: Record<string, string>, config: 
 }
 
 async function fetchGhost(path: string, params: Record<string, string>, config: GhostSettings, fetcher: typeof fetch, timeoutMs: number): Promise<unknown | null> {
+  if (!config.GHOST_CONTENT_API_KEY?.trim()) throw new NewsUnavailableError()
+  return fetchOriginJson(`/ghost/api/content/posts/${path}`, { ...params, key: config.GHOST_CONTENT_API_KEY }, config, fetcher, timeoutMs, { "Accept-Version": "v5.0", Accept: "application/json" }, !!path)
+}
+
+async function fetchOriginJson(path: string, params: Record<string, string>, config: GhostSettings, fetcher: typeof fetch, timeoutMs: number, headers: Record<string, string> = { Accept: "application/json" }, missingIsNull = false): Promise<unknown | null> {
   const controller = new AbortController()
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    if (!config.GHOST_CONTENT_API_ORIGIN || !config.GHOST_CONTENT_API_KEY?.trim()) throw new NewsUnavailableError()
+    if (!config.GHOST_CONTENT_API_ORIGIN) throw new NewsUnavailableError()
     const origin = new URL(config.GHOST_CONTENT_API_ORIGIN)
     const local = ["localhost", "127.0.0.1", "[::1]", "host.docker.internal", "ghost", "ui"].includes(origin.hostname)
     if ((origin.protocol !== "https:" && !(origin.protocol === "http:" && config.GHOST_ALLOW_LOCAL_ORIGIN === "true" && local)) || origin.hostname === "seharadar.com" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) throw new NewsUnavailableError()
-    const url = new URL(`/ghost/api/content/posts/${path}`, origin)
-    url.search = new URLSearchParams({ ...params, key: config.GHOST_CONTENT_API_KEY }).toString()
+    const url = new URL(path, origin)
+    url.search = new URLSearchParams(params).toString()
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { controller.abort(); void reader?.cancel().catch(() => {}); reject(new NewsUnavailableError()) }, timeoutMs)
     })
     const work = async () => {
-      const response = await fetcher(url, { headers: { "Accept-Version": "v5.0", Accept: "application/json" }, signal: controller.signal, redirect: "manual", cache: "no-store" })
+      const response = await fetcher(url, { headers, signal: controller.signal, redirect: "manual", cache: "no-store" })
       reader = response.body?.getReader()
       if (controller.signal.aborted) { void reader?.cancel().catch(() => {}); throw new NewsUnavailableError() }
-      if (response.status === 404 && path) return null
+      if (response.status === 404 && missingIsNull) return null
       if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") || "")) throw new NewsUnavailableError()
       const length = response.headers.get("content-length")
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_BYTES)) throw new NewsUnavailableError()
@@ -200,6 +205,15 @@ async function fetchGhost(path: string, params: Record<string, string>, config: 
     // Do not await cancellation: a hostile/failed stream may never settle it.
     void reader?.cancel().catch(() => {})
   }
+}
+
+export async function getWeeklyPrintDownload(post: NewsPost): Promise<string | null> {
+  if (!post.tags.some(tag => tag.slug === "weekly-newsletter") || !/^[a-f0-9]{24}$/.test(post.id)) return null
+  const path = `/api/public/weekly/${post.id}/print`
+  try {
+    const data = await fetchOriginJson(path, {}, await settings(), fetch, 1500, undefined, true)
+    return record(data) && data.available === true && data.download_url === `${path}.pdf` ? data.download_url : null
+  } catch { return null }
 }
 
 const params = (weekly?: boolean) => ({

@@ -2,14 +2,20 @@
 
 ## Status
 
-The physical weekly is **an exploratory print prototype**. **No final layout has
-been selected or approved.** User-requested corrections and technical review of
-individual artifacts do not imply layout, editorial or distribution approval.
-Earlier “SHIP” wording is limited to the reviewed prototype presentation.
+**Classic Newspaper is the approved standard for all future new physical issues.**
+On **2026-10-24**, the user explicitly selected
+`layouts/classic-newspaper-front.png`; after the matching back was announced,
+the user said **“Proceed”**. Use that front with `layouts/classic-newspaper-back.png`
+and the two-page `layouts/classic-newspaper.pdf` as the paired reference.
+Source Ghost/backend integration for epic `SehaRadar-0tp` is now authorized.
+Staging is explicitly **skipped this session**; physical actual-size/duplex proof
+and real Ghost/service-recreation acceptance remain pending separately.
+This supersedes the earlier no-selection/exploration-only scope. Earlier “SHIP”
+wording remains limited to its reviewed artifact; it is not new test evidence.
 
 The saved sample is **MMWR week 41, 11–17 October 2026**. The parent directory holds
 the current baseline HTML/PDF, front/back/paired PNGs and check evidence. `layouts/`
-holds five full-layout alternatives—Classic Newspaper, Editorial Magazine,
+holds the selected Classic Newspaper and four retained full-layout alternatives—Editorial Magazine,
 Compact Bulletin, The Editorial and The Weekly Atlas—and an earlier knowledge-only
 experiment. Start with `layouts/README.md`; its chooser covers only the first three.
 Do not assume similarly named files or other sibling experiments are approved.
@@ -18,11 +24,16 @@ Do not assume similarly named files or other sibling experiments are approved.
 
 - Preserve SehaRadar's navy/cyan identity, logo, Arsenica Arabic text and Thmanyah
   Western digits. Standard paper is 279 × 432 mm, two sides, 14 mm safe margins.
+- Use the fixed Classic geometry in `layouts/DESIGN.md`: 251 × 404 mm content,
+  six-column base/5 mm gutters; front rows 44/9/19/96/213/8 mm with 3 mm gaps;
+  back rows 18/162/198/8 mm with 6 mm gaps. Front is page **1**, back page **2**.
+  Numbering supersedes the original spec's no-page-numbers rule.
 - Baseline banner: large centered week number with year below, date at the side.
   Below it: centered **ملخص الاسبوع**, opening brief, then a separator before news.
 - Current labels: **رصد الاسبوع**, **معرفة**, **رقم يهمك**, **دراسة على الماشي**.
   References use **المصدر:**; pages are numbered. Baseline prose is justified with
-  natural final lines, and front/back main separators share a vertical position.
+  natural final lines. The earlier baseline's aligned separators are historical;
+  the selected Classic composition controls current geometry.
 - Disclaimer: **هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.**
 - The study has a source and must not repeat in other print articles/highlights;
   leave its body empty when no eligible study exists. Current baseline places
@@ -44,7 +55,9 @@ Do not assume similarly named files or other sibling experiments are approved.
 - First three alternatives: `deployment/print-weekly/layout_variants.py` and
   `layouts/render.mjs`. Other experiments use the adjacent Bun `.ts` generators
   and CSS. Read `layouts/README.md` before regenerating; preserve user edits.
-- Keep alternatives separate from the baseline until the user selects a direction.
+- Default future new issues to Classic; preserve frozen prior compositions,
+  template inputs and PDFs without automatic migration or regeneration on template changes.
+- Retain the earlier baseline and alternatives as evidence.
   Do not overwrite another experiment, remove evidence or declare approval merely
   because rendering passes. Update documentation and hashes when regenerating.
 
@@ -55,15 +68,23 @@ editorial/digest tests. First-three alternative PDFs have recorded local Chrome
 checks and inspected previews. The Editorial, Atlas and knowledge-only experiment
 have structural-only evidence; rendered fit and pagination remain pending.
 Check the corresponding evidence files rather than transferring results between
-layouts. Physical actual-size/duplex approval remains pending for all layouts.
+layouts. Classic selection does not complete physical actual-size/duplex proof
+or real Ghost/service-recreation acceptance. No new checks are reported here.
+
+Source integration is implemented in `backend/newsletter/physical.py` and
+`deployment/print-weekly/runtime.py` with the Classic `runtime-template.html`.
+For the current scoped test results and operations, read
+`deployment/print-weekly/README.md`; historical prototype results above do not
+replace runtime acceptance.
 
 The user requested a **separate** smoke environment because the existing smoke
 project is used for feature work. If Docker testing is authorized, use only
 `epinews-physical-smoke` with `tests/newsletter/compose.physical-weekly.yml`;
 do not operate the existing `epinews-smoke` or normal local `epinews` stacks.
-Docker checks were explicitly skipped for the layout alternatives; ask before
-expanding that testing scope. Use Bun for JavaScript and UV for Python.
+Docker checks were explicitly skipped for the layout alternatives, and staging
+is waived this session. Use the dedicated project for eventual authorized staging.
+Use Bun for JavaScript and UV for Python.
 
-No commit, push, production deployment, Ghost integration or distribution is
-authorized by this exploration. Follow repository Beads tracking and parent
-instructions for subsequent work.
+Source Ghost/backend integration is authorized; this document does not assert
+completed runtime acceptance. No commit, push, production deployment or distribution
+is authorized. Follow Beads for the remaining acceptance and rollout work.

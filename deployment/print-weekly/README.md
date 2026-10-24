@@ -1,4 +1,205 @@
-# Physical Weekly — week 41 print revision
+# Physical Weekly — runtime operations and historical prototype
+
+## Current runtime — source-complete, 2026-10-24
+
+The user selected **Classic Newspaper front + paired back** as the standard for
+all future new physical editions and authorized source integration. The runtime
+is implemented in `backend/newsletter/physical.py`, the additive print schema in
+`backend/newsletter/db.py`, and this directory's `runtime.py`,
+`runtime-template.html` and `Dockerfile.runtime`. The selected references are the
+[Classic front, back and PDF](../../docs/physical-weekly/layouts/README.md), with
+geometry in the [Classic design contract](../../docs/physical-weekly/layouts/DESIGN.md).
+The [approved scope](../../PhysicalNewsletter.md) and
+[operator workflow](../OPERATORS.md#physical-weekly--source-complete-2026-10-24)
+provide the editorial context.
+
+**Staging was explicitly skipped. No runtime container build, staging run,
+production deployment, commit or push has been performed for this integration.**
+Source completion does not close `SehaRadar-0tp.9` acceptance;
+`SehaRadar-0tp.11` deployment and `SehaRadar-0tp.12` editorial/physical proof of
+the existing published weekly remain separate pending work.
+
+The week-41 six-column prototype below is **historical baseline evidence**, not
+the current runtime template or a command for exporting managed weekly issues.
+Classic retains a six-column base but changes its composition: front rows are
+`44 / 9 / 19 / 96 / 213 / 8 mm`, with 3 mm gaps, a ruled two-column lead copy
+block and a three-column back knowledge desk. Use the Classic references above
+for current layout decisions; do not restore the baseline's 108 mm lead or
+201 mm highlights allocation.
+
+### Prepare → edit → save → preview → approve → publish → export
+
+1. Open a saved **managed weekly issue** in native Ghost Admin and expand the
+   print panel. The Ghost 6.67.0 overlay sits outside the editable document.
+   `/ghost/epinews-print/{ghost_id}` verifies the native session and that staff
+   member's post-edit permission; credentials remain server-side. Its backend
+   routes are `/api/ghost/posts/{ghost_id}/print` and `/print/preview`.
+2. **Prepare** reads the current digital weekly and its saved article membership,
+   then currently public managed Ghost articles still referenced by that issue.
+   It saves the opening/supporting copy, candidate content, source weekly HTML
+   and current editorial dictionaries as a new print version. It does not run
+   discovery or select articles/images automatically. Re-prepare is an explicit
+   fresh snapshot and requires another preview and approval.
+3. **Manually select and edit** independently of the digital issue. There are
+   **at most three article slots**, each independently selected:
+   `front-lead`, `back-main`, `back-support`. Each article and slot may occur only
+   once; unselected slots remain empty. Choose an offered existing image and
+   edit its print headline, brief, plain-text source, alt text and caption.
+   Every selected article needs an image, headline, brief and source for preview.
+   Edit the title/week/date, opening, highlights, surveillance and knowledge too.
+   Optional grounded opening/article suggestions require configured generation
+   and explicit application; manual editing works without it. The study belongs
+   only in knowledge, with attribution, not also in a selected article slot.
+4. **Save** persists changed composition as a new immutable version; unchanged
+   saves do not increment it. Saving is not approval. Prefilled drafts retain
+   **all** highlights and surveillance rows, even over capacity, so editors can
+   edit/remove them explicitly. Successful preview/final composition allows at
+   most **five highlights and six surveillance rows**. No silent truncation or
+   automatic fit is performed. Shorten or remove copy explicitly when it overflows.
+5. **Preview both sides successfully.** The first successful preview freezes the
+   exact self-contained HTML, including template/CSS, selected image bytes, logo
+   and both fonts, with its HTML SHA-256, template version and validation report.
+   A failed preview does not freeze it. Later previews and export use that HTML,
+   not current assets or template files. Review both PDF pages before approval.
+   To change a frozen composition, save a changed version (or explicitly
+   re-prepare), then preview it again; source/template/dictionary edits alone do
+   not refresh the saved preview or regenerate a PDF.
+6. **Approve the exact saved, successfully previewed version.** First approval
+   queues the initial export, including while the digital issue is still a draft
+   or scheduled. Corrections saved/re-prepared before public publication cancel
+   that waiting request and require the new version's preview and approval;
+   prior version history remains. If already public, first approval queues export
+   immediately. Approval alone never replaces an existing downloadable PDF.
+7. **Publish the digital weekly through Ghost**, with `status=published` and
+   `visibility=public`. Scheduling or member-only visibility is not sufficient.
+   The independent worker export loop uses `POLL_INTERVAL_SECONDS` and the
+   requested approved version. It checks Ghost publication/visibility directly
+   before rendering and again before activating the result. Waiting for public
+   publication requeues after 30 seconds without spending a failure attempt.
+   Print failure does not block publication or rewrite the digital weekly.
+8. A successful worker export stores the PDF and checks, then atomically makes
+   that version the downloadable artifact. Later corrections require **save →
+   successful preview → approval → explicit replacement export**. The export
+   action requires `replace=true` if another artifact exists; the panel exposes
+   this as its replacement action. Editing, preparing or approving alone does
+   not replace the previous output.
+
+The renderer validates exactly two portrait **279 × 432 mm** pages, front/back
+page numbers **1/2**, **14 mm** safe margins, embedded Arsenica Arabic and Thmanyah
+digit fonts, decoded/proportional images at least 150 DPI, and no overflow,
+clipping, hidden copy, shrinking or PDF links/interactive features. Validation
+success is not actual-size/duplex approval.
+
+### Export recovery and public download
+
+Export state is `idle`, `queued`, `rendering`, `failed` or `ready`. Rendering is
+single-writer with a claim token and five-minute lease. Failed exports permit
+**three failure attempts total**, with **30 seconds** before an automatic retry;
+after the budget is exhausted, inspect publication and renderer availability,
+then use the explicit export/replacement action for the same approved current
+version. Reload saved panel state after an uncertain response or version conflict
+before acting. Do not clear claims/barriers or reset counters in SQL.
+
+The previous successful artifact remains stored and downloadable while a
+replacement is pending or fails, provided the digital issue remains public.
+Availability is determined on every request by a direct Ghost identity,
+publication and visibility read, not by an old delivery marker or a visible link:
+
+- `GET /api/public/weekly/{ghost_id}/print` returns availability and the download
+  URL only for an approved completed artifact belonging to a currently public issue.
+- `GET /api/public/weekly/{ghost_id}/print.pdf` returns the stored bytes after a
+  SHA-256 check. Both routes use `private, no-store`; missing artifacts and
+  draft/scheduled/non-public/unpublished/deleted issues are unavailable (404).
+  A failed upstream read or corrupt artifact is not served as a successful PDF.
+- Unpublishing or restricting visibility hides access without deleting the
+  artifact. Republishing **the same Ghost identity** publicly exposes the same
+  stored PDF bytes again, without rendering. Source/article/template edits do
+  not trigger regeneration.
+
+The public label is **تحميل النسخة المطبوعة**, outside the printable composition
+and stored Ghost HTML. Both serving surfaces need the integration: Cloudflare
+vinext `public-web/app/weekly-newsletter/page.tsx` and `[slug]/page.tsx` check
+availability and append the link; origin `weekly-index.hbs` / `weekly-post.hbs`
+use `weekly-print-download-v1.js` installed as a content-hashed theme asset.
+The reader proxies the exact public GET endpoints to the origin without caching.
+On an authorized production rollout, synchronize the persistent active theme
+`/srv/docker/epinews/production-theme/edition-epinews-ea97608` as well: its installer
+runs after the weekly overlay and can replace its templates. **Never mutate a
+weekly post's stored Ghost HTML to insert the download.**
+
+### Storage, backups and runtime service
+
+| PostgreSQL table | Durable data |
+| --- | --- |
+| `newsletter_print_editions` | Digest identity; current, requested and downloadable version pointers; status, failure attempts, availability time, claim token, lease and error |
+| `newsletter_print_versions` | Immutable composition/source/dictionary JSON; first successful frozen HTML and hash/template/checks; approval; final PDF `bytea`, SHA-256 and checks |
+
+The prior representative PDF was **10,269,284 bytes (about 10.3 MB)**; this is
+baseline sizing evidence, not a measurement of the integrated runtime. PostgreSQL
+`bytea` keeps artifacts with their edition/version metadata. A complete `pg_dump`
+includes both tables, JSON, frozen HTML/embedded resources and PDF bytes: **no
+extra print-artifact volume is required**. Include them in the existing coherent
+PostgreSQL/MySQL/Ghost-content/configuration backup procedure. Preserve all print
+versions, approvals, hashes and request/claim state on restore or code rollback.
+Do not delete print-version history, bypass its immutability trigger, clear
+barriers or regenerate completed artifacts as a recovery shortcut. Real
+container-recreation/backup-restore persistence acceptance is still pending.
+
+Root Compose adds a separate **`physical-renderer`** service on internal-only
+network **`physical`**, with no published port. Backend/worker join that network
+and use `PHYSICAL_RENDERER_URL=http://physical-renderer:8010`. It **does not reuse
+the source-capture `browser` service**. The runtime Dockerfile separately bundles
+the pinned Chrome base, UV-installed render dependencies, template, fonts and logo;
+it runs as UID 1000 with read-only root and temporary `/tmp`, without artifact
+mounts. `APP_TOKEN` is the only required application credential for its authenticated
+`/html` and `/render` requests; `/health` is local-service health. **Current Compose
+uses shared `env_file: .env.local`, so the service inherits all original values
+in that file, not only `APP_TOKEN`.** Preserve existing configuration and do not
+print resolved secrets during validation.
+
+The **separate renderer runtime image must be built**, in addition to the affected
+backend/worker and Ghost integration images and public-reader build, before an
+authorized runtime rollout. Building the root backend or the old prototype image
+does not build this service. Layout/font/runtime changes require that separate
+build for newly previewed versions; frozen versions continue to use their saved
+HTML. No build/start command here authorizes starting a local or production stack.
+
+### Current evidence and pending acceptance
+
+Final scoped source-integration checks:
+
+- **99 backend/editorial/worker checks passed**: 42 print composition, real local
+  PostgreSQL/API and synthetic-transport tests, 56 existing digest/editorial
+  regressions and one worker-thread wiring check. The disposable native PostgreSQL
+  cluster used a unique Unix socket and was stopped and removed afterward.
+- Runtime renderer **20 local Chrome tests passed**; offline bridge,
+  injected-DOM editor and installer checks are green.
+- Public reader **50 tests, typecheck and build passed**.
+- Root Compose **static configuration validation passed only**. No integration
+  container build or running Compose/staging acceptance is claimed.
+
+Reproduce the scoped checks from the repository root:
+
+```sh
+uv run --with-requirements backend/requirements.txt python tests/newsletter/check_physical_sql.py test_physical test_digest test_editorial test_monitoring_boundaries.BoundaryTests.test_main_wires_actual_threads_and_supervisor_start_failure_is_non_business
+bun tests/newsletter/check_print_bridge.cjs
+```
+
+The SQL runner requires native `initdb` and `pg_ctl` and creates only a disposable
+cluster under the system temporary directory (`EPINEWS_TEST_TEMP` overrides it).
+Renderer dependency pins/native Chrome instructions are in
+`tests/newsletter/test_physical_renderer.py`. Reader commands are in
+`public-web/README.md`. These checks do not replace the pending runtime acceptance.
+
+`SehaRadar-0tp.9` remains pending real Ghost/native HTTP, authenticated browser and
+desktop/mobile panel/download checks, success/failure/replacement flows and
+container recreation persistence. Runtime container build, **100% / Actual size**
+tabloid inspection and real long-edge duplex proof are also pending. These checks
+are distinct from `SehaRadar-0tp.11` deployment and `SehaRadar-0tp.12` manual
+editorial/physical proof for the existing published issue. The latter requires
+explicit selections and approval, not automatic historical enrollment.
+
+## Historical baseline — week 41 print revision, 2026-10-22
 
 Two-sided Arabic print prototype from the captured **MMWR week 41, 11–17 October
 2026** digital issue. The approved revision was regenerated and checked on
@@ -66,7 +267,7 @@ not image-ownership claims.
   Backend images bundle these files, so digital production requires a separate
   authorized rebuild/deployment to receive changes.
 
-## Print design contract — Read
+## Historical prototype print design contract
 
 Preserve SehaRadar's navy/sweep/pulse palette, canonical logo, Arsenica Arabic
 Antiqua Demibold and Thmanyah Sans Bold for Western digits. This is refinement of
@@ -107,7 +308,7 @@ back support **59.00 × 33.20 mm / 719.8 dpi**. The unchanged 99 mm logo is
 assets; checks inspect actual shaping fonts and embedded PDF vector glyphs.
 Screen-only preview zoom and optional review guides do not affect paper geometry.
 
-## Reproduce — isolated Docker job
+## Reproduce the historical prototype — isolated Docker job
 
 Use **only `epinews-physical-smoke`**, with
 `tests/newsletter/compose.physical-weekly.yml` and image
@@ -189,10 +390,11 @@ is an acceptable fit solution.
 - The coordinator separately reported **56 backend editorial/digest tests passed**;
   this print-owner run did not start or run other services.
 
-## Approval status
+## Historical prototype approval status
 
 The user approved these content/layout changes. Mechanical verification and
 single-context screenshot review are complete; this is not a new independent
 reviewer verdict. Physical **100% / Actual size**, 279 × 432 mm,
 **long-edge duplex** readability/orientation approval remains pending.
-No commit, deployment or Ghost integration is part of this task.
+That prototype task included no commit, deployment or Ghost integration. Current
+source integration and its separate pending acceptance are described above.

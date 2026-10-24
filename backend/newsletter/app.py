@@ -31,6 +31,7 @@ from newsletter.telegram_feedback import router as telegram_router
 from newsletter.fast_track import router as fast_track_router
 from newsletter.monitoring import router as monitoring_router
 from newsletter.monitoring_observations import observe
+from newsletter import physical
 
 
 @asynccontextmanager
@@ -65,6 +66,10 @@ class RequestObservations:
                     (key, value) for key, value in message.get("headers", [])
                     if key.lower() != b"x-request-id"
                 ] + [(b"x-request-id", request_id.encode())]}
+                if scope["path"].startswith("/api/public/weekly/") or (
+                        scope["path"].startswith("/api/ghost/posts/") and "/print" in scope["path"]):
+                    message["headers"] = [(key, value) for key, value in message["headers"]
+                                          if key.lower() != b"cache-control"] + [(b"cache-control", b"private, no-store")]
             await send(message)
 
         try:
@@ -117,6 +122,8 @@ async def unhandled_error(request, exc):
     # Retain Starlette's default 500 body and its re-raise to the server.
     response = ServerErrorMiddleware(app).error_response(request, exc)
     response.headers["X-Request-ID"] = request.state.request_id
+    if request.url.path.startswith("/api/public/weekly/"):
+        response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
@@ -803,7 +810,9 @@ def job_events(job_id: int):
             FROM newsletter_events WHERE job_id=%s ORDER BY id""", (job_id,)).fetchall()
 
 
+api.include_router(physical.staff_router, dependencies=[Depends(require_feedback_token)])
 app.include_router(api)
+app.include_router(physical.public_router)
 app.include_router(telegram_router)
 app.include_router(fast_track_router)
 app.include_router(monitoring_router)

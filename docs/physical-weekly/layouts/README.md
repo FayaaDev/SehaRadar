@@ -1,19 +1,30 @@
-# Physical weekly — layout exploration
+# Physical weekly — selected Classic and retained alternatives
 
-**We are still exploring. No layout has been selected or approved.** These are
-different visual arrangements of the same saved weekly issue, provided for
-comparison. Technical checks and earlier “SHIP” review wording describe limited
-artifact verification; they do not constitute editorial, layout or distribution
-approval.
+**Classic Newspaper was selected on 2026-10-24 and is the standard for all future
+new physical issues.** The user explicitly chose
+[classic-newspaper-front.png](classic-newspaper-front.png); after the matching
+back was announced, the user said **“Proceed”**. The paired reference includes
+[classic-newspaper-back.png](classic-newspaper-back.png) and
+[classic-newspaper.pdf](classic-newspaper.pdf) (front page **1**, back page **2**).
+Numbering retains the later baseline and supersedes the original no-page-numbers spec.
 
-## Full front/back alternatives
+The [fixed Classic geometry](DESIGN.md) governs new issues. Frozen prior
+compositions and PDFs retain their approved template inputs and must not
+regenerate on template changes. Other layouts remain comparison evidence.
+Source Ghost/backend integration for `SehaRadar-0tp` is now authorized; staging
+is explicitly skipped this session. Physical actual-size/duplex proof and real
+Ghost/service-recreation acceptance remain pending separately. No production,
+commit or push is authorized; this update claims no completed backend functionality
+or new tests. Historical technical checks and “SHIP” wording retain their limited scope.
+
+## Selected layout and full front/back alternatives
 
 All five directions retain the SehaRadar fonts, navy/cyan identity, logo, saved
 copy, sources and images. Each targets two 279 × 432 mm sides with 14 mm margins.
 
 | Alternative | Composition | Open | PDF / previews |
 | --- | --- | --- | --- |
-| Classic Newspaper | Wide lead with two text columns, ruled news columns and a knowledge desk | [HTML](classic-newspaper.html) | [PDF](classic-newspaper.pdf) · [Front](classic-newspaper-front.png) / [back](classic-newspaper-back.png) |
+| **Classic Newspaper — selected standard** | Wide lead with two text columns, ruled news columns and a knowledge desk | [HTML](classic-newspaper.html) | [PDF](classic-newspaper.pdf) · [Front](classic-newspaper-front.png) / [back](classic-newspaper-back.png) |
 | Editorial Magazine | Tall image-first lead beside a digest; larger back-page photographs | [HTML](editorial-magazine.html) | [PDF](editorial-magazine.pdf) · [Front](editorial-magazine-front.png) / [back](editorial-magazine-back.png) |
 | Compact Bulletin | Horizontal briefing rows with separate headline/text lanes and stacked reports | [HTML](compact-bulletin.html) | [PDF](compact-bulletin.pdf) · [Front](compact-bulletin-front.png) / [back](compact-bulletin-back.png) |
 | The Editorial | White newspaper masthead, strong navy rules, headline/photo pairing and three news columns; back report above supporting story and knowledge | [HTML](editorial.html) | Not rendered to PDF/PNG here |
@@ -89,7 +100,7 @@ preservation outside knowledge, module text/order/attributes, source URLs, four
 source credits, the single qualified statistic and grid rules. Five negative
 mutations cover lost text, altered statistics, attribution, slots and margins.
 
-## Verification and pending decisions
+## Recorded verification and pending acceptance
 
 - **First three alternatives:** recorded local Chrome 155.0.8059.85 checks passed
   two-page PDFs, loaded fonts/images, identical rendered text and safe-margin/slot
@@ -101,9 +112,12 @@ mutations cover lost text, altered statistics, attribution, slots and margins.
   readability remain pending; other layouts' results do not validate them.
 - **Docker/staging checks were explicitly skipped for these alternatives.** No
   verification was rerun for this documentation consolidation.
-- **No layout is approved.** Selection, any further editorial changes and
-  actual-size printer/long-edge-duplex review remain pending. Cross-browser and
-  printer color acceptance are not established.
+- **Classic selection is approved.** Actual-size physical/long-edge-duplex proof
+  and real Ghost/service-recreation acceptance remain pending separately.
+  Cross-browser and printer color acceptance are not established.
+- Eventual authorized staging uses only `epinews-physical-smoke` with
+  `tests/newsletter/compose.physical-weekly.yml`; leave the existing feature-work
+  `epinews-smoke` and normal local `epinews` stacks outside this scope.
 
 For a physical proof, use 279 × 432 mm paper at 100% scale, backgrounds enabled,
 and browser headers/footers disabled. The baseline Docker renderer documented in

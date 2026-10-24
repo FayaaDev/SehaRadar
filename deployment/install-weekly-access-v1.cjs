@@ -1,5 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const printScript = fs.readFileSync('/opt/weekly-print-download-v1.js');
+const printAsset = `weekly-print-download-v1.${require('node:crypto').createHash('sha256').update(printScript).digest('hex').slice(0, 12)}.js`;
 const yaml = require('/var/lib/ghost/current/node_modules/js-yaml');
 const routesFile = '/var/lib/ghost/content/settings/routes.yaml';
 const originalRoutes = fs.existsSync(routesFile) ? fs.readFileSync(routesFile, 'utf8') : null;
@@ -44,7 +46,9 @@ for (const name of ['edition-epinews-ea97608', 'epinews', 'manfath-newsroom']) {
         }
         if (name === 'edition-epinews-ea97608') fs.rmSync(path.join(theme, 'partials/cover.hbs'), {force: true});
     }
-    for (const file of ['index.hbs', 'post.hbs']) fs.copyFileSync(`/opt/weekly-${file}`, path.join(theme, file));
+    fs.mkdirSync(path.join(theme, 'assets/js'), {recursive: true});
+    fs.writeFileSync(path.join(theme, 'assets/js', printAsset), printScript);
+    for (const file of ['index.hbs', 'post.hbs']) fs.writeFileSync(path.join(theme, file), fs.readFileSync(`/opt/weekly-${file}`, 'utf8').replaceAll('weekly-print-download-v1.js', printAsset));
     fs.copyFileSync('/opt/weekly-news.hbs', path.join(theme, 'news.hbs'));
     const layout = path.join(theme, 'default.hbs');
     let text = fs.readFileSync(layout, 'utf8');
