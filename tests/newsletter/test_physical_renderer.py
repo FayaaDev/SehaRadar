@@ -337,7 +337,10 @@ class RenderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '150 DPI'):
             renderer.render(renderer.compose(self.composition, low))
         with self.assertRaisesRegex(ValueError, 'fallback font'):
-            renderer.render(self.mutate_css('.opening p { font-family: serif; }'))
+            short = empty_composition()
+            short['opening'] = 'نص قصير.'
+            markup = renderer.compose(short, {}).replace('</style>', '.opening p { font-family: serif; }</style>')
+            renderer.render(markup)
 
     def test_invalid_slot_and_page_numbers(self):
         for old, new in [('data-slot="B-study"', 'data-slot="B-missing"'),

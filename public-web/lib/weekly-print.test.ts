@@ -127,12 +127,13 @@ async function originEnhancement(response: () => Response | Promise<Response>, i
 test("both origin templates contain a hidden, issue-bound native link outside content with the weekly-only individual guard", () => {
   for (const file of ["weekly-index.hbs", "weekly-post.hbs"]) {
     const template = deployment(file)
-    expect(template).toContain(`<p data-weekly-print-id="{{id}}" hidden><a>${label}</a></p>`)
+    const postId = file === "weekly-index.hbs" ? "{{id}}" : "{{../id}}"
+    expect(template).toContain(`<p data-weekly-print-id="${postId}" hidden><a>${label}</a></p>`)
     expect(template).toContain('<script src="{{asset "js/weekly-print-download-v1.js"}}" defer></script>')
     expect(template.indexOf("data-weekly-print-id")).toBeGreaterThan(template.indexOf(file === "weekly-index.hbs" ? "{{content}}" : '{{> "content" width="wide"}}'))
     expect(template).not.toMatch(/href=|Classic|Physical Weekly/)
   }
-  expect(deployment("weekly-post.hbs")).toMatch(/{{#has tag="weekly-newsletter"}}[\s\S]*data-weekly-print-id[\s\S]*<script[\s\S]*{{\/has}}/)
+  expect(deployment("weekly-post.hbs")).toMatch(/{{#foreach tags}}\s*{{#match slug "weekly-newsletter"}}[\s\S]*data-weekly-print-id[\s\S]*<script[\s\S]*{{\/match}}\s*{{\/foreach}}/)
 })
 
 test("origin progressive enhancement reveals only a backend-confirmed matching download; failures remain hidden", async () => {

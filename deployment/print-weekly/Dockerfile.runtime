@@ -9,7 +9,7 @@ RUN uv pip install --python python3 --target /opt/print-libs \
 
 FROM dgtlmoon/sockpuppetbrowser@sha256:1d8f72d2ce2085faed4232e5ae1e65c02efe5b831a18e127829b267c260b4fb2 AS runtime
 ENV PYTHONPATH=/opt/print-libs PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    CHROME_BIN=/opt/google/chrome/chrome
+    CHROME_BIN=/opt/google/chrome/chrome HOME=/tmp
 WORKDIR /app
 COPY --from=dependencies /opt/print-libs /opt/print-libs
 COPY deployment/print-weekly/runtime.py deployment/print-weekly/runtime-template.html /app/deployment/print-weekly/
