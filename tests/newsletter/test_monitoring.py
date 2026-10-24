@@ -1,24 +1,17 @@
 """Run in disposable epinews-smoke Docker; TEST_DATABASE_URL must be synthetic.
 
-No live Access lookup: tests sign actual RSA tokens against a temporary local JWKS.
 SQL checks initialize the canonical schema in a disposable PostgreSQL schema.
 """
 
 import base64
 import json
 import os
-import tempfile
-import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-import jwt
-import httpx
 import psycopg
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -39,93 +32,28 @@ def event(identity, when, **overrides):
 
 
 class AuthTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.jwks = Path(self.directory.name) / "jwks.json"
-        self.write_keys(self.key, "first")
         self.env = patch.dict(os.environ, {
-            "MONITORING_ACCESS_TEAM_DOMAIN": "smoke.cloudflareaccess.com", "MONITORING_ACCESS_AUD": "synthetic-audience",
-            "MONITORING_OWNER_EMAIL": "owner@example.test", "MONITORING_ACCESS_TEST_JWKS_FILE": str(self.jwks),
             "MONITORING_ENVIRONMENT": "epinews-smoke", "MONITORING_PUBLIC_ORIGIN": "http://testserver",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
-        api._keys.update(config=None)
         app = FastAPI()
         app.include_router(api.router)
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
-    def write_keys(self, key, kid):
-        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
-        self.jwks.write_text(json.dumps({"keys": [dict(jwk, kid=kid, alg="RS256", use="sig")]}))
-
-    def token(self, *, key=None, kid="first", remove=(), **claims):
-        now = int(time.time())
-        payload = {"iss": "https://smoke.cloudflareaccess.com", "aud": ["synthetic-audience"],
-                   "email": "owner@example.test", "iat": now - 1, "exp": now + 300, **claims}
-        for field in remove:
-            payload.pop(field)
-        return jwt.encode(payload, key or self.key, algorithm="RS256", headers={"kid": kid})
-
     def headers(self, **claims):
-        return {"Cf-Access-Jwt-Assertion": self.token(**claims)}
+        return {}
 
-    def test_real_signature_and_claim_rejections(self):
-        cases = [(self.headers(), 204), ({}, 401), ({"Authorization": "Bearer general-app-token"}, 401),
-            ({"Cf-Access-Authenticated-User-Email": "owner@example.test"}, 401),
-            (self.headers(exp=int(time.time()) - 60), 401), (self.headers(iat=int(time.time()) + 60), 401),
-            (self.headers(nbf=int(time.time()) + 60), 401), (self.headers(iss="https://attacker.test"), 401),
-            (self.headers(aud="other-app"), 401), (self.headers(email="other@example.test"), 403),
-            (self.headers(key=self.other_key), 401), (self.headers(remove=("exp",)), 401),
-            (self.headers(remove=("iat",)), 401), (self.headers(remove=("email",)), 401),
-            (self.headers(exp="9999999999"), 401),
-            ({"Cf-Access-Jwt-Assertion": jwt.encode({"email": "owner@example.test"}, "", algorithm="none")}, 401),
-            ({"Cf-Access-Jwt-Assertion": jwt.encode({"email": "owner@example.test"}, "fake" * 8, algorithm="HS256")}, 401)]
-        for headers, expected in cases:
-            with self.subTest(expected=expected, headers=list(headers)):
+    def test_monitoring_is_public_without_access_configuration(self):
+        for headers in ({}, {"Cf-Access-Jwt-Assertion": "invalid"}, {"Authorization": "Bearer invalid"}):
+            with self.subTest(headers=list(headers)), patch.dict(os.environ, {
+                    "MONITORING_ACCESS_TEAM_DOMAIN": "", "MONITORING_ACCESS_AUD": ""}):
                 response = self.client.get("/monitoring/api/auth", headers=headers)
-                self.assertEqual(response.status_code, expected, response.text)
+                self.assertEqual(response.status_code, 204, response.text)
                 self.assertEqual(response.headers["cache-control"], "private, no-store")
                 self.assertEqual(response.headers["cdn-cache-control"], "no-store")
-
-    def test_fixture_is_rejected_outside_explicit_smoke(self):
-        with patch.dict(os.environ, {"MONITORING_ENVIRONMENT": "production"}):
-            self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers()).status_code, 503)
-        with patch.dict(os.environ, {"MONITORING_ACCESS_AUD": ""}):
-            self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers()).status_code, 503)
-
-    def test_rotation_and_unknown_kid_refresh_are_bounded(self):
-        self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers()).status_code, 204)
-        self.write_keys(self.other_key, "rotated")
-        with patch.object(api.time, "monotonic", return_value=time.monotonic() + 31):
-            self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers(key=self.other_key, kid="rotated")).status_code, 204)
-        with patch.object(Path, "open", side_effect=AssertionError("unexpected refresh")):
-            for i in range(10):
-                self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers(kid="unknown" + str(i))).status_code, 401)
-
-    def test_unavailable_keys_not_an_invalid_token_or_stale_success(self):
-        self.jwks.unlink()
-        with patch.object(Path, "open", side_effect=OSError()) as read:
-            for _ in range(3):
-                self.assertEqual(self.client.get("/monitoring/api/auth", headers=self.headers()).status_code, 503)
-            self.assertEqual(read.call_count, 1)
-
-    def test_malformed_jwks_entries_are_service_unavailable(self):
-        for entry in (None, [], "invalid", 7, {"kty": "RSA", "kid": "first", "n": "bad", "e": "bad"},
-                      {"kty": "RSA", "kid": "first", "n": None, "e": "AQAB"}):
-            with self.subTest(entry=entry):
-                api._keys.update(config=None)
-                self.jwks.write_text(json.dumps({"keys": [entry]}))
-                response = self.client.get("/monitoring/api/auth", headers=self.headers())
-                self.assertEqual(response.status_code, 503, response.text)
-                self.assertEqual(response.json()["error"], "authentication_unavailable")
 
     def test_redaction_precedes_truncation_and_checks_encoded_url_paths(self):
         secret = "sensitive/value+with spaces"
@@ -136,27 +64,7 @@ class AuthTests(unittest.TestCase):
                 self.assertIsNone(api._safe_url("https://example.test/" + path))
             self.assertEqual(api._safe_url("https://example.test/article?token=secret"), "https://example.test/article")
 
-    def test_only_configured_team_keys_and_cache_expiry(self):
-        body = self.jwks.read_bytes()
-        response = httpx.Response(200, content=body, request=httpx.Request("GET", "https://smoke.cloudflareaccess.com/cdn-cgi/access/certs"))
-        now = int(time.time())
-        token = jwt.encode({"iss": "https://smoke.cloudflareaccess.com", "aud": "synthetic-audience",
-            "email": "owner@example.test", "iat": now - 1, "exp": now + 900}, self.key,
-            algorithm="RS256", headers={"kid": "first", "jku": "https://attacker.test/keys"})
-        with patch.dict(os.environ, {"MONITORING_ACCESS_TEST_JWKS_FILE": ""}), patch.object(api.httpx, "stream") as stream:
-            stream.return_value.__enter__.return_value = response
-            self.assertEqual(self.client.get("/monitoring/api/auth", headers={"Cf-Access-Jwt-Assertion": token}).status_code, 204)
-            self.assertEqual(stream.call_args.args[1], "https://smoke.cloudflareaccess.com/cdn-cgi/access/certs")
-            self.assertFalse(stream.call_args.kwargs["follow_redirects"])
-            self.assertFalse(stream.call_args.kwargs["trust_env"])
-            with patch.object(api.time, "monotonic", return_value=time.monotonic() + 301):
-                stream.side_effect = httpx.ConnectError("private provider error")
-                response = self.client.get("/monitoring/api/auth", headers={"Cf-Access-Jwt-Assertion": token})
-            self.assertEqual(response.status_code, 503)
-            self.assertNotIn("private provider", response.text)
-
-    def test_unknown_resources_are_authenticated_json_and_no_store(self):
-        self.assertEqual(self.client.get("/monitoring/api/no-such-path").status_code, 401)
+    def test_unknown_resources_are_json_and_no_store(self):
         response = self.client.get("/monitoring/api/no-such-path", headers=self.headers())
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json()["error"], "not_found")

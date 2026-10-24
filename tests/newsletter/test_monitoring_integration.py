@@ -175,7 +175,7 @@ class MonitoringIntegrationTests(unittest.TestCase):
 class MonitoringHTTPTests(unittest.TestCase):
     """Run with MONITORING_TEST_ORIGIN=http://ui:8080 inside the standalone backend.
 
-    GET-only checks: real nginx, real JWT verification and actual PostgreSQL reads.
+    GET-only checks: real nginx, anonymous access and actual PostgreSQL reads.
     These tests never start services, change database rows or contact Telegram.
     """
     @classmethod
@@ -183,7 +183,7 @@ class MonitoringHTTPTests(unittest.TestCase):
         import httpx
         cls.client = httpx.Client(base_url=os.environ["MONITORING_TEST_ORIGIN"],
             timeout=12, follow_redirects=False, trust_env=False)
-        cls.owner = {"Cf-Access-Jwt-Assertion": monitoring_fixture.token()}
+        cls.owner = {}
 
     @classmethod
     def tearDownClass(cls):
@@ -196,7 +196,7 @@ class MonitoringHTTPTests(unittest.TestCase):
         self.assertIn("no-store", response.headers.get("cdn-cache-control", ""), path)
         return response
 
-    def test_shell_assets_deep_links_and_api_authentication(self):
+    def test_shell_assets_deep_links_and_api_are_public(self):
         shell = self.get("/monitoring/")
         self.assertIn("text/html", shell.headers["content-type"])
         assets = re.findall(r'(?:src|href)="(/monitoring/[^"?#]+\.(?:js|css))', shell.text)
@@ -204,11 +204,6 @@ class MonitoringHTTPTests(unittest.TestCase):
         paths = ["/monitoring", "/monitoring/", "/monitoring/jobs/1", "/monitoring/incidents/example",
             "/monitoring/sources/example", "/monitoring/services", *assets,
             "/monitoring/api/auth", "/monitoring/api/overview", "/monitoring/api/unknown"]
-        for variant, status in [(None, 401), ("expired", 401), ("wrong-audience", 401), ("other-owner", 403)]:
-            credentials = {} if variant is None else {"Cf-Access-Jwt-Assertion": monitoring_fixture.token(variant)}
-            for path in paths:
-                with self.subTest(variant=variant, path=path):
-                    self.get(path, status, credentials)
         for path in paths:
             expected = 308 if path == "/monitoring" else 204 if path.endswith("/auth") else 404 if path.endswith("/unknown") else 200
             self.get(path, expected)
@@ -216,10 +211,8 @@ class MonitoringHTTPTests(unittest.TestCase):
             asset = self.get(path)
             self.assertNotIn("text/html", asset.headers["content-type"])
             self.assertIn("text/css" if path.endswith(".css") else "javascript", asset.headers["content-type"])
-        signed = self.owner["Cf-Access-Jwt-Assertion"].split(".")
-        signed[2] = ("A" if signed[2][0] != "A" else "B") + signed[2][1:]
-        self.get("/monitoring/api/auth", 401, {"Cf-Access-Jwt-Assertion": ".".join(signed)})
-        self.get("/monitoring/api/auth", 401, {"Authorization": "Bearer smoke-token"})
+        self.get("/monitoring/api/auth", 204, {"Cf-Access-Jwt-Assertion": "invalid"})
+        self.get("/monitoring/api/auth", 204, {"Authorization": "Bearer smoke-token"})
 
     def test_actual_api_resources_and_cursor_validation(self):
         for name in ("overview", "services", "sources", "jobs", "incidents", "events", "alerts",

@@ -1,6 +1,7 @@
 """Real ASGI request boundary checks; no workflow database or providers required."""
 
 import json
+import os
 import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -140,24 +141,17 @@ class RequestObservationTests(unittest.TestCase):
         self.assertNotEqual(first.headers["x-request-id"], "00000000-0000-4000-8000-000000000000")
         self.assertEqual(self.events, [])
 
-    def test_monitoring_denials_and_db_failures_use_existing_private_responses(self):
-        with patch.object(monitoring, "authorize_monitoring", side_effect=HTTPException(401, "invalid_access_token")):
-            response = self.client.get("/monitoring/api/overview")
-        self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["error"], "invalid_access_token")
-        self.assertEqual(response.headers["cache-control"], "private, no-store")
-        self.event(response, "expected", 401)
-        with patch.object(monitoring, "authorize_monitoring", return_value={}), patch.object(
-                monitoring, "connect", side_effect=psycopg.OperationalError("db-secret")):
+    def test_monitoring_db_failures_use_existing_private_responses(self):
+        with patch.object(monitoring, "connect", side_effect=psycopg.OperationalError("db-secret")):
             response = self.client.get("/monitoring/api/overview")
         self.assertEqual(response.status_code, 503)
         self.assertIsNone(response.json()["data"])
         self.event(response, "failure", 503)
 
     def test_telemetry_failure_and_observer_failure_do_not_recurse_or_change_response(self):
-        with patch.object(monitoring, "authorize_monitoring", side_effect=HTTPException(401, "invalid_access_token")), self.assertLogs(module.__name__, "WARNING") as logs:
+        with patch.dict(os.environ, {"MONITORING_PUBLIC_ORIGIN": "http://testserver"}), self.assertLogs(module.__name__, "WARNING") as logs:
             response = self.client.post("/monitoring/api/telemetry", json={"secret": "body-secret"})
-        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(self.events, [])
         self.assertIn("monitoring_telemetry_request_failed", logs.output[0])
         for result in ("dropped", RuntimeError("exception-secret")):

@@ -2,6 +2,11 @@
 
 ## Status and scope
 
+**2026-10-24 update:** user authorized removing Cloudflare Access and origin JWT checks,
+with staging skipped. `/monitoring` and its shell/assets/API are publicly accessible
+on apex and origin pending replacement login. This supersedes the owner-only
+authentication requirements below. See [production record](../deployment/FAYAALINK.md).
+
 **Implementation and revised first-release staging acceptance complete; owner accepted the release and handoff on 2026-10-23.** Use isolated `epinews-smoke`, synthetic data/transports and separate configuration; keep the normal local stack stopped and the smoke worker held except when processing is required for a test. Production rollout needs separate authorization. The final checkpoint below and [rollout handoff](dashboard-handoff.md) record the exact candidate, accepted coverage gaps and deferred screenshots.
 
 This document is the monitoring product/contracts authority; `.beads/` owns tasks, dependencies and verification evidence. No separate planning document is required. The complete authoritative checkout document, including user edits and the appended inventory, was restored byte-for-byte in this worktree before these revisions. The dated inventory remains unchanged as source evidence; the owner decisions and Shared integration contracts below supersede its outstanding-decision notes, not its evidence or verification limits.

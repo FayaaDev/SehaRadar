@@ -182,9 +182,6 @@ services:
     environment:
       <<: *environment
       MONITORING_LOG_PATH: /var/log/epinews-monitor/events.jsonl
-      MONITORING_ACCESS_TEAM_DOMAIN: ${MONITORING_ACCESS_TEAM_DOMAIN:-}
-      MONITORING_ACCESS_AUD: ${MONITORING_ACCESS_AUD:-}
-      MONITORING_OWNER_EMAIL: ${MONITORING_OWNER_EMAIL:-}
       MONITORING_PUBLIC_ORIGIN: ${MONITORING_PUBLIC_ORIGIN:-}
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]

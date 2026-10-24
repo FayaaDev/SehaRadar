@@ -611,9 +611,9 @@ def runtime_reads():
             assert result["meta"]["coverage"]["host_loss"] == "unavailable"
             assert "smoke-token" not in json.dumps(result)
             return result["data"]
-        assert client.get("http://backend:8000/monitoring/api/overview").status_code == 401
+        assert client.get("http://backend:8000/monitoring/api/overview").status_code == 200
         assert client.get("http://backend:8000/monitoring/api/overview", headers={
-            "Cf-Access-Jwt-Assertion": token("expired")}).status_code == 401
+            "Cf-Access-Jwt-Assertion": token("expired")}).status_code == 200
         for resource in ("overview", "jobs", "sources", "incidents", "events", "services"):
             read(resource)
         supplied = read("jobs/" + str(state["job_id"]))

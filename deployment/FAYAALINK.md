@@ -1,5 +1,34 @@
 # EpiNews on FayaaLink
 
+## Monitoring Access removal — deployed 2026-10-24 (SehaRadar-wutr)
+
+User approved public monitoring pending a replacement login and explicitly skipped
+staging. Removed Access application `66ac46a6-9caa-4510-9585-9789641b79e7`, covering
+`/monitoring` and `/monitoring/*` on apex and origin. Removed backend JWT/JWKS
+verification and nginx auth subrequests. Monitoring keeps no-store headers,
+read-only workflow routes, existing redaction and telemetry validation.
+
+- Only backend/UI recreated, using `epinews-backend:wutr`
+  (`sha256:4f746cdb3ee9bf69d7602dc7f8a03048749171feaeebd8d758148acc432c9d39`)
+  and `epinews-ui:wutr`
+  (`sha256:d99754fbd004c4c83db94ae0134b618ea1c4024e51c2ee141a37b353f4bf126c`).
+  Surgical images change only `monitoring.py` and nginx template respectively;
+  deployed overlay changes only those service image values. Other running container
+  IDs/start markers preserved; worker and monitor retain prior images/state.
+- Offline network-isolated Docker checks:16 passed,22 SQL checks skipped. Final
+  non-root runtime checks passed after correcting build-input ACL permissions.
+  Nginx validation passed.36 live anonymous route checks passed across apex/origin:
+  shell/assets/deep links/API, malformed-JWT compatibility, unknown API404, public
+  pages/health/Ghost and retained operator401. Access list confirms app absent.
+- Backup `/srv/backups/epinews-monitor-access-wutr-20261024/` saves prior deployed
+  overlay, Access configuration, source, running-container inventory and route
+  evidence. Rollback images: `epinews-backend:before-wutr`, `epinews-ui:before-wutr`.
+  Restore the saved overlay and affected source files, recreate backend/UI only
+  using explicit production Compose/env/profiles, then recreate the Access app
+  from saved configuration with its existing reusable owner policy. A recreated
+  app may receive a new audience; align private origin identity configuration.
+  No database or monitoring-state restore is needed. No commit/push.
+
 ## Monitoring ingestion backlog — recovered 2026-10-24 (SehaRadar-h1bv)
 
 User authorized production recovery and explicitly skipped staging. This resolves

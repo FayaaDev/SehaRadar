@@ -1,5 +1,10 @@
 # Monitoring owner walkthrough and rollout handoff — SehaRadar-8hr.22
 
+**2026-10-24 update:** monitoring is deployed; user subsequently authorized removal of
+Cloudflare Access and origin JWT verification, skipping staging. Anonymous shell,
+assets, deep links and monitoring API now work on apex and origin pending replacement
+login. The authentication/provisioning instructions below are historical.
+
 Updated 2026-10-23 with the coordinator's final acceptance evidence. **Owner accepted the release and handoff, including explicit coverage gaps; screenshots are deferred. Production provisioning and rollout are not authorized.** This document changes no runtime, configuration or Beads state. Smoke worker remains Created; the normal Mac stack remains stopped.
 
 Authority: [dashboard contract and dated verification](dashboard.md#isolated-verification-checkpoint--2026-10-23), [smoke-only policy](../README.md#feature-testing--smoke-only), [frontend guide](../monitoring-web/README.md), [acceptance harness](../tests/newsletter/check_monitoring_acceptance.py), and [standalone monitoring Compose](../tests/newsletter/compose.monitoring.yml). The frontend README includes earlier implementation gaps; use current source and the dated contract checkpoint for subsequent fixes, not those older gaps as a current inventory.

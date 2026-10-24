@@ -82,8 +82,8 @@ def check():
             headers={"Origin": "http://localhost:19082", "Content-Type": "application/json"}).status_code == 422
         assert client.get("/monitoring/", headers={"Cf-Access-Jwt-Assertion": "invalid"}).status_code == 200
     assert httpx.get(os.environ["MONITORING_LOCAL_UPSTREAM"] + "/monitoring/api/auth",
-        trust_env=False, timeout=30).status_code == 401
-    print("Local entry shell/assets/API, origin, route scope and upstream authentication checks passed")
+        trust_env=False, timeout=30).status_code == 204
+    print("Local entry shell/assets/API, origin, route scope and public upstream checks passed")
 
 
 if __name__ == "__main__":

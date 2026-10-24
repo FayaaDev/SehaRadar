@@ -1,9 +1,7 @@
-"""Owner-only monitoring reads. Mount router directly, outside APP_TOKEN routers.
+"""Public monitoring reads. Mount router directly, outside APP_TOKEN routers.
 
-GET /monitoring/api/auth is the nginx internal auth-request target. The integrator
-must protect shell/assets and apply private no-store headers there as well.
+Authentication is intentionally absent pending a replacement login method.
 MONITORING_PUBLIC_ORIGIN is the exact browser origin permitted for telemetry.
-Synthetic JWKS files require MONITORING_ENVIRONMENT=epinews-smoke explicitly.
 """
 
 import base64
@@ -11,15 +9,10 @@ import hashlib
 import json
 import os
 import re
-import threading
-import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
-import httpx
-import jwt
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -37,8 +30,6 @@ REQUIRED_COMPONENTS = ("postgres", "mysql", "backend", "monitoring_api", "change
     "native_bot", "telegram", "buffer")
 FILTERS = {"from", "to", "component", "severity", "source_id", "job_id", "code", "retry_state", "lifecycle", "incident_id", "alert_id", "live_only", "outcome", "activity"}
 TOKEN = re.compile(r"[A-Za-z0-9_:.%-]{1,200}\Z")
-_keys_lock = threading.Lock()
-_keys = {"config": None, "keys": {}, "expires": 0, "attempted": -float("inf"), "failed": False}
 
 
 def _fail(status, code):
@@ -57,106 +48,6 @@ def _date(value):
         return result.astimezone(timezone.utc)
     except (AttributeError, TypeError, ValueError, OverflowError):
         _fail(422, "invalid_timestamp")
-
-
-def _auth_config():
-    domain = os.getenv("MONITORING_ACCESS_TEAM_DOMAIN", "")
-    domain = domain.removeprefix("https://")
-    audience = os.getenv("MONITORING_ACCESS_AUD", "")
-    owner = os.getenv("MONITORING_OWNER_EMAIL", "")
-    fixture = os.getenv("MONITORING_ACCESS_TEST_JWKS_FILE", "")
-    smoke = os.getenv("MONITORING_ENVIRONMENT") == "epinews-smoke"
-    if (not re.fullmatch(r"[a-z0-9-]+\.cloudflareaccess\.com", domain)
-            or not audience or not owner or "@" not in owner or (fixture and not smoke)):
-        _fail(503, "authentication_unavailable")
-    return "https://" + domain, audience, owner, fixture
-
-
-def _signing_key(issuer, fixture, kid):
-    # One bounded refresh per process per 30 seconds, including failed lookups.
-    # A storm of attacker-chosen kids cannot force one network request per token.
-    if not _keys_lock.acquire(timeout=5):
-        _fail(503, "authentication_unavailable")
-    try:
-        now = time.monotonic()
-        config = (issuer, fixture)
-        if _keys["config"] != config:
-            _keys.update(config=config, keys={}, expires=0, attempted=-float("inf"), failed=False)
-        if now < _keys["expires"] and kid in _keys["keys"]:
-            return _keys["keys"][kid]
-        if now - _keys["attempted"] >= 30:
-            _keys["attempted"] = now
-            try:
-                if fixture:
-                    with Path(fixture).open("rb") as stream:
-                        raw = stream.read(65537)
-                else:
-                    raw = b""
-                    deadline = time.monotonic() + 5
-                    with httpx.stream("GET", issuer + "/cdn-cgi/access/certs", timeout=5,
-                                      follow_redirects=False, trust_env=False) as response:
-                        response.raise_for_status()
-                        for chunk in response.iter_bytes():
-                            raw += chunk
-                            if len(raw) > 65536 or time.monotonic() > deadline:
-                                raise ValueError()
-                if len(raw) > 65536:
-                    raise ValueError()
-                document = json.loads(raw)
-                entries = document["keys"]
-                if not isinstance(entries, list) or not 1 <= len(entries) <= 32:
-                    raise ValueError()
-                keys = {}
-                for item in entries:
-                    if not isinstance(item, dict):
-                        raise ValueError()
-                    if item.get("kty") != "RSA" or item.get("alg", "RS256") != "RS256" or item.get("use", "sig") != "sig":
-                        continue
-                    key_id = item["kid"]
-                    if not isinstance(key_id, str) or not 1 <= len(key_id) <= 200 or key_id in keys:
-                        raise ValueError()
-                    key = jwt.PyJWK.from_dict(item, algorithm="RS256").key
-                    if key.key_size < 2048:
-                        raise ValueError()
-                    keys[key_id] = key
-                if not keys:
-                    raise ValueError()
-                _keys.update(keys=keys, expires=time.monotonic() + 300, failed=False)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError, jwt.PyJWTError):
-                _keys["failed"] = True
-                _fail(503, "authentication_unavailable")
-        if _keys["failed"] or time.monotonic() >= _keys["expires"]:
-            _fail(503, "authentication_unavailable")
-        if kid not in _keys["keys"]:
-            _fail(401, "invalid_access_token")
-        return _keys["keys"][kid]
-    finally:
-        _keys_lock.release()
-
-
-def authorize_monitoring(request) -> dict:
-    issuer, audience, owner, fixture = _auth_config()
-    tokens = request.headers.getlist("cf-access-jwt-assertion")
-    if len(tokens) != 1 or not tokens[0] or len(tokens[0]) > 16384:
-        _fail(401, "invalid_access_token")
-    token = tokens[0]
-    try:
-        header = jwt.get_unverified_header(token)
-        kid = header.get("kid")
-        if header.get("alg") != "RS256" or not isinstance(kid, str) or not 1 <= len(kid) <= 200:
-            _fail(401, "invalid_access_token")
-        key = _signing_key(issuer, fixture, kid)
-        claims = jwt.decode(token, key, algorithms=["RS256"], issuer=issuer,
-            audience=audience, leeway=30, options={"require": ["exp", "iat", "email", "iss", "aud"]})
-        if (type(claims["exp"]) not in (int, float) or type(claims["iat"]) not in (int, float)
-                or claims["exp"] <= claims["iat"] or not isinstance(claims["email"], str)
-                or ("nbf" in claims and type(claims["nbf"]) not in (int, float))):
-            _fail(401, "invalid_access_token")
-    except (jwt.PyJWTError, ValueError, TypeError, OverflowError):
-        _fail(401, "invalid_access_token")
-    if claims["email"] != owner:
-        _fail(403, "owner_required")
-    return claims
 
 
 def _safe_text(value, maximum=512):
@@ -745,9 +636,6 @@ class PrivateRoute(APIRoute):
 
         async def private(request):
             try:
-                # Also protects unknown API paths and errors before parameter parsing.
-                from starlette.concurrency import run_in_threadpool
-                await run_in_threadpool(authorize_monitoring, request)
                 response = await handler(request)
             except HTTPException as exc:
                 meta = _meta(datetime.now(timezone.utc), {})
