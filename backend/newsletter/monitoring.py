@@ -2,6 +2,7 @@
 
 Authentication is intentionally absent pending a replacement login method.
 MONITORING_PUBLIC_ORIGIN is the exact browser origin permitted for telemetry.
+MONITORING_HISTORY_FROM optionally sets the offset-aware default history cutoff.
 """
 
 import base64
@@ -105,12 +106,37 @@ def _filters(values):
 
 def _meta(now, filters):
     return {"schema_version": 1, "as_of": _stamp(now),
+        "default_history_from": os.getenv("MONITORING_HISTORY_FROM") or None,
         "timezone": os.getenv("EPINEWS_TIMEZONE", "Asia/Riyadh"),
         "range": {"from": filters.get("from"), "to": filters.get("to")},
         "freshness": {"state": "unknown", "observed_at": None, "stale_after_seconds": 65},
         "coverage": {"activated_at": None, "detail_from": None, "host_loss": "unavailable",
                      "missing_components": list(REQUIRED_COMPONENTS), "gaps": []},
         "partial": True, "errors": []}
+
+
+def _history_from():
+    value = os.getenv("MONITORING_HISTORY_FROM")
+    return _stamp(_date(value)) if value else None
+
+
+def _record_history(filters):
+    # Explicit full-range links also preserve record-timeline pagination.
+    return {"from": "0001-01-01T00:00:00Z"} | filters if _history_from() else filters
+
+
+def _incident_history(filters):
+    # Recovery/success timestamps and ingestion time cannot revive an old episode.
+    conditions = ["m.incident_id=newsletter_monitoring_incidents.incident_id",
+                  "e.envelope->>'outcome' IN ('failure','uncertain','attention')"]
+    params = []
+    for key in ("from", "to"):
+        if key in filters:
+            conditions.append("e.occurred_at" + (" >= %s" if key == "from" else " < %s"))
+            params.append(filters[key])
+    return ("EXISTS (SELECT 1 FROM newsletter_monitoring_incident_events m "
+            "JOIN newsletter_monitoring_events e ON e.event_id=m.event_id WHERE "
+            + " AND ".join(conditions) + ")", params)
 
 
 def _error(meta, component, code):
@@ -143,6 +169,42 @@ def _coverage(conn, meta, now):
             state=("fresh" if timedelta(0) <= now - observed <= timedelta(seconds=65) else "stale") if observed else "unknown")
     if not rows:
         _error(meta, "monitor", "collection_unknown")
+    rows = _query(conn, "SELECT observed_at,payload FROM newsletter_monitoring_state WHERE collector='canonical_collection'",
+                  meta=meta, component="canonical_collection")
+    row = rows[0] if rows else {}
+    payload = row.get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    collection = {"observed_at": _stamp(row["observed_at"]) if row.get("observed_at") else None}
+    for key in ("last_successful_at", "last_attempted_at", "completed_at"):
+        try:
+            collection[key] = _stamp(_date(payload[key])) if payload.get(key) else None
+        except HTTPException:
+            collection[key] = None
+    errors = payload.get("errors")
+    collection["errors"] = [{key: _safe_text(error[key], 128) for key in ("component", "code")
+                             if isinstance(error.get(key), str)}
+                            for error in errors[:50] if isinstance(error, dict)] if isinstance(errors, list) else []
+    lag = payload.get("lag_seconds")
+    valid_lag = type(lag) in (int, float) and 0 <= lag < float("inf")
+    collection["lag_seconds"] = lag if valid_lag else None
+    meta["freshness"]["canonical_collection"] = collection
+    success = collection["last_successful_at"]
+    observed = meta["freshness"]["observed_at"]
+    # Reachability probes and monitor heartbeats do not prove canonical progress.
+    if isinstance(errors, list) and errors:
+        state, code = "stale", "collection_failed"
+    elif not success or not isinstance(errors, list) or (lag is not None and not valid_lag):
+        state, code = "unknown", "collection_unknown"
+    elif not timedelta(0) <= now - _date(success) <= timedelta(seconds=65):
+        state, code = "stale", "collection_stale"
+    elif valid_lag and lag > 65:
+        state, code = "stale", "collection_lagging"
+    else:
+        state, code = meta["freshness"]["state"], None
+    meta["freshness"].update(state=state,
+        observed_at=min(observed, success, key=_date) if observed and success else None)
+    if code:
+        _error(meta, "canonical_collection", code)
     health = _query(conn, "SELECT component FROM newsletter_monitoring_health WHERE observed_at >= %s AND observed_at <= %s AND status NOT IN ('unknown','unavailable')",
                     (now - timedelta(seconds=65), now), meta=meta, component="services")
     meta["coverage"]["missing_components"] = sorted(set(REQUIRED_COMPONENTS) - {r["component"] for r in health or []})
@@ -237,14 +299,14 @@ def _project(resource, row, now, meta):
         if not row["observed_at"] or not timedelta(0) <= now - row["observed_at"] <= timedelta(seconds=65):
             result["status"] = "stale"
     elif resource == "incidents":
-        result["events_href"] = "/monitoring/api/events?" + urlencode({"incident_id": row["incident_id"]})
+        result["events_href"] = "/monitoring/api/events?" + urlencode(_record_history({"incident_id": row["incident_id"]}))
         start = row.get("first_occurred_at")
         end = row.get("recovered_at") if row["lifecycle"] == "recovered" else now
         result["duration_seconds"] = (end - start).total_seconds() if start and end and end >= start else None
         result["duration_basis"] = "first_occurrence_to_recovery" if row["lifecycle"] == "recovered" else "first_occurrence_to_as_of"
         result["freshness"] = "fresh" if row.get("observed_at") and timedelta(0) <= now - row["observed_at"] <= timedelta(seconds=65) else "stale"
     elif resource == "alerts":
-        result["events_href"] = "/monitoring/api/events?" + urlencode({"alert_id": row["alert_id"]})
+        result["events_href"] = "/monitoring/api/events?" + urlencode(_record_history({"alert_id": row["alert_id"]}))
     return result
 
 
@@ -282,6 +344,11 @@ def _list(conn, resource, filters, page, limit, meta, now, record_id=None, live_
     table, columns, identity, sort = RESOURCES[resource]
     where, params = [], []
     descending = resource in ("events", "incidents")
+    incident_history = resource == "incidents" and record_id is None and _history_from() is not None
+    if incident_history:
+        predicate, arguments = _incident_history(filters)
+        where.append(predicate)
+        params.extend(arguments)
     if live_only:
         where.append("status IN ('pending','processing','failed')")
     if resource == "events":
@@ -337,7 +404,11 @@ def _list(conn, resource, filters, page, limit, meta, now, record_id=None, live_
             elif resource == "canonical-events":
                 expression = "created_at " + (">=" if key == "from" else "<")
             elif resource == "incidents":
-                expression = ("recovered_at " if filters.get("lifecycle") == "recovered" else "last_occurred_at ") + (">=" if key == "from" else "<")
+                if not incident_history:
+                    expression = ("recovered_at " if filters.get("lifecycle") == "recovered" else "last_occurred_at ") + (">=" if key == "from" else "<")
+            elif _history_from() and resource in ("alerts", "source-submissions", "assessments", "assessment-attempts", "legacy-assessments", "weekly"):
+                timestamp = {"alerts": "COALESCE(queued_at,detected_at,observed_at)", "assessment-attempts": "claimed_at"}.get(resource, "created_at")
+                expression = timestamp + (" >=" if key == "from" else " <")
         elif resource in ("canonical-events", "source-submissions", "legacy-assessments", "assessments", "assessment-attempts") and key == "job_id":
             expression = "job_id ="
         elif resource == "alerts" and key == "incident_id":
@@ -424,6 +495,10 @@ def _source_detail(conn, item, filters, meta, now):
         item["recent_counts"][name + "_href"] = "/monitoring/api/jobs?" + urlencode({
             "source_id": item["id"], "activity": activity, "from": lower, "to": upper})
     subset = {"source_id": item["id"], "lifecycle": "active"}
+    if _history_from():
+        subset.update({"from": filters.get("from", _history_from())})
+        if "to" in filters:
+            subset["to"] = filters["to"]
     item["current_incidents"] = _list(conn, "incidents", subset, _cursor("incidents", subset, None, now), 50, meta, now)
     for incident in item["current_incidents"]["items"]:
         incident["impact_scope"] = "article" if incident["job_id"] is not None else "source"
@@ -493,19 +568,23 @@ def _job_detail(conn, item, meta, now):
     item["branches"] = {name: {"items": [_project(name, row, now, meta) for row in rows[:50]] if rows is not None else [],
         "available": rows is not None, "truncated": rows is not None and len(rows) > 50} for name, rows in branches.items()}
     for name in ("source-submissions", "legacy-assessments", "assessments", "assessment-attempts"):
-        subset = {"job_id": job_id}
+        subset = _record_history({"job_id": job_id})
         item["branches"][name.replace("-", "_")] = _list(conn, name, subset, _cursor(name, subset, None, now), 50, meta, now)
     item["branches"]["native_intake"] = {"items": [], "available": False,
         "coverage": "Native SQLite intake is not projected into PostgreSQL; submission/message identities do not prove native intake or send outcomes."}
-    item["canonical_timeline"] = _list(conn, "canonical-events", {"job_id": job_id}, _cursor("canonical-events", {"job_id": job_id}, None, now), 50, meta, now)
-    item["events_href"] = "/monitoring/api/events?job_id=" + job_id
-    item["events"] = _list(conn, "events", {"job_id": job_id}, _cursor("events", {"job_id": job_id}, None, now), 50, meta, now)
+    subset = _record_history({"job_id": job_id})
+    item["canonical_timeline"] = _list(conn, "canonical-events", subset, _cursor("canonical-events", subset, None, now), 50, meta, now)
+    item["events_href"] = "/monitoring/api/events?" + urlencode(subset)
+    item["events"] = _list(conn, "events", subset, _cursor("events", subset, None, now), 50, meta, now)
     return item
 
 
 def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor=None, limit=50, now=None) -> dict:
     now = _date(now or datetime.now(timezone.utc))
     filters = _filters(filters)
+    history_from = _history_from()
+    if history_from and record_id is None:
+        filters = _filters({"from": history_from} | filters)
     if resource not in (*RESOURCES, "overview"):
         _fail(404, "not_found")
     if type(limit) is not int or not 1 <= limit <= 100:
@@ -522,9 +601,12 @@ def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor
         source_filter = {k: v for k, v in filters.items() if k in ("source_id", "from", "to")}
         job_filter = {k: v for k, v in filters.items() if k in ("source_id", "job_id", "retry_state")} | {"live_only": "true"}
         data = {}
-        for name, target, subset in (("live_jobs", "jobs", job_filter), ("attention", "incidents", {k: v for k, v in filters.items() if k not in ("from", "to", "live_only", "outcome")} | {"lifecycle": "active"}),
+        incident_filter = {k: v for k, v in filters.items() if k not in ("live_only", "outcome") and (history_from or k not in ("from", "to"))}
+        for name, target, subset in (("live_jobs", "jobs", job_filter), ("attention", "incidents", incident_filter | {"lifecycle": "active"}),
                 ("source_health", "sources", source_filter), ("recent_changes", "events", history),
-                ("services", "services", {k: v for k, v in filters.items() if k == "component"})):
+                 ("services", "services", {k: v for k, v in filters.items() if k == "component"})):
+            if history_from:
+                subset.setdefault("from", filters["from"])
             data[name] = _list(conn, target, subset, _cursor(target, subset, None, now), 50, meta, now, live_only=name == "live_jobs")
             data[name]["href"] = "/monitoring/api/" + target + ("?" + urlencode(subset) if subset else "")
         attention = _query(conn, """SELECT j.id,j.source_id,j.source_url,j.status,j.attempts,j.available_at,j.lease_until,
@@ -550,9 +632,13 @@ def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor
                 AND (v.payload->'ghost_verification'->>'read_status') IS DISTINCT FROM 'unavailable'
                 AND stamp.verified_at >= %s AND stamp.verified_at <= %s AS reviewable) draft ON true
             LEFT JOIN LATERAL (SELECT status FROM newsletter_source_assessments WHERE job_id=j.id ORDER BY id DESC LIMIT 1) a ON true
-            WHERE j.status='retired' OR (j.status IN ('failed','pending') AND j.attempts>=%s) OR p.mutation_pending OR p.image_mutation_pending OR b.mutation_pending
-                OR a.status='inconclusive' OR p.assessment_hold_id IS NOT NULL OR draft.reviewable
-            ORDER BY j.id LIMIT 51""", (MAX_GENERATION_ATTEMPTS, now - timedelta(seconds=65), now, MAX_GENERATION_ATTEMPTS), meta=meta, component="attention")
+            WHERE (j.status='retired' OR (j.status IN ('failed','pending') AND j.attempts>=%s)
+                OR p.mutation_pending OR p.image_mutation_pending OR b.mutation_pending
+                OR a.status='inconclusive' OR p.assessment_hold_id IS NOT NULL OR draft.reviewable)
+                AND (%s::timestamptz IS NULL OR EXISTS (SELECT 1 FROM newsletter_events e
+                    WHERE e.job_id=j.id AND e.created_at >= %s))
+            ORDER BY j.id LIMIT 51""", (MAX_GENERATION_ATTEMPTS, now - timedelta(seconds=65), now, MAX_GENERATION_ATTEMPTS,
+                filters.get("from") if history_from else None, filters.get("from") if history_from else None), meta=meta, component="attention")
         for row in attention or []:
             row["ghost_verification"] = _verification(row["ghost_verification"], now)
             row["href"] = "/monitoring/jobs/" + str(row["id"])
@@ -589,7 +675,12 @@ def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor
             ("active_incidents", "newsletter_monitoring_incidents", "count(*)", "lifecycle='active'", "last_occurred_at", "incident", "current"),
             ("recovered_incidents", "newsletter_monitoring_incidents", "count(*)", "lifecycle='recovered'", "recovered_at", "incident", "history")):
             conditions, arguments = [predicate], []
-            if basis == "history":
+            incident_history = history_from and table == "newsletter_monitoring_incidents"
+            if incident_history:
+                condition, values = _incident_history(filters)
+                conditions.append(condition)
+                arguments.extend(values)
+            elif basis == "history":
                 for key in ("from", "to"):
                     if key in filters:
                         conditions.append(timestamp + (" >= %s" if key == "from" else " < %s"))
@@ -602,10 +693,10 @@ def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor
                 "active_incidents": ("incidents", {"lifecycle": "active"}),
                 "recovered_incidents": ("incidents", {"lifecycle": "recovered"}),
             }[name]
-            if basis == "history":
+            if basis == "history" or incident_history:
                 subset.update({k: v for k, v in filters.items() if k in ("from", "to")})
             data["counts"].append({"name": name, "value": rows[0]["n"] if rows else None, "unit": unit,
-                "basis": basis, "as_of": _stamp(now), "range": meta["range"] if basis == "history" else {"from": None, "to": None},
+                "basis": basis, "as_of": _stamp(now), "range": meta["range"] if basis == "history" or incident_history else {"from": None, "to": None},
                 "scope": "all_records", "href": "/monitoring/api/" + target + "?" + urlencode(subset)})
     else:
         data = _list(conn, resource, filters, page, limit, meta, now, str(record_id) if record_id is not None else None)
@@ -620,10 +711,10 @@ def read_monitoring(conn, resource: str, *, record_id=None, filters=None, cursor
                     data = _job_detail(conn, data, meta, now)
                 elif resource == "sources":
                     data["jobs_href"] = "/monitoring/api/jobs?source_id=" + data["id"]
-                    data["events_href"] = "/monitoring/api/events?source_id=" + data["id"]
+                    data["events_href"] = "/monitoring/api/events?" + urlencode(_record_history({"source_id": data["id"]}))
                 elif resource == "incidents":
                     for target in ("alerts", "events"):
-                        subset = {"incident_id": str(record_id)}
+                        subset = _record_history({"incident_id": str(record_id)})
                         data[target] = _list(conn, target, subset, _cursor(target, subset, None, now), 50, meta, now)
     meta["current_state_as_of"] = _stamp(now)
     meta["pagination"] = "retained_events_watermark" if resource == "events" else "live_not_snapshot"

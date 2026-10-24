@@ -64,6 +64,28 @@ class AuthTests(unittest.TestCase):
                 self.assertIsNone(api._safe_url("https://example.test/" + path))
             self.assertEqual(api._safe_url("https://example.test/article?token=secret"), "https://example.test/article")
 
+    def test_history_default_is_optional_offset_aware_and_detail_unfiltered(self):
+        cutoff = "2026-10-24T03:00:00+03:00"
+        now = datetime(2026, 10, 24, 1, tzinfo=timezone.utc)
+        with patch.object(api, "_coverage"), patch.object(api, "_list", return_value={"items": [{"event_id": "old"}]}) as listing:
+            with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": ""}):
+                self.assertIsNone(api.read_monitoring(None, "events", now=now)["meta"]["default_history_from"])
+                self.assertEqual(listing.call_args.args[2], {})
+            with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": cutoff}):
+                result = api.read_monitoring(None, "events", now=now)
+                self.assertEqual(result["meta"]["default_history_from"], cutoff)
+                self.assertEqual(result["meta"]["range"]["from"], "2026-10-24T00:00:00Z")
+                self.assertEqual(listing.call_args.args[2], {"from": "2026-10-24T00:00:00Z"})
+                older = {"from": "2026-10-01T00:00:00Z"}
+                api.read_monitoring(None, "events", filters=older, now=now)
+                self.assertEqual(listing.call_args.args[2], older)
+                detail = api.read_monitoring(None, "events", record_id="old", now=now)
+                self.assertEqual(detail["data"]["event_id"], "old")
+                self.assertEqual(listing.call_args.args[2], {})
+            for invalid in ("2026-10-24T00:00:00", "bad-date"):
+                with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": invalid}), self.assertRaises(HTTPException):
+                    api.read_monitoring(None, "events", now=now)
+
     def test_unknown_resources_are_json_and_no_store(self):
         response = self.client.get("/monitoring/api/no-such-path", headers=self.headers())
         self.assertEqual(response.status_code, 404)
@@ -127,6 +149,89 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(record.call_count, 1)
 
 
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 10, 24, 12, tzinfo=timezone.utc)
+        self.monitor = {"heartbeat_at": self.now, "observed_at": self.now,
+                        "activated_at": self.now - timedelta(days=3)}
+        self.payload = {"last_successful_at": api._stamp(self.now - timedelta(seconds=5)),
+                        "last_attempted_at": api._stamp(self.now), "completed_at": api._stamp(self.now), "errors": []}
+
+    def coverage(self, payload, *, monitor=True, available=True):
+        meta = api._meta(self.now, {})
+        def query(conn, statement, *args, **kwargs):
+            if "collector='canonical_collection'" in statement:
+                if not available:
+                    api._error(meta, "canonical_collection", "capability_unavailable")
+                    return None
+                return [{"observed_at": self.now, "payload": payload}] if payload is not None else []
+            if "collector='monitor'" in statement:
+                return [self.monitor] if monitor else []
+            return []
+        with patch.object(api, "_query", side_effect=query):
+            api._coverage(None, meta, self.now)
+        return meta
+
+    def test_recent_canonical_success_and_monitor_are_both_required(self):
+        meta = self.coverage(self.payload)
+        self.assertEqual(meta["freshness"]["state"], "fresh")
+        self.assertEqual(meta["freshness"]["observed_at"], self.payload["last_successful_at"])
+        collection = meta["freshness"]["canonical_collection"]
+        self.assertEqual(collection["observed_at"], api._stamp(self.now))
+        for key in ("last_successful_at", "last_attempted_at", "completed_at", "errors"):
+            self.assertEqual(collection[key], self.payload[key])
+        self.assertEqual(self.coverage(self.payload, monitor=False)["freshness"]["state"], "unknown")
+        self.monitor["heartbeat_at"] = self.now - timedelta(seconds=66)
+        self.assertEqual(self.coverage(self.payload)["freshness"]["state"], "stale")
+
+    def test_newer_observations_cannot_mask_stale_or_failed_canonical_collection(self):
+        for seconds, errors, code in ((66, [], "collection_stale"),
+                (5, [{"component": "canonical", "code": "collection_unavailable"}], "collection_failed"),
+                (66, [{"component": "canonical", "code": "collection_unavailable"}], "collection_failed")):
+            with self.subTest(seconds=seconds, errors=errors):
+                payload = self.payload | {"last_successful_at": api._stamp(self.now - timedelta(seconds=seconds)), "errors": errors}
+                meta = self.coverage(payload)
+                self.assertEqual(meta["freshness"]["state"], "stale")
+                self.assertIn({"component": "canonical_collection", "code": code,
+                    "summary": "Monitoring evidence is unavailable for this component."}, meta["errors"])
+        self.assertEqual(self.coverage(self.payload | {"last_successful_at": None,
+            "errors": [{"code": "collection_unavailable"}]})["freshness"]["state"], "stale")
+
+    def test_missing_or_malformed_collection_capability_is_unknown(self):
+        for payload in (None, {}, [], self.payload | {"last_successful_at": "bad-date"},
+                self.payload | {"last_successful_at": "2026-10-24T12:00:00"},
+                self.payload | {"errors": None}):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.coverage(payload)["freshness"]["state"], "unknown")
+        meta = self.coverage(None, available=False)
+        self.assertEqual(meta["freshness"]["state"], "unknown")
+        self.assertIsNone(meta["freshness"]["observed_at"])
+        self.assertTrue(any(e["code"] == "capability_unavailable" for e in meta["errors"]))
+
+    def test_collection_lag_and_clock_boundaries(self):
+        for seconds, expected in ((0, "fresh"), (65, "fresh"), (66, "stale"), (-1, "stale")):
+            with self.subTest(age=seconds):
+                self.assertEqual(self.coverage(self.payload | {
+                    "last_successful_at": api._stamp(self.now - timedelta(seconds=seconds))})["freshness"]["state"], expected)
+        for lag, expected in ((0, "fresh"), (65, "fresh"), (66, "stale"),
+                (-1, "unknown"), (True, "unknown"), ("66", "unknown"), (float("inf"), "unknown"), (float("nan"), "unknown")):
+            with self.subTest(lag=lag):
+                meta = self.coverage(self.payload | {"lag_seconds": lag})
+                self.assertEqual(meta["freshness"]["state"], expected)
+                if expected == "unknown":
+                    self.assertIsNone(meta["freshness"]["canonical_collection"]["lag_seconds"])
+
+    def test_collection_errors_are_bounded_and_redacted(self):
+        with patch.dict(os.environ, {"TEST_API_KEY": "private-value"}):
+            meta = self.coverage(self.payload | {"errors": [{"component": "canonical", "code": "private-value" + "x" * 200,
+                "detail": "private-value", "nested": {"private": "private-value"}}] * 60})
+        errors = meta["freshness"]["canonical_collection"]["errors"]
+        self.assertEqual(len(errors), 50)
+        self.assertEqual(set(errors[0]), {"component", "code"})
+        self.assertLessEqual(len(errors[0]["code"]), 128)
+        self.assertNotIn("private-value", json.dumps(meta))
+
+
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated smoke PostgreSQL")
 class ReadTests(unittest.TestCase):
     @classmethod
@@ -170,6 +275,26 @@ class ReadTests(unittest.TestCase):
         value = events.validate_event(event(name, when, **kwargs))
         self.conn.execute("INSERT INTO newsletter_monitoring_events(event_id,occurred_at,ingested_at,envelope) VALUES (%s,%s,%s,%s)",
             (name, when, ingested or self.now - timedelta(seconds=1), Jsonb(value)))
+
+    def test_collection_freshness_uses_exact_collector_independent_of_history_cutoff(self):
+        old = api._stamp(self.now - timedelta(hours=2))
+        self.conn.execute("""INSERT INTO newsletter_monitoring_state(collector,observed_at,projection_version,payload)
+            VALUES ('canonical_collection',%s,1,%s),('collection',%s,1,%s)""", (self.now,
+            Jsonb({"last_successful_at": old, "last_attempted_at": api._stamp(self.now),
+                   "completed_at": api._stamp(self.now), "errors": [{"code": "collection_unavailable"}]}),
+            self.now, Jsonb({"last_successful_at": api._stamp(self.now), "errors": []})))
+        with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": api._stamp(self.now - timedelta(hours=1))}):
+            meta = self.read("events")["meta"]
+            self.assertEqual(meta["freshness"]["state"], "stale")
+            self.assertEqual(meta["freshness"]["observed_at"], old)
+            self.conn.execute("""UPDATE newsletter_monitoring_state SET payload=%s WHERE collector='canonical_collection'""",
+                (Jsonb({"last_successful_at": api._stamp(self.now), "errors": [], "lag_seconds": 3600}),))
+            self.assertEqual(self.read("events")["meta"]["freshness"]["state"], "stale")
+            self.conn.execute("""UPDATE newsletter_monitoring_state SET payload=%s WHERE collector='canonical_collection'""",
+                (Jsonb({"last_successful_at": api._stamp(self.now), "errors": [], "lag_seconds": 0}),))
+            self.assertEqual(self.read("events")["meta"]["freshness"]["state"], "fresh")
+            self.conn.execute("DELETE FROM newsletter_monitoring_state WHERE collector='canonical_collection'")
+            self.assertEqual(self.read("events")["meta"]["freshness"]["state"], "unknown")
 
     def test_equal_timestamp_keyset_and_late_replay_watermark(self):
         for name in ("a", "b", "c"):
@@ -355,6 +480,108 @@ class ReadTests(unittest.TestCase):
             self.conn.execute("UPDATE newsletter_jobs SET status=%s WHERE id=%s", (status, self.job))
             self.assertEqual(self.read("overview")["data"]["attention"]["jobs"]["items"][0]["reason"], "processing_exhausted")
 
+    def test_history_baseline_uses_exact_incident_producing_occurrences(self):
+        from urllib.parse import parse_qsl, urlsplit
+        cutoff = self.now - timedelta(hours=1)
+        old = cutoff - timedelta(days=1)
+        # All episodes began before the baseline; only exact new failure/attention/
+        # uncertain members qualify, even if success advances last_occurred_at.
+        fixtures = (("old", "active", "failure", old),
+                    ("repeat", "active", "failure", cutoff),
+                    ("success-only", "active", "success", self.now),
+                    ("late", "active", "failure", old),
+                    ("attention", "active", "attention", cutoff),
+                    ("uncertain", "active", "uncertain", cutoff),
+                    ("recovered-old", "recovered", "success", self.now),
+                    ("recovered-new", "recovered", "failure", cutoff))
+        for identity, lifecycle, outcome, occurred in fixtures:
+            self.conn.execute("""INSERT INTO newsletter_monitoring_incidents(incident_id,component,operation,scope_kind,scope_id,
+                code,severity,lifecycle,first_occurred_at,last_occurred_at,recovered_at,source_id,projection_version,observed_at,payload)
+                VALUES (%s,'generation','generate','source',%s,'generation_failed','error',%s,%s,%s,%s,%s,1,%s,'{}')""",
+                (identity, self.source, lifecycle, old, self.now, self.now if lifecycle == "recovered" else None, self.source, self.now))
+            for suffix, when, result in (("-old", old, "failure"), ("-latest", occurred, outcome)):
+                name = identity + suffix
+                self.insert_event(name, when, outcome=result, references={"source_id": self.source})
+                self.conn.execute("INSERT INTO newsletter_monitoring_incident_events(incident_id,event_id) VALUES (%s,%s)", (identity, name))
+        # Same scope/code without exact membership must not resurrect the old episode.
+        self.insert_event("unrelated", self.now, references={"source_id": self.source})
+        with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": api._stamp(cutoff)}):
+            expected = {"repeat", "attention", "uncertain", "recovered-new"}
+            self.assertEqual({i["incident_id"] for i in self.read("incidents")["data"]["items"]}, expected)
+            overview = self.read("overview")["data"]
+            self.assertEqual({i["incident_id"] for i in overview["attention"]["items"]}, expected - {"recovered-new"})
+            for sources in (overview["source_health"]["items"], self.read("sources")["data"]["items"],
+                            [self.read("sources", record_id=self.source)["data"]]):
+                self.assertEqual({i["incident_id"] for i in sources[0]["current_incidents"]["items"]}, expected - {"recovered-new"})
+            counts = {c["name"]: c for c in overview["counts"]}
+            self.assertEqual(counts["active_incidents"]["value"], 3)
+            self.assertEqual(counts["recovered_incidents"]["value"], 1)
+            for name in ("active_incidents", "recovered_incidents", "failure_occurrences"):
+                link = urlsplit(counts[name]["href"])
+                subset = dict(parse_qsl(link.query))
+                self.assertEqual(subset["from"], api._stamp(cutoff))
+                self.assertEqual(len(self.read(link.path.rsplit("/", 1)[1], filters=subset)["data"]["items"]), counts[name]["value"])
+            historic = {"from": api._stamp(old)}
+            self.assertEqual(len(self.read("incidents", filters=historic)["data"]["items"]), len(fixtures))
+            self.assertEqual(len(self.read("overview", filters=historic)["data"]["attention"]["items"]), 6)
+            detail = self.read("incidents", record_id="success-only")["data"]
+            self.assertEqual({e["event_id"] for e in detail["events"]["items"]}, {"success-only-old", "success-only-latest"})
+            self.assertEqual(self.read("events", record_id="late-latest")["data"]["occurred_at"], api._stamp(old))
+            self.assertNotIn("late-latest", {e["event_id"] for e in self.read("events")["data"]["items"]})
+            self.assertIn("late-latest", {e["event_id"] for e in self.read("events", filters=historic)["data"]["items"]})
+            for i in range(51):
+                name = f"timeline-{i:03}"
+                self.insert_event(name, old)
+                self.conn.execute("INSERT INTO newsletter_monitoring_incident_events(incident_id,event_id) VALUES ('success-only',%s)", (name,))
+            timeline = self.read("incidents", record_id="success-only")["data"]["events"]
+            subset = dict(parse_qsl(urlsplit(timeline["href"]).query))
+            second = self.read("events", filters=subset, cursor=timeline["next_cursor"])["data"]
+            self.assertEqual(len(timeline["items"]) + len(second["items"]), 53)
+            self.assertIsNone(second["next_cursor"])
+        self.assertEqual(len(self.read("incidents")["data"]["items"]), len(fixtures))
+
+    def test_history_baseline_hides_old_terminal_jobs_but_keeps_current_attention(self):
+        cutoff = self.now - timedelta(hours=1)
+        self.conn.execute("INSERT INTO newsletter_events(job_id,event,attempt,created_at) VALUES (%s,'generation_retired',2,%s)",
+            (self.job, cutoff - timedelta(days=1)))
+        with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": api._stamp(cutoff)}):
+            def attention(**kwargs):
+                return self.read("overview", **kwargs)["data"]["attention"]["jobs"]["items"]
+            self.assertEqual(attention(), [])
+            self.assertEqual(len(attention(filters={"from": api._stamp(cutoff - timedelta(days=2))})), 1)
+            detail = self.read("jobs", record_id=str(self.job))["data"]
+            self.assertEqual(detail["canonical_timeline"]["items"][0]["event"], "generation_retired")
+            self.conn.execute("INSERT INTO newsletter_events(job_id,event,attempt,created_at) VALUES (%s,'generation_failed',2,%s)", (self.job, cutoff))
+            self.assertEqual(attention()[0]["reason"], "processing_exhausted")
+            self.conn.execute("DELETE FROM newsletter_events WHERE job_id=%s AND created_at >= %s", (self.job, cutoff))
+            self.conn.execute("UPDATE newsletter_jobs SET status='failed',attempts=2 WHERE id=%s", (self.job,))
+            self.assertEqual(attention(), [])
+            self.assertEqual(next(c for c in self.read("overview")["data"]["counts"] if c["name"] == "backlog")["value"], 1)
+            column = self.conn.execute("SELECT id FROM newsletter_columns LIMIT 1").fetchone()["id"]
+            story = self.conn.execute("INSERT INTO newsletter_stories(job_id,column_id,headline,body) VALUES (%s,%s,'Headline','PRIVATE') RETURNING id", (self.job, column)).fetchone()["id"]
+            ghost_id = "012345678901234567890123"
+            self.conn.execute("""INSERT INTO newsletter_publications(story_id,integration_id,ghost_status,status,ghost_id,delivered_at,mutation_pending)
+                VALUES (%s,%s,'draft','published',%s,%s,true)""", (story, uuid4(), ghost_id, self.now))
+            self.assertEqual(attention(), [])
+            self.assertTrue(self.conn.execute("SELECT mutation_pending FROM newsletter_publications WHERE story_id=%s", (story,)).fetchone()["mutation_pending"])
+            self.conn.execute("INSERT INTO newsletter_events(job_id,event,attempt,created_at) VALUES (%s,'generation_failed',2,%s)", (self.job, cutoff))
+            self.assertEqual(attention()[0]["reason"], "ghost_write_uncertain")
+            self.conn.execute("DELETE FROM newsletter_events WHERE job_id=%s AND created_at >= %s", (self.job, cutoff))
+            self.conn.execute("UPDATE newsletter_publications SET mutation_pending=false,assessment_hold_id=1 WHERE story_id=%s", (story,))
+            self.conn.execute("UPDATE newsletter_jobs SET status='complete' WHERE id=%s", (self.job,))
+            self.assertEqual(attention(), [])
+            self.conn.execute("INSERT INTO newsletter_events(job_id,event,attempt,created_at) VALUES (%s,'generation_failed',2,%s)", (self.job, cutoff))
+            self.assertEqual(attention()[0]["reason"], "assessment_hold")
+            self.conn.execute("DELETE FROM newsletter_events WHERE job_id=%s AND created_at >= %s", (self.job, cutoff))
+            self.assertEqual(attention(), [])
+            self.conn.execute("UPDATE newsletter_publications SET assessment_hold_id=NULL WHERE story_id=%s", (story,))
+            self.conn.execute("""INSERT INTO newsletter_monitoring_state(collector,observed_at,projection_version,payload)
+                VALUES (%s,%s,1,%s)""", ("verification:job:" + str(self.job), self.now,
+                Jsonb({"ghost_verification": {"status": "draft", "ghost_id": ghost_id, "verified_at": api._stamp(self.now)}})))
+            self.assertEqual(attention(), [])
+            self.conn.execute("INSERT INTO newsletter_events(job_id,event,attempt,created_at) VALUES (%s,'generation_completed',2,%s)", (self.job, cutoff))
+            self.assertEqual(attention()[0]["reason"], "reviewable_managed_draft")
+
     def test_generation_requires_model_evidence_not_processing(self):
         self.conn.execute("UPDATE newsletter_jobs SET status='processing',attempts=1,lease_until=%s WHERE id=%s", (self.now + timedelta(minutes=1), self.job))
         def state():
@@ -439,7 +666,7 @@ class ReadTests(unittest.TestCase):
         self.assertIsNone(source["seconds_since_last_success"])
         self.conn.execute("UPDATE newsletter_sources SET last_discovery=%s WHERE id=%s", (lower, self.source))
         self.assertEqual(self.read("sources", record_id=self.source)["data"]["seconds_since_last_success"], 3600)
-        self.conn.execute("DROP TABLE newsletter_monitoring_incidents")
+        self.conn.execute("DROP TABLE newsletter_monitoring_incidents CASCADE")
         source = self.read("sources", record_id=self.source)["data"]
         self.assertFalse(source["current_incidents"]["available"])
         self.assertTrue(source["recent_counts"]["available"])
@@ -447,7 +674,7 @@ class ReadTests(unittest.TestCase):
     def test_generation_and_native_correlations_expose_only_saved_pg_evidence(self):
         self.conn.execute("""INSERT INTO newsletter_fast_track(bot_id,telegram_user_id,telegram_chat_id,message_id,original_url,normalized_url,job_id)
             VALUES (123,456,-789,826,'https://example.test','https://example.test',%s)""", (self.job,))
-        with patch.object(api.httpx, "get", side_effect=AssertionError("GET must read PostgreSQL only")):
+        with patch("httpx.get", side_effect=AssertionError("GET must read PostgreSQL only")):
             detail = self.read("jobs", record_id=str(self.job))["data"]
         generation = detail["generation_evidence"]
         self.assertIsNone(generation["model"])
@@ -507,6 +734,11 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn(str(self.job), [r["id"] for r in second["data"]["items"]])
         with self.assertRaises(HTTPException):
             self.read("jobs", filters={"source_id": self.source}, cursor=section["next_cursor"])
+        with patch.dict(os.environ, {"MONITORING_HISTORY_FROM": api._stamp(self.now - timedelta(hours=1))}):
+            section = self.read("overview", filters={"source_id": self.source})["data"]["live_jobs"]
+            filters = dict(parse_qsl(urlsplit(section["href"]).query))
+            second = self.read("jobs", filters=filters, cursor=section["next_cursor"])
+            self.assertEqual(len(second["data"]["items"]), 2)
 
     def test_canonical_and_alert_history_beyond_fifty(self):
         for i in range(53):

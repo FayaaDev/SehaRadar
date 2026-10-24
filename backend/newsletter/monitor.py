@@ -103,7 +103,16 @@ def initialize_projection_schema(conn):
                      "incident_id text NOT NULL, event_id text NOT NULL REFERENCES newsletter_monitoring_events(event_id) "
                      "ON DELETE CASCADE, PRIMARY KEY(incident_id,event_id))")
         conn.execute("CREATE INDEX IF NOT EXISTS newsletter_monitoring_incident_events_event "
-                     "ON newsletter_monitoring_incident_events(event_id)")
+                      "ON newsletter_monitoring_incident_events(event_id)")
+        conn.execute("CREATE TABLE IF NOT EXISTS newsletter_monitoring_completions ("
+                     "event_id text PRIMARY KEY REFERENCES newsletter_monitoring_events(event_id),"
+                     "digest text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS newsletter_monitoring_attempts ("
+                     "incident_id text NOT NULL REFERENCES newsletter_monitoring_incidents(incident_id),"
+                     "attempt_id text NOT NULL, successful boolean NOT NULL, occurred_at timestamptz NOT NULL,"
+                     "PRIMARY KEY(incident_id,attempt_id,successful))")
+        conn.execute("CREATE INDEX IF NOT EXISTS newsletter_monitoring_attempts_identity "
+                     "ON newsletter_monitoring_attempts(attempt_id)")
 
 
 def _get(db, kind, key, default=None):
@@ -136,12 +145,16 @@ def open_spool(path: str):
         db.close()
         _diagnostic("spool_allocation_exceeded")
         raise sqlite3.OperationalError("Existing spool exceeds allocation")
+    # Event blocked states: 0 ready, 1 conflict, 2 legacy missing body,
+    # 3 awaiting durable dedup lookup, 4 committed projection completion.
     db.executescript("""
         CREATE TABLE IF NOT EXISTS events (
           event_id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, envelope TEXT NOT NULL,
           digest TEXT NOT NULL, acknowledged INTEGER NOT NULL DEFAULT 0,
           processed INTEGER NOT NULL DEFAULT 0, incident_id TEXT, blocked INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS events_pending ON events(acknowledged,blocked,occurred_at,event_id);
+        CREATE INDEX IF NOT EXISTS events_attempt_pending
+          ON events(json_extract(NULLIF(envelope,''),'$.attempt_id')) WHERE processed=0;
         CREATE TABLE IF NOT EXISTS projections (
           kind TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,payload TEXT NOT NULL,
           dirty INTEGER NOT NULL,PRIMARY KEY(kind,id));
@@ -206,7 +219,7 @@ def spool_health(db):
     logs = _cursor(db, "input_logs") or []
     used, spool_used = _storage_usage(path, logs)
     free = shutil.disk_usage(os.path.dirname(path) or ".").free
-    pending = db.execute("SELECT count(*),min(occurred_at) FROM events WHERE acknowledged=0 AND envelope<>''").fetchone()
+    pending = db.execute("SELECT count(*),min(occurred_at) FROM events WHERE acknowledged=0").fetchone()
     return {"used_bytes": used, "limit_bytes": BUDGET, "free_bytes": free, "reserve_bytes": RESERVE,
             "spool_used_bytes": spool_used, "spool_limit_bytes": SPOOL_BUDGET,
             "input_log_bytes": used - spool_used, "producer_reserved_bytes": SHARED_BUDGET - SPOOL_BUDGET,
@@ -242,50 +255,27 @@ def _room(db, size, now):
                 and (cap - live) * page_size > METADATA_RESERVE + needed)
     if available():
         return True
-    # Sweep lossless tombstones before discarding any retained envelopes. New
-    # rowids move packed rows past the persisted sweep boundary. Zero records
-    # completion: new tombstones are packed at eviction, never swept repeatedly.
-    # Bound each call to ten 100-row batches; an incomplete sweep defers eviction.
-    through = _cursor(db, "event_repack_through")
-    if through is None:
-        through = db.execute("SELECT coalesce(max(rowid),0) FROM events").fetchone()[0]
+    # blocked=4 means the envelope, exact memberships AND projections have a
+    # committed PG completion receipt. Ingest acknowledgement alone is insufficient.
     for _ in range(10):
-        empty = db.execute("SELECT * FROM events WHERE envelope='' AND rowid<=? ORDER BY rowid LIMIT 101",
-                           (through,)).fetchall()
-        batch = empty[:100]
-        db.executemany("DELETE FROM events WHERE event_id=?", [(row["event_id"],) for row in batch])
-        db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)", [tuple(row) for row in batch])
-        if len(empty) > 100:
-            _set_cursor(db, "event_repack_through", through)
-        else:
-            _set_cursor(db, "event_repack_through", 0)
+        rows = db.execute("SELECT event_id FROM events e WHERE acknowledged=1 AND processed=1 AND blocked=4 "
+                          "AND NOT EXISTS (SELECT 1 FROM incident_events m WHERE m.event_id=e.event_id AND m.acknowledged=0) "
+                          "ORDER BY occurred_at,event_id LIMIT 100").fetchall()
+        if not rows:
+            break
+        # Once any local identity is removed, unknown external IDs must pass the
+        # asynchronous PG receipt check before projection, including log intake.
+        if not _cursor(db, "durable_dedup"):
+            _set_cursor(db, "durable_dedup", True)
+            db.execute("UPDATE events SET blocked=3 WHERE processed=0 AND blocked=0")
+        db.executemany("DELETE FROM incident_events WHERE event_id=? AND acknowledged=1", rows)
+        db.executemany("DELETE FROM events WHERE event_id=?", rows)
         if available():
             return True
-        if len(empty) <= 100:
-            break
-    else:
-        return False
-    acknowledged = db.execute("SELECT * FROM events WHERE acknowledged=1 "
-                              "AND processed=1 AND envelope<>'' ORDER BY occurred_at,event_id LIMIT 100").fetchall()
-    if acknowledged:
-        _gap(db, "multiple", "acknowledged_detail_evicted", now, len(acknowledged), acknowledged[0]["occurred_at"])
-        rows = acknowledged
-    else:
-        rows = db.execute("SELECT * FROM events WHERE processed=1 "
-                          "AND acknowledged=0 AND envelope<>'' ORDER BY occurred_at LIMIT 100").fetchall()
-        if rows:
-            _gap(db, "multiple", "spool_pressure", now, len(rows), rows[0]["occurred_at"])
-    if rows:
-        # Reinsert the small tombstones atomically; UPDATE leaves sparse live pages.
-        db.executemany("DELETE FROM events WHERE event_id=?", [(r["event_id"],) for r in rows])
-        db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)", [
-            (r["event_id"], r["occurred_at"], "", r["digest"], r["acknowledged"], r["processed"],
-             r["incident_id"], r["blocked"] if r["acknowledged"] else 2) for r in rows])
-    # Deletions reuse pages, but never pretend they have reduced actual file size.
     return available()
 
 
-def _accept(db, event, now):
+def _accept(db, event, now, *, fresh=False):
     event = validate_event(event)
     raw = _json(event)
     digest = hashlib.sha256(raw.encode()).hexdigest()
@@ -301,8 +291,9 @@ def _accept(db, event, now):
     if not _room(db, len(raw.encode()), now):
         _gap(db, event["component"], "admission_dropped", now)
         return "dropped"
-    db.execute("INSERT INTO events(event_id,occurred_at,envelope,digest) VALUES (?,?,?,?)",
-               (event["event_id"], _stamp(event["occurred_at"]), raw, digest))
+    db.execute("INSERT INTO events(event_id,occurred_at,envelope,digest,blocked) VALUES (?,?,?,?,?)",
+               (event["event_id"], _stamp(event["occurred_at"]), raw, digest,
+                3 if not fresh and _cursor(db, "durable_dedup") else 0))
     return "stored"
 
 
@@ -502,7 +493,7 @@ def _collector_status(db, name, now, errors, *, attempted_at=None):
                 state["last_successful_at"] = _stamp(now)
             for error in errors[:50]:
                 _gap(db, name, error["code"], now)
-                _accept(db, _event(db, "monitor", name, error["code"], "failure", now), now)
+                _accept(db, _event(db, "monitor", name, error["code"], "failure", now), now, fresh=True)
             _put(db, "state", name, state, now)
     except (sqlite3.Error, OSError, ValueError):
         _diagnostic("collector_status_unavailable", collector=name)
@@ -653,7 +644,7 @@ def _boundary_checks(db, now):
                       overdue_work=checked["overdue_work"], last_checked_at=now)
         _put(db, "health", row["id"], health, now)
         for event in events:
-            if _accept(db, event, now) == "stored":
+            if _accept(db, event, now, fresh=True) == "stored":
                 incident = _project(db, event, now)
                 db.execute("UPDATE events SET processed=1,incident_id=? WHERE event_id=?", (incident, event["event_id"]))
 
@@ -791,7 +782,9 @@ def collect_once(spool, *, now, probes, canonical_reader, _ready=None) -> dict:
                             health["last_success_at"] = now
                         _put(spool, "health", health_id, health, now)
                     for event in events[:100]:
-                        counts[_accept(spool, event, now)] += 1
+                        # Probe callables produce new observations, unlike replayable
+                        # canonical/log inputs. They must still work during PG loss.
+                        counts[_accept(spool, event, now, fresh=True)] += 1
                 _set_cursor(spool, "probe:" + name, now)
         except Exception:
             counts["errors"].append({"component": name, "code": "collection_unavailable"})
@@ -815,6 +808,9 @@ def collect_once(spool, *, now, probes, canonical_reader, _ready=None) -> dict:
                 else:
                     _set_cursor(spool, "canonical", result["next_cursor"])
                     _put(spool, "state", "canonical", result["coverage"], now)
+                    state = _get(spool, "state", "canonical_collection", {})
+                    state["lag_seconds"] = result["coverage"].get("lag_seconds", 0)
+                    _put(spool, "state", "canonical_collection", state, now)
             for outcome, count in admitted.items():
                 counts[outcome] += count
             # Keep the admitted prefix and bounded compaction progress on pressure.
@@ -825,7 +821,7 @@ def collect_once(spool, *, now, probes, canonical_reader, _ready=None) -> dict:
             counts["errors"].append({"component": "canonical", "code": "collection_unavailable"})
     try:
         with spool:
-            for row in spool.execute("SELECT event_id,envelope FROM events WHERE processed=0 "
+            for row in spool.execute("SELECT event_id,envelope FROM events WHERE processed=0 AND blocked=0 AND envelope<>'' "
                                      "ORDER BY occurred_at,event_id LIMIT 100").fetchall():
                 event = json.loads(row["envelope"])
                 _boundary_health(spool, event, now)
@@ -902,17 +898,57 @@ def replay_once(spool, *, now, connect) -> dict:
     return _complete(_replay(spool, now=now, connect=connect))
 
 
+def _saved_events(conn, identities):
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute("SELECT e.event_id,e.envelope,c.digest FROM newsletter_monitoring_events e "
+                           "LEFT JOIN newsletter_monitoring_completions c USING(event_id) "
+                           "WHERE e.event_id=ANY(%s)", (list(identities),)).fetchall()
+    return {row["event_id"]: row for row in rows}
+
+
+def _saved_attempts(conn, identities):
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute("SELECT incident_id,attempt_id,successful,occurred_at FROM newsletter_monitoring_attempts "
+                           "WHERE attempt_id=ANY(%s) LIMIT 10101", (list(identities),)).fetchall()
+    if len(rows) > 10100:
+        raise ValueError("Unbounded attempt history")
+    return rows
+
+
 def _replay(spool, *, now, connect, clock=None):
+    # ponytail: 100-row batches cap replay at 20 events/s; raise batch/cadence if sustained input exceeds that.
     errors, accepted = [], []
-    rows = spool.execute("SELECT * FROM events WHERE acknowledged=0 AND blocked=0 AND envelope<>'' "
+    rows = spool.execute("SELECT * FROM events WHERE ((acknowledged=0 AND blocked=0) OR blocked=3) AND envelope<>'' "
                          "ORDER BY occurred_at,event_id LIMIT 100").fetchall()
     projections = spool.execute("SELECT * FROM projections WHERE dirty=1 ORDER BY kind,id LIMIT 100").fetchall()
-    memberships = spool.execute("SELECT m.incident_id,m.event_id,e.envelope FROM incident_events m "
+    # These are locally processed facts, not producer preinserts. Include legacy
+    # empty envelopes; their digest must match PG before migrating completion.
+    position = _cursor(spool, "completion_through") or 0
+    candidate_where = ("processed=1 AND (blocked IN (0,2) OR (blocked=4 AND EXISTS "
+                       "(SELECT 1 FROM incident_events m WHERE m.event_id=events.event_id AND m.acknowledged=0))) ")
+    candidates = spool.execute("SELECT rowid AS queue_rowid,* FROM events WHERE " + candidate_where +
+                               "AND rowid>? ORDER BY rowid LIMIT 100", (position,)).fetchall()
+    if not candidates:
+        candidates = spool.execute("SELECT rowid AS queue_rowid,* FROM events WHERE " + candidate_where +
+                                   "ORDER BY rowid LIMIT 100").fetchall()
+    dirty = spool.execute("SELECT count(*) FROM projections WHERE dirty=1 AND kind<>'state'").fetchone()[0]
+    cutoff = _stamp(_dt(now) - timedelta(seconds=600))
+    pending_attempt = ("NOT EXISTS (SELECT 1 FROM events e WHERE e.processed=0 "
+                       "AND json_extract(NULLIF(e.envelope,''),'$.attempt_id')=a.attempt_id) ")
+    attempts = spool.execute("SELECT incident_id,attempt_id,occurred_at,0 AS successful FROM attempts a WHERE occurred_at<=? AND " + pending_attempt +
+                             "UNION ALL SELECT incident_id,attempt_id,occurred_at,1 AS successful FROM successful_attempts "
+                             "a WHERE occurred_at<=? AND " + pending_attempt + "LIMIT 100", (cutoff, cutoff)).fetchall()
+    memberships = spool.execute("SELECT m.incident_id,m.event_id,e.envelope,e.digest FROM incident_events m "
                                 "JOIN events e ON e.event_id=m.event_id WHERE m.acknowledged=0 "
-                                "AND e.processed=1 AND e.blocked=0 AND (e.envelope<>'' OR e.acknowledged=1) "
-                                "ORDER BY e.occurred_at,m.event_id,m.incident_id LIMIT 100").fetchall()
+                                "AND e.processed=1 AND e.blocked IN (0,2,4) "
+                                "AND e.event_id IN (" + ",".join("?" for _ in candidates) + ") "
+                                "ORDER BY e.occurred_at,m.event_id,m.incident_id LIMIT 10100",
+                                [r["event_id"] for r in candidates]).fetchall()
+    required = {row["event_id"]: [tuple(member) for member in spool.execute(
+        "SELECT incident_id,event_id FROM incident_events WHERE event_id=? AND acknowledged=0", (row["event_id"],))]
+        for row in candidates}
     def transfer():
-        transferred, conflicts, linked = [], [], []
+        transferred, conflicts, linked, completed, archived = [], [], [], [], []
         with connect() as conn:
             deadline = time.monotonic() + 3
             # Each envelope gets a savepoint so one conflicting ID cannot poison the batch.
@@ -926,17 +962,15 @@ def _replay(spool, *, now, connect, clock=None):
                     except ValueError:
                         conflicts.append({"event_id": row["event_id"], "code": "replay_conflict"})
                 projected = _project_pg(conn, projections, deadline)
+                saved_events = _saved_events(conn, {r["event_id"] for r in rows + candidates + memberships})
                 for member in memberships:
                     if time.monotonic() >= deadline:
                         break
-                    predicate = "e.event_id=%s"
-                    values = (member["incident_id"], member["event_id"])
-                    if member["envelope"]:
-                        predicate += " AND e.envelope=%s"
-                        values += (Jsonb(json.loads(member["envelope"])),)
-                    # Parent identity AND envelope must match: a conflicting ingest must
-                    # never attach someone else's event. Empty acknowledged detail has
-                    # already passed this check at ingest, before pressure eviction.
+                    record = saved_events.get(member["event_id"])
+                    if not record or hashlib.sha256(_json(record["envelope"]).encode()).hexdigest() != member["digest"]:
+                        continue
+                    predicate = "e.event_id=%s AND e.envelope=%s"
+                    values = (member["incident_id"], member["event_id"], Jsonb(record["envelope"]))
                     conn.execute("INSERT INTO newsletter_monitoring_incident_events(incident_id,event_id) "
                                  "SELECT %s,event_id FROM newsletter_monitoring_events e WHERE "
                                  + predicate + " ON CONFLICT DO NOTHING", values)
@@ -946,19 +980,69 @@ def _replay(spool, *, now, connect, clock=None):
                                          values).fetchone()
                     if saved:
                         linked.append((member["incident_id"], member["event_id"]))
+                # A receipt covers all processing effects at this SQLite snapshot.
+                # Never infer completion from event presence, or invent membership
+                # for old tombstones that had no recorded assignment.
+                all_projected = sum(r["kind"] != "state" for r in projected) == dirty
+                for row in candidates:
+                    if time.monotonic() >= deadline or not all_projected:
+                        break
+                    record = saved_events.get(row["event_id"])
+                    if not record or hashlib.sha256(_json(record["envelope"]).encode()).hexdigest() != row["digest"]:
+                        if not row["envelope"] and not any(e["code"] == "legacy_body_unavailable" for e in conflicts):
+                            conflicts.append({"event_id": row["event_id"], "code": "legacy_body_unavailable"})
+                        continue
+                    if any(member not in linked for member in required[row["event_id"]]):
+                        continue
+                    if record["digest"] is not None and record["digest"] != row["digest"]:
+                        raise ValueError("Completion digest conflict")
+                    conn.execute("INSERT INTO newsletter_monitoring_completions(event_id,digest) VALUES (%s,%s) "
+                                 "ON CONFLICT DO NOTHING", (row["event_id"], row["digest"]))
+                    completed.append(row["event_id"])
+                duplicates = [row["event_id"] for row in rows if row["blocked"] == 3
+                              and (record := saved_events.get(row["event_id"]))
+                              and record["digest"] == row["digest"] and row["event_id"] in transferred]
+                restored = _saved_attempts(conn, {json.loads(r["envelope"])["attempt_id"] for r in rows
+                                                 if r["blocked"] == 3 and r["event_id"] in transferred
+                                                 and r["event_id"] not in duplicates})
+                if all_projected:
+                    for attempt in attempts:
+                        if time.monotonic() >= deadline:
+                            break
+                        conn.execute("INSERT INTO newsletter_monitoring_attempts(incident_id,attempt_id,successful,occurred_at) "
+                                     "VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                                     (attempt["incident_id"], attempt["attempt_id"], bool(attempt["successful"]), attempt["occurred_at"]))
+                        archived.append(attempt)
             conn.commit()
-        return transferred, conflicts, projected, linked
+        return transferred, conflicts, projected, linked, completed, duplicates, archived, restored
     try:
-        accepted, errors, projections, linked = yield transfer
+        accepted, errors, projections, linked, completed, duplicates, archived, restored = yield transfer
         # A crash above this line only repeats idempotent PG writes, never delivery.
         with spool:
             spool.executemany("UPDATE events SET acknowledged=1 WHERE event_id=?", [(key,) for key in accepted])
+            spool.executemany("UPDATE events SET blocked=0 WHERE event_id=? AND blocked=3", [(key,) for key in accepted])
+            spool.executemany("UPDATE events SET acknowledged=1,processed=1,blocked=4 WHERE event_id=?",
+                              [(key,) for key in completed + duplicates])
+            if candidates:
+                _set_cursor(spool, "completion_through", candidates[-1]["queue_rowid"])
+            if archived and not _cursor(spool, "durable_dedup"):
+                _set_cursor(spool, "durable_dedup", True)
+                spool.execute("UPDATE events SET blocked=3 WHERE processed=0 AND blocked=0")
+            for attempt in archived:
+                table = "successful_attempts" if attempt["successful"] else "attempts"
+                spool.execute(f"DELETE FROM {table} WHERE incident_id=? AND attempt_id=? AND occurred_at=?",
+                              (attempt["incident_id"], attempt["attempt_id"], attempt["occurred_at"]))
+            for attempt in restored:
+                table = "successful_attempts" if attempt["successful"] else "attempts"
+                spool.execute(f"INSERT OR IGNORE INTO {table} VALUES (?,?,?)",
+                              (attempt["incident_id"], attempt["attempt_id"], _stamp(attempt["occurred_at"])))
             spool.executemany("UPDATE incident_events SET acknowledged=1 WHERE incident_id=? AND event_id=?", linked)
             for row in projections:
                 spool.execute("UPDATE projections SET dirty=0 WHERE kind=? AND id=? AND version=?",
                               (row["kind"], row["id"], row["version"]))
             for error in errors:
-                spool.execute("UPDATE events SET blocked=1 WHERE event_id=?", (error["event_id"],))
+                if error["code"] == "replay_conflict":
+                    spool.execute("UPDATE events SET blocked=1 WHERE event_id=?", (error["event_id"],))
             state = _get(spool, "state", "monitor")
             state["last_replay_at"] = clock() if clock else _stamp(now)
             _put(spool, "state", "monitor", state, now)
@@ -1041,7 +1125,13 @@ def cleanup_once(spool, *, now, connect) -> dict:
     result = {"sqlite_deleted": 0, "postgres_deleted": 0, "errors": []}
     try:
         with spool:
+            before = spool.execute("SELECT count(*) FROM events").fetchone()[0]
             _room(spool, 0, now)
+            result["sqlite_deleted"] = before - spool.execute("SELECT count(*) FROM events").fetchone()[0]
+            # Recovered episodes never count further success boundaries. Failure
+            # attempt identities remain necessary for late distinct event IDs.
+            spool.execute("DELETE FROM successful_attempts WHERE incident_id IN (SELECT id FROM projections "
+                          "WHERE kind='incidents' AND json_extract(payload,'$.lifecycle')='recovered')")
         spool.execute("PRAGMA incremental_vacuum(64)")
     except (OSError, sqlite3.Error):
         result["errors"].append({"code": "spool_cleanup_unavailable"})
@@ -1105,6 +1195,7 @@ def read_inputs(conn, *, cursor, limit):
                            (*position, limit - len(result["events"]))).fetchall()
         if rows:
             position = [_stamp(rows[-1]["ingested_at"]), rows[-1]["event_id"]]
+        result["coverage"]["lag_seconds"] = max(0, (high["ingested_at"] - _dt(position[0])).total_seconds()) if high else 0
         result["events"].extend(row["envelope"] for row in rows)
         result["next_cursor"] = {"canonical": result["next_cursor"], "operational": position}
         return result

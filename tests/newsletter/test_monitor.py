@@ -46,6 +46,13 @@ class PG:
         self.crash = None
         self.calls = []
         self.rowcount = 0
+        self.completions = {}
+        self.memberships = set()
+        self.attempts = {}
+        self.committed_completion = {}
+        self.committed_memberships = set()
+        self.committed_attempts = {}
+        self.result = []
 
     def __enter__(self):
         return self
@@ -55,27 +62,59 @@ class PG:
 
     @contextmanager
     def transaction(self):
-        old = dict(self.events)
+        old = dict(self.events), dict(self.completions), set(self.memberships), dict(self.attempts)
         try:
             yield self
         except BaseException:
-            self.events = old
+            self.events, self.completions, self.memberships, self.attempts = old
             raise
 
     def commit(self):
         if self.crash == "before":
             self.events = dict(self.committed)
+            self.completions = dict(self.committed_completion)
+            self.memberships = set(self.committed_memberships)
+            self.attempts = dict(self.committed_attempts)
             raise Crash()
         self.committed = dict(self.events)
+        self.committed_completion = dict(self.completions)
+        self.committed_memberships = set(self.memberships)
+        self.committed_attempts = dict(self.attempts)
         if self.crash == "after":
             raise Crash()
 
     def execute(self, query, values=()):
         self.calls.append((query, values))
+        self.result = []
+        if query.startswith("SELECT e.event_id,e.envelope,c.digest"):
+            self.result = [{"event_id": key, "envelope": self.events[key], "digest": self.completions.get(key)}
+                           for key in values[0] if key in self.events]
+        elif query.startswith("INSERT INTO newsletter_monitoring_completions(event_id,digest)"):
+            self.completions.setdefault(*values)
+        elif query.startswith("INSERT INTO newsletter_monitoring_attempts(incident_id,attempt_id,successful,occurred_at)"):
+            self.attempts.setdefault(tuple(values[:3]), values[3])
+        elif query.startswith("SELECT incident_id,attempt_id,successful,occurred_at FROM newsletter_monitoring_attempts"):
+            self.result = [{"incident_id": key[0], "attempt_id": key[1], "successful": key[2], "occurred_at": value}
+                           for key, value in self.attempts.items() if key[1] in values[0]]
+        elif query.startswith("INSERT INTO newsletter_monitoring_incident_events(incident_id,event_id)"):
+            incident, identity, envelope = values
+            if self.events.get(identity) == envelope.obj:
+                self.memberships.add((incident, identity))
+        elif query.startswith("SELECT 1 FROM newsletter_monitoring_incident_events m"):
+            incident, identity, envelope = values
+            if (incident, identity) in self.memberships and self.events.get(identity) == envelope.obj:
+                self.result = [(1,)]
         return self
 
     def fetchone(self):
-        return None
+        return self.result[0] if self.result else None
+
+    def fetchall(self):
+        return self.result
+
+    @contextmanager
+    def cursor(self, **kwargs):
+        yield self
 
     def ingest(self, conn, events):
         assert conn is self
@@ -381,6 +420,169 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.records("alerts")[0]["state"], "pending")
         self.assertTrue(any("projection_version < excluded.projection_version" in q for q, _ in self.pg.calls))
 
+    def reclaim(self):
+        with patch.object(m, "BUDGET", 1024), self.db:
+            m._room(self.db, 0, NOW)
+
+    def test_reclaimed_canonical_and_log_duplicates_wait_for_pg_without_reprojection(self):
+        items = [event(), event(30)]
+        self.add(*items, seconds=30)
+        self.send()
+        self.replay()
+        self.replay()  # Includes transport history and the final sent projection.
+        incidents, alerts = self.records("incidents"), self.records("alerts")
+        members = set(self.pg.memberships)
+        self.assertTrue(all(e["event_id"] in self.pg.completions for e in items))
+        self.reclaim()
+        self.assertTrue(m._cursor(self.db, "durable_dedup"))
+        self.db.close()
+        self.db = m.open_spool(self.path)
+        path = Path(self.directory.name) / "returning.jsonl"
+        path.write_text("")
+        self.collect(60, {"returning": {"path": str(path)}})
+        path.write_text(json.dumps({"monitoring_event": items[1]}) + "\n")
+        result = self.collect(90, {"returning": {"path": str(path)}}, canonical_reader=lambda **_: {
+            "events": [items[0]], "next_cursor": {"position": 1}, "coverage": {}})
+        self.assertEqual(result["processed"], 0)
+        self.assertEqual(self.records("incidents"), incidents)
+        self.replay()
+        self.collect(120)
+        self.assertEqual(self.records("incidents"), incidents)
+        self.assertEqual(self.records("alerts"), alerts)
+        self.assertEqual(self.pg.memberships, members)
+        self.send(120, lambda *_: self.fail("Returning identity must not resend"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM events WHERE blocked=4").fetchone()[0], 2)
+
+    def test_pg_preinsert_is_not_a_completion_and_conflict_is_not_projected(self):
+        with self.db:
+            m._set_cursor(self.db, "durable_dedup", True)
+        item = event(outcome="uncertain")
+        self.pg.events[item["event_id"]] = m.validate_event(item)
+        m.accept_event(self.db, item)
+        self.collect()
+        self.assertFalse(self.records("incidents"))
+        self.replay()
+        self.assertNotIn(item["event_id"], self.pg.completions)
+        self.collect()
+        self.assertEqual(self.records("incidents")[0]["occurrence_count"], 1)
+        self.replay()
+        self.assertIn(item["event_id"], self.pg.completions)
+        self.reclaim()
+        m.accept_event(self.db, dict(item, summary="Conflicting returning body"))
+        before = self.records("incidents")
+        self.replay()
+        self.collect()
+        self.assertEqual(m._get(self.db, "incidents", before[0]["incident_id"]), before[0])
+        self.assertEqual(self.db.execute("SELECT blocked FROM events WHERE event_id=?", (item["event_id"],)).fetchone()[0], 1)
+
+    def test_completion_commit_loss_restart_and_reclamation_remain_idempotent(self):
+        item = event(outcome="uncertain")
+        self.add(item)
+        before = self.records("incidents"), self.records("alerts")
+        self.pg.crash = "after"
+        with self.assertRaises(Crash):
+            self.replay()
+        self.assertIn(item["event_id"], self.pg.committed_completion)
+        self.reclaim()
+        self.assertIsNotNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (item["event_id"],)).fetchone())
+        self.db.close()
+        self.db = m.open_spool(self.path)
+        self.pg.crash = None
+        self.replay()
+        self.reclaim()
+        self.assertIsNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (item["event_id"],)).fetchone())
+        m.accept_event(self.db, item)
+        self.replay()
+        self.collect()
+        self.assertEqual((self.records("incidents"), self.records("alerts")), before)
+
+    def test_legacy_empty_bodies_reconcile_only_exact_saved_envelopes_without_fake_membership(self):
+        assigned, unassigned, missing, conflict = [event(outcome="expected") for _ in range(4)]
+        self.add(assigned, unassigned, missing, conflict)
+        with self.db:
+            m._membership(self.db, assigned["event_id"], "recorded-assignment")
+            self.db.execute("UPDATE events SET envelope='',acknowledged=0,blocked=2")
+        for item in (assigned, unassigned):
+            self.pg.events[item["event_id"]] = m.validate_event(item)
+        self.pg.events[conflict["event_id"]] = dict(m.validate_event(conflict), summary="Different")
+        result = self.replay()
+        self.assertTrue(any(e["code"] == "legacy_body_unavailable" for e in result["errors"]))
+        self.assertEqual(set(self.pg.completions), {assigned["event_id"], unassigned["event_id"]})
+        self.assertEqual(self.pg.memberships, {("recorded-assignment", assigned["event_id"])})
+        self.assertFalse(self.records("incidents"))
+        self.reclaim()
+        for item in (missing, conflict):
+            row = self.db.execute("SELECT envelope,acknowledged,blocked FROM events WHERE event_id=?", (item["event_id"],)).fetchone()
+            self.assertEqual(tuple(row), ("", 0, 2))
+        self.assertGreaterEqual(m.spool_health(self.db)["pending_count"], 2)
+
+    def test_pg_outage_holds_unchecked_body_and_capacity_cursor_but_fresh_probes_work(self):
+        with self.db:
+            m._set_cursor(self.db, "durable_dedup", True)
+        item = event(outcome="uncertain")
+        m.accept_event(self.db, item)
+        def unavailable():
+            raise OSError("Synthetic PG outage")
+        m.replay_once(self.db, now=NOW, connect=unavailable)
+        self.collect()
+        self.assertFalse([i for i in self.records("incidents") if i["component"] == "postgres"])
+        with patch.object(m, "BUDGET", 1024):
+            result = self.collect(canonical_reader=lambda **_: {
+                "events": [event()], "next_cursor": {"position": 1}, "coverage": {}})
+        self.assertTrue(result["errors"])
+        self.assertIsNone(m._cursor(self.db, "canonical"))
+        self.assertEqual(self.db.execute("SELECT envelope FROM events WHERE event_id=?", (item["event_id"],)).fetchone()[0],
+                         m._json(m.validate_event(item)))
+        self.collect(30, {"postgres": lambda: event(30)})
+        self.collect(60, {"postgres": lambda: event(60)})
+        self.assertEqual(len(self.records("alerts")), 1)
+
+    def test_unresolved_legacy_prefix_does_not_starve_later_completion_migration(self):
+        with self.db:
+            for n in range(141):
+                self.db.execute("INSERT INTO events VALUES (?,?,?,?,0,1,NULL,2)",
+                                ("legacy:" + str(n), m._stamp(NOW), "", "missing"))
+        item = event(outcome="expected")
+        self.add(item)
+        for _ in range(3):
+            self.replay()
+        self.assertIn(item["event_id"], self.pg.completions)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM events WHERE event_id LIKE 'legacy:%' AND blocked=2").fetchone()[0], 141)
+
+    def test_completion_waits_for_all_projection_pages_before_local_reclamation(self):
+        item = event(outcome="uncertain")
+        self.add(item)
+        with self.db:
+            for n in range(105):
+                m._put(self.db, "health", "extra:" + str(n), {"status": "unknown"}, NOW)
+        self.replay()
+        self.assertNotIn(item["event_id"], self.pg.completions)
+        self.reclaim()
+        self.assertIsNotNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (item["event_id"],)).fetchone())
+        self.replay()
+        self.assertIn(item["event_id"], self.pg.completions)
+        self.reclaim()
+        self.assertIsNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (item["event_id"],)).fetchone())
+
+    def test_archived_attempts_restore_before_projection_even_after_two_replays(self):
+        self.add(event(-700, operation="generate", attempt_id="shared-attempt"))
+        incident = self.records("incidents")[0]
+        self.replay()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 0)
+        self.assertIn((incident["incident_id"], "shared-attempt", False), self.pg.attempts)
+        late = event(-690, operation="generate", attempt_id="shared-attempt")
+        m.accept_event(self.db, late)
+        self.collect()
+        self.assertEqual(self.records("incidents")[0]["occurrence_count"], 1)
+        self.replay()
+        self.replay()  # Must not prune the restored key while its event is pending.
+        self.collect()
+        updated = self.records("incidents")[0]
+        self.assertEqual((updated["occurrence_count"], updated["attempt_count"]), (2, 1))
+        self.replay()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 0)
+        self.assertFalse(self.records("alerts"))
+
     def test_replay_conflict_isolated_and_batches_bounded(self):
         items = [event() for _ in range(105)]
         for item in items:
@@ -474,7 +676,7 @@ class MonitorTests(unittest.TestCase):
             m._set_cursor(self.db, "input_logs", [str(log)])
         self.assertEqual(m.accept_event(self.db, event(60)), "dropped")
         self.assertEqual(self.records("alerts")[0]["alert_id"], identity)
-        self.assertIsNotNone(m._get(self.db, "state", "gap:spool_pressure"))
+        self.assertIsNotNone(m._get(self.db, "state", "gap:admission_dropped"))
 
     def test_old_detail_and_uncertain_barriers_survive_maintenance_and_restart(self):
         self.qualify()
@@ -513,18 +715,18 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.pg.calls, [])
         self.assertEqual(m.spool_health(self.db)["limit_bytes"], m.BUDGET)
 
-    def test_maintenance_pressure_still_evicts_detail_and_keeps_gap_and_identity(self):
+    def test_maintenance_pressure_preserves_unacknowledged_body(self):
         item = event()
         self.add(item)
         with patch.object(m, "BUDGET", 1024):
             result = m.cleanup_once(self.db, now=NOW + timedelta(days=31), connect=lambda: self.fail("No PG cleanup"))
         self.assertFalse(result["errors"])
         self.assertEqual(tuple(self.db.execute("SELECT envelope,acknowledged,blocked FROM events WHERE event_id=?",
-                                              (item["event_id"],)).fetchone()), ("", 0, 2))
+                                              (item["event_id"],)).fetchone()), (m._json(m.validate_event(item)), 0, 0))
         self.assertEqual(m.accept_event(self.db, item), "duplicate")
-        self.assertEqual(m._get(self.db, "state", "gap:spool_pressure")["dropped_events"], 1)
+        self.assertIsNone(m._get(self.db, "state", "gap:spool_pressure"))
 
-    def test_completed_tombstone_sweep_is_not_repeated_and_new_evictions_are_packed(self):
+    def test_acknowledged_tombstones_without_completion_proof_are_not_reclaimed(self):
         with self.db:
             item = event()
             raw = m._json(m.validate_event(item))
@@ -541,9 +743,9 @@ class MonitorTests(unittest.TestCase):
         after = dict(self.db.execute("SELECT event_id,rowid FROM events"))
         self.assertEqual({key: after[key] for key in before if key != item["event_id"]},
                          {key: value for key, value in before.items() if key != item["event_id"]})
-        self.assertNotEqual(after[item["event_id"]], before[item["event_id"]])
+        self.assertEqual(after[item["event_id"]], before[item["event_id"]])
         self.assertEqual(tuple(self.db.execute("SELECT digest,envelope,acknowledged,processed,blocked FROM events WHERE event_id=?",
-                                               (item["event_id"],)).fetchone()), ("digest", "", 1, 1, 0))
+                                               (item["event_id"],)).fetchone()), ("digest", raw, 1, 1, 0))
         self.assertEqual(m._cursor(self.db, "event_repack_through"), 0)
         self.assertIsNone(m._get(self.db, "state", "gap:spool_pressure"))
 
@@ -651,7 +853,7 @@ class MonitorTests(unittest.TestCase):
         with patch.object(m, "BUDGET", 1024):
             self.assertEqual(m.accept_event(self.db, event(1)), "dropped")
         row = self.db.execute("SELECT envelope,acknowledged,blocked FROM events WHERE event_id=?", (item["event_id"],)).fetchone()
-        self.assertEqual(tuple(row), ("", 0, 2))
+        self.assertEqual(tuple(row), (m._json(m.validate_event(item)), 0, 0))
         self.assertEqual(m.accept_event(self.db, item), "duplicate")
         self.collect(30)
         self.assertEqual(self.records("incidents")[0]["occurrence_count"], before)
@@ -670,7 +872,7 @@ class MonitorTests(unittest.TestCase):
             def fetchone(self):
                 if "SELECT position" in self.query:
                     return {"position": [m._stamp(NOW), "baseline"]}
-                return {"ingested_at": NOW, "event_id": "baseline"}
+                return {"ingested_at": NOW + timedelta(seconds=300), "event_id": "latest"}
 
             def fetchall(self):
                 return [{"ingested_at": NOW + timedelta(seconds=1), "event_id": item["event_id"], "envelope": item}]
@@ -684,6 +886,9 @@ class MonitorTests(unittest.TestCase):
             result = m.read_inputs(reader, cursor=None, limit=100)
         self.assertEqual(result["events"], [item])
         self.assertEqual(result["next_cursor"]["canonical"], {"newsletter_events": 1})
+        self.assertEqual(result["coverage"]["lag_seconds"], 299)
+        m.collect_once(self.db, now=NOW, probes={}, canonical_reader=lambda **_: result)
+        self.assertEqual(m._get(self.db, "state", "canonical_collection")["lag_seconds"], 299)
         sql = [query for query, _ in reader.calls]
         self.assertLess(sql.index("LOCK TABLE newsletter_monitoring_events IN SHARE MODE"),
                         next(i for i, query in enumerate(sql) if "WHERE (ingested_at,event_id)>" in query))
@@ -714,7 +919,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.send()["sent"], 1)
         self.assertIsNotNone(m._get(self.db, "state", "gap:admission_dropped"))
 
-    def test_empty_envelope_pages_repack_without_losing_identity_or_barriers(self):
+    def test_legacy_empty_envelopes_without_pg_proof_preserve_identities_and_barriers(self):
         self.add(event(outcome="uncertain", component="ghost", operation_id="unknown-write"))
         self.send(0, lambda *_: {"outcome": "uncertain"})
         unknown = self.records("alerts")[0]
@@ -766,41 +971,13 @@ class MonitorTests(unittest.TestCase):
         identities = {table: [tuple(r) for r in self.db.execute(f"SELECT * FROM {table} ORDER BY 1,2")]
                       for table in ("incident_events", "conflicts", "attempts", "successful_attempts", "groups")}
         rowids = dict(self.db.execute("SELECT event_id,rowid FROM events"))
-        self.db.execute("CREATE TEMP TRIGGER reject_repack BEFORE INSERT ON events WHEN NEW.envelope='' "
-                        "BEGIN SELECT RAISE(ABORT,'synthetic reinsert failure'); END")
-        with self.assertRaises(sqlite3.IntegrityError):
-            with self.db:
-                m._room(self.db, 0, NOW)
-        self.db.execute("DROP TRIGGER reject_repack")
-        self.assertEqual(dict(self.db.execute("SELECT event_id,rowid FROM events")), rowids)
         with self.db:
             self.assertFalse(m._room(self.db, 0, NOW))
         self.assertEqual({r["event_id"]: tuple(r) for r in self.db.execute("SELECT * FROM events")}, before)
         self.assertIsNone(m._get(self.db, "state", "gap:spool_pressure"))
-        with sqlite3.connect(self.path) as reopened:
-            self.assertIsNotNone(m._cursor(reopened, "event_repack_through"))
-        first_pass = dict(self.db.execute("SELECT event_id,rowid FROM events"))
-        self.assertLessEqual(sum(rowids[key] != value for key, value in first_pass.items()), 1000)
-        with self.db:
-            self.assertTrue(m._room(self.db, 0, NOW))
-        packed_live = self.db.execute("PRAGMA page_count").fetchone()[0] - self.db.execute("PRAGMA freelist_count").fetchone()[0]
-        self.assertLess(packed_live, live)
-        self.assertEqual({r["event_id"]: tuple(r) for r in self.db.execute("SELECT * FROM events")}, before)
         self.assertEqual({table: [tuple(r) for r in self.db.execute(f"SELECT * FROM {table} ORDER BY 1,2")]
                           for table in identities}, identities)
-        moved = sum(rowids[r[0]] != r[1] for r in self.db.execute("SELECT event_id,rowid FROM events"))
-        self.assertGreater(moved, 0)
-        self.assertGreater(moved, 1000)
-        self.assertLessEqual(sum(first_pass[r[0]] != r[1] for r in self.db.execute("SELECT event_id,rowid FROM events")), 1000)
-        print(m._json({"tombstone_repack_cap_pages": cap, "live_pages_before": live, "live_pages_after": packed_live,
-                       "event_unused_bytes_before": unused, "exact_tombstones_preserved": len(tombstones),
-                       "repacked_rows": moved}))
-        for seconds in (0, 30):
-            result = self.collect(seconds, {"postgres": lambda seconds=seconds: event(seconds)})
-            self.assertEqual((result["stored"], result["dropped"], result["errors"]), (1, 0, []))
-        outage = next(i for i in self.records("incidents") if i["component"] == "postgres")
-        self.assertIsNotNone(outage["qualified_at"])
-        self.assertIsNotNone(m._get(self.db, "alerts", outage["incident_id"] + ":open"))
+        self.assertEqual(dict(self.db.execute("SELECT event_id,rowid FROM events")), rowids)
         self.assertEqual(m._get(self.db, "alerts", unknown["alert_id"]), unknown)
         self.assertEqual(m._get(self.db, "incidents", incident["incident_id"]), incident)
         self.assertEqual({state: m._get(self.db, "alerts", state) for state in protected}, protected)
@@ -815,13 +992,6 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(m.accept_event(self.db, dict(first, summary="Conflicting identity")), "conflict")
         self.assertEqual({r["event_id"]: tuple(r) for r in self.db.execute("SELECT * FROM events")
                           if r["event_id"] in tombstones}, tombstones)
-        self.assertFalse(self.replay()["errors"])
-        for item in pending:
-            self.assertEqual(self.pg.events[item["event_id"]], m.validate_event(item))
-            row = self.db.execute("SELECT * FROM events WHERE event_id=?", (item["event_id"],)).fetchone()
-            expected = list(before[item["event_id"]])
-            expected[4] = 1  # Only the confirmed replay acknowledgement changes.
-            self.assertEqual(tuple(row), tuple(expected))
 
     def test_out_of_order_failures_qualify_active_episode(self):
         self.add(event(30, operation="generate"), seconds=30)
@@ -1274,6 +1444,200 @@ class MonitorTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT count(*) FROM newsletter_monitoring_incidents").fetchone()[0], 3)
             self.assertEqual({tuple(r) for r in self.db.execute("SELECT incident_id,event_id FROM incident_events")}, expected)
 
+    def test_real_pg_native_preinsert_completion_reentry_and_archived_attempt(self):
+        with self.real_pg() as connect:
+            item = event(-700, operation="generate", attempt_id="durable-attempt")
+            with connect() as conn:
+                m.ingest_events(conn, [item])
+            with self.db:
+                m._set_cursor(self.db, "durable_dedup", True)
+            m.accept_event(self.db, item)
+            self.collect()
+            self.assertFalse(self.records("incidents"))
+            m.replay_once(self.db, now=NOW, connect=connect)
+            with connect() as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM newsletter_monitoring_completions").fetchone()[0], 0)
+            self.collect()
+            before = self.records("incidents")[0]
+            self.assertFalse(m.replay_once(self.db, now=NOW, connect=connect)["errors"])
+            with connect() as conn:
+                self.assertEqual(conn.execute("SELECT digest FROM newsletter_monitoring_completions WHERE event_id=%s",
+                                              (item["event_id"],)).fetchone()[0],
+                                 m.hashlib.sha256(m._json(m.validate_event(item)).encode()).hexdigest())
+                self.assertEqual(conn.execute("SELECT incident_id,attempt_id,successful FROM newsletter_monitoring_attempts").fetchall(),
+                                 [(before["incident_id"], "durable-attempt", False)])
+                members = conn.execute("SELECT incident_id,event_id FROM newsletter_monitoring_incident_events").fetchall()
+            self.reclaim()
+            m.accept_event(self.db, item)
+            m.replay_once(self.db, now=NOW, connect=connect)
+            self.collect()
+            self.assertEqual(self.records("incidents"), [before])
+            late = event(-690, operation="generate", attempt_id="durable-attempt")
+            m.accept_event(self.db, late)
+            m.replay_once(self.db, now=NOW, connect=connect)
+            m.replay_once(self.db, now=NOW, connect=connect)
+            self.collect()
+            self.assertEqual((self.records("incidents")[0]["occurrence_count"], self.records("incidents")[0]["attempt_count"]), (2, 1))
+            with connect() as conn:
+                self.assertEqual(conn.execute("SELECT incident_id,event_id FROM newsletter_monitoring_incident_events").fetchall(), members)
+
+    def test_real_pg_saturated_legacy_spool_migrates_and_resumes_cursor(self):
+        """Real page cap, COPY-built PG evidence, no patched storage allowance."""
+        with self.real_pg() as connect:
+            seeds = [event(), event(30)]
+            self.add(*seeds, seconds=30)
+            self.send()
+            for _ in range(3):
+                self.assertFalse(m.replay_once(self.db, now=NOW, connect=connect)["errors"])
+            retained = {kind: self.records(kind) for kind in ("incidents", "alerts")}
+            members = {tuple(r) for r in self.db.execute("SELECT incident_id,event_id FROM incident_events")}
+            with self.db:
+                self.db.execute("UPDATE events SET envelope='',acknowledged=0,blocked=2")
+                self.db.execute("UPDATE incident_events SET acknowledged=0")
+            with connect() as conn:
+                conn.execute("DELETE FROM newsletter_monitoring_completions")
+                conn.execute("DELETE FROM newsletter_monitoring_incident_events")
+                template = m.validate_event(event(outcome="expected"))
+                cap = self.db.execute("PRAGMA max_page_count").fetchone()[0]
+                page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
+                target = cap - (m.METADATA_RESERVE + 65536) // page_size
+                count = 0
+                # Fill actual live pages with legacy identity records, not a
+                # synthetic BUDGET override or an unrelated padding table.
+                with conn.cursor().copy("COPY newsletter_monitoring_events(event_id,occurred_at,envelope) FROM STDIN") as copy:
+                    for batch in range(1000):
+                        live = (self.db.execute("PRAGMA page_count").fetchone()[0]
+                                - self.db.execute("PRAGMA freelist_count").fetchone()[0])
+                        if live >= target:
+                            break
+                        tombstones = []
+                        for n in range(100):
+                            identity = f"legacy:{batch:04}:{n:03}:" + "i" * 120
+                            item = dict(template, event_id=identity, operation_id=identity, attempt_id=identity)
+                            raw = m._json(item)
+                            digest = m.hashlib.sha256(raw.encode()).hexdigest()
+                            copy.write_row((identity, item["occurred_at"], m.Jsonb(item)))
+                            tombstones.append((identity, item["occurred_at"], "", digest, n % 2, 1, None, 0 if n % 2 else 2))
+                        with self.db:
+                            self.db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)", tombstones)
+                        count += len(tombstones)
+                    else:
+                        self.fail("Legacy fixture did not reach the real page boundary")
+            self.assertGreater(count, 1000)
+            legacy_count = self.db.execute("SELECT count(*) FROM events").fetchone()[0]
+            self.db.close()
+            self.db = m.open_spool(self.path)
+            self.assertEqual(self.db.execute("PRAGMA max_page_count").fetchone()[0], cap)
+            with self.db:
+                self.assertFalse(m._room(self.db, 0, NOW))
+            fresh = event(60, outcome="expected")
+            batch = {"events": [fresh], "next_cursor": {"position": 1}, "coverage": {}}
+            with patch.object(m, "_diagnostic"):
+                blocked = self.collect(60, canonical_reader=lambda **_: batch)
+            self.assertTrue(blocked["errors"])
+            self.assertIsNone(m._cursor(self.db, "canonical"))
+            self.assertIsNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (fresh["event_id"],)).fetchone())
+            # Each pass migrates at most 100 completion proofs; leave a small
+            # fixed margin for dirty projections and the failed collection event.
+            for _ in range((legacy_count + 99) // 100 + 10):
+                self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=60), connect=connect)["errors"])
+                if not self.db.execute("SELECT 1 FROM events WHERE envelope='' AND blocked<>4 LIMIT 1").fetchone():
+                    break
+            else:
+                self.fail("Bounded legacy completion migration did not finish")
+            with connect() as conn:
+                proofs = dict(conn.execute("SELECT event_id,digest FROM newsletter_monitoring_completions"))
+                for row in self.db.execute("SELECT event_id,digest FROM events WHERE envelope=''"):
+                    self.assertEqual(proofs[row["event_id"]], row["digest"])
+                self.assertEqual(set(conn.execute("SELECT incident_id,event_id FROM newsletter_monitoring_incident_events")), members)
+            before_live = (self.db.execute("PRAGMA page_count").fetchone()[0]
+                           - self.db.execute("PRAGMA freelist_count").fetchone()[0])
+            for _ in range((legacy_count + 999) // 1000 + 1):
+                with self.db:
+                    if m._room(self.db, len(m._json(fresh)), NOW):
+                        break
+            else:
+                self.fail("Committed proofs did not release page headroom")
+            after_live = (self.db.execute("PRAGMA page_count").fetchone()[0]
+                          - self.db.execute("PRAGMA freelist_count").fetchone()[0])
+            self.assertLess(after_live, before_live)
+            self.assertTrue(m._cursor(self.db, "durable_dedup"))
+            self.assertIsNone(self.db.execute("SELECT 1 FROM events WHERE event_id=?", (seeds[0]["event_id"],)).fetchone())
+            self.assertFalse(self.collect(60, canonical_reader=lambda **_: batch)["errors"])
+            self.assertEqual(m._cursor(self.db, "canonical"), {"position": 1})
+            for _ in range(4):
+                self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=60), connect=connect)["errors"])
+                self.collect(60)
+            self.assertEqual(tuple(self.db.execute("SELECT acknowledged,processed,blocked FROM events WHERE event_id=?",
+                                                   (fresh["event_id"],)).fetchone()), (1, 1, 4))
+            self.db.close()
+            self.db = m.open_spool(self.path)
+            returning = {"events": seeds + [fresh], "next_cursor": {"position": 2}, "coverage": {}}
+            self.assertFalse(self.collect(60, canonical_reader=lambda **_: returning)["errors"])
+            for _ in range(3):
+                self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=60), connect=connect)["errors"])
+                self.collect(60)
+            self.assertEqual(m._cursor(self.db, "canonical"), {"position": 2})
+            self.send(60, lambda *_: self.fail("Migration/restart must not resend"))
+            self.assertEqual({kind: self.records(kind) for kind in retained}, retained)
+            with connect() as conn:
+                self.assertEqual(set(conn.execute("SELECT incident_id,event_id FROM newsletter_monitoring_incident_events")), members)
+                for alert in retained["alerts"]:
+                    self.assertEqual(conn.execute("SELECT payload FROM newsletter_monitoring_alerts WHERE alert_id=%s",
+                                                  (alert["alert_id"],)).fetchone()[0], alert)
+
+    def test_real_pg_replay_yield_preserves_newer_boundary_and_alert_versions(self):
+        with self.real_pg() as connect:
+            first = event(attempt_id="yield-attempt", operation="generate",
+                          retry={"state": "exhausted", "attempt": 2, "next_at": None})
+            self.add(first)
+            incident = self.records("incidents")[0]
+            alert = self.records("alerts")[0]
+            work = m._replay(self.db, now=NOW + timedelta(seconds=700), connect=connect)
+            transfer = next(work)  # Snapshot includes the old attempt eligible for archival.
+            boundary = event(10, attempt_id=first["attempt_id"], operation="generate")
+            self.add(boundary, seconds=30)
+            calls = []
+            self.send(30, lambda text, key: calls.append(key) or {"outcome": "sent", "message_id": "yield-receipt"})
+            newer = {kind: self.records(kind)[0] for kind in ("incidents", "alerts")}
+            self.assertEqual((newer["incidents"]["occurrence_count"], newer["incidents"]["attempt_count"]), (2, 1))
+            with self.assertRaises(StopIteration) as done:
+                work.send(transfer())
+            self.assertFalse(done.exception.value["errors"])
+            for kind, old in (("incidents", incident), ("alerts", alert)):
+                key = old["incident_id"] if kind == "incidents" else old["alert_id"]
+                row = self.db.execute("SELECT version,dirty,payload FROM projections WHERE kind=? AND id=?", (kind, key)).fetchone()
+                self.assertGreater(row["version"], old["projection_version"])
+                self.assertEqual(row["dirty"], 1)
+                self.assertEqual(json.loads(row["payload"]), newer[kind])
+            expected = {tuple(r) for r in self.db.execute("SELECT incident_id,event_id FROM incident_events")}
+            self.assertTrue({(incident["incident_id"], e["event_id"]) for e in (first, boundary)} <= expected)
+            for _ in range(4):
+                self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=700), connect=connect)["errors"])
+            self.db.close()
+            self.db = m.open_spool(self.path)
+            # A further boundary must restore the archived attempt before it is
+            # projected, rather than incrementing the distinct-attempt count.
+            late = event(20, attempt_id=first["attempt_id"], operation="generate")
+            self.assertEqual(m.accept_event(self.db, late), "stored")
+            self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=700), connect=connect)["errors"])
+            self.collect(700)
+            updated = m._get(self.db, "incidents", incident["incident_id"])
+            self.assertEqual((updated["occurrence_count"], updated["attempt_count"]), (3, 1))
+            expected.add((incident["incident_id"], late["event_id"]))
+            for _ in range(3):
+                self.assertFalse(m.replay_once(self.db, now=NOW + timedelta(seconds=700), connect=connect)["errors"])
+            self.send(700, lambda *_: self.fail("Yield/restart must not resend"))
+            self.assertEqual(calls, [alert["alert_id"]])
+            with connect() as conn:
+                self.assertEqual(set(conn.execute("SELECT incident_id,event_id FROM newsletter_monitoring_incident_events")), expected)
+                self.assertEqual(conn.execute("SELECT occurrence_count,attempt_count FROM newsletter_monitoring_incidents WHERE incident_id=%s",
+                                              (incident["incident_id"],)).fetchone(), (3, 1))
+                self.assertEqual(conn.execute("SELECT payload FROM newsletter_monitoring_alerts WHERE alert_id=%s",
+                                              (alert["alert_id"],)).fetchone()[0], newer["alerts"])
+                self.assertEqual(conn.execute("SELECT count(*) FROM newsletter_monitoring_attempts WHERE incident_id=%s AND attempt_id=%s AND NOT successful",
+                                              (incident["incident_id"], first["attempt_id"])).fetchone()[0], 1)
+
     def test_real_pg_scheduled_cleanup_preserves_uncertainty_and_canonical_sentinels(self):
         with self.real_pg() as connect:
             # Minimal canonical sentinels, confined to the disposable schema.
@@ -1609,7 +1973,7 @@ class MonitorTests(unittest.TestCase):
         # Real 64-MiB policy and SQLite page cap, no patched storage allowance.
         detail = {"frames": [{"module": "m" * 180, "function": "f" * 180, "line": 1} for _ in range(20)]}
         admitted, peak, pressure = 0, 0, False
-        for batch in range(60):
+        for batch in range(720):  # More lifetime IDs than the 71,739-tombstone incident.
             with self.db:
                 for n in range(100):
                     item = event(outcome="expected", detail=detail)
@@ -1620,14 +1984,14 @@ class MonitorTests(unittest.TestCase):
                 in_transaction = m.spool_health(self.db)["used_bytes"]
                 peak = max(peak, in_transaction)
                 self.assertLessEqual(in_transaction, m.BUDGET)
+            self.assertFalse(self.replay()["errors"])
             if batch % 10 == 0:
-                self.replay()
                 self.assertFalse(m.cleanup_once(self.db, now=NOW, connect=lambda: self.pg)["errors"])
             health = m.spool_health(self.db)
             peak = max(peak, health["used_bytes"])
             self.assertLessEqual(health["used_bytes"], m.BUDGET)
             self.assertLessEqual(health["spool_used_bytes"], logging_owner.SPOOL_BUDGET)
-            pressure = pressure or m._get(self.db, "state", "gap:spool_pressure") is not None
+            pressure = pressure or bool(m._cursor(self.db, "durable_dedup"))
         # Hold an actual broad update open so rollback-journal bytes coexist
         # with the populated spool and all four full producer allocations.
         self.db.execute("BEGIN")
@@ -1641,7 +2005,7 @@ class MonitorTests(unittest.TestCase):
             self.assertLessEqual(worst["used_bytes"], logging_owner.SHARED_BUDGET)
         finally:
             self.db.rollback()
-        self.assertGreater(admitted, 4000)
+        self.assertEqual(admitted, 72000)
         self.assertGreater(peak, 20 * m.MIB)
         self.assertTrue(pressure)
         print(m._json({"cap_test_admitted": admitted, "peak_disk_bytes": peak, "limit_bytes": m.BUDGET,

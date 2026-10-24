@@ -1,5 +1,89 @@
 # EpiNews on FayaaLink
 
+## Monitoring capacity repair — source/staging complete 2026-10-24 (SehaRadar-od4z)
+
+User approved implementation and isolated Docker staging. **Not deployed.**
+
+- Read-only production investigation found canonical collection stopped at
+  `2026-10-24T03:59:26.761833Z`: 71,739 empty-envelope event identities and their
+  indexes exhausted SQLite admission headroom. Lifetime identity retention, not
+  the host disk or PostgreSQL query timing, prevented further reclamation.
+  At 11:27Z there were 103,695 operational events beyond the collector cursor.
+  Of 141 unacknowledged local tombstones, 107 had PostgreSQL envelopes and 34 did
+  not. Recovery of those 34 bodies remains a production follow-up.
+- PostgreSQL now records projection-completion/digest receipts separately from
+  producer ingestion, plus archived attempt identities. SQLite can reclaim only
+  completed event identities whose exact memberships and projection effects are
+  durable. Re-entering canonical/log events require durable deduplication before
+  projection. Pending bodies, uncertain sends, incident state and Telegram
+  receipts remain intact; unavailable legacy evidence stays explicit and pending.
+- The API requires recent, error-free canonical collection as well as a recent
+  monitor heartbeat. Operational cursor lag over 65 seconds also marks it stale;
+  fresh independent probes cannot mask collection failure.
+- Built-backend Docker verification covered **248 distinct checks: 243 passed,
+  five optional integrations skipped**, across the focused run and corrected
+  reruns. The first run exposed a test mount-path error, a retired `api.httpx`
+  patch target, and a fixture DROP requiring CASCADE for the new attempt FK;
+  the corrected 79-check rerun passed. The full application suite was not run.
+  The 72,000-admission real-capacity check stayed below the unchanged 64 MiB
+  shared allocation (peak 42,809,408 bytes including producer/journal allowance).
+  Real-PostgreSQL checks passed saturated legacy upgrade/reclamation, completion
+  commit-loss recovery, exact membership, attempt restoration and replay-yield
+  interleaving without duplicate alerts.
+- Isolated Compose services used only fresh
+  `epinews-smoke-monitor-capacity-20261024_*` volumes. A running backend/monitor
+  with synthetic Telegram transport processed three failures into one sent alert
+  and three completion receipts. Stopping the collector made the API stale;
+  recreating PostgreSQL/backend/monitor preserved exact fingerprints of the test
+  events, completions, memberships, incident and alert. Replaying those events
+  retained counts 3/3 and one alert, and collection became fresh again.
+- Production rollout must back up the existing spool and PostgreSQL coherently,
+  retain the cursor and receipts, and verify backlog drain and the 34-body gap.
+  The additive completion/attempt tables can remain on code rollback, but old
+  monitor code does not consult completion receipts: **do not roll back code onto
+  a pruned spool without a coordinated recovery plan**. No production mutation,
+  live Telegram send, commit or push was performed by this implementation task.
+
+## Monitoring fresh-start view — deployed 2026-10-24 (SehaRadar-y7nj)
+
+User requested clearing historical dashboard bookkeeping and showing newer events,
+and explicitly skipped staging. Backend-only image `epinews-backend:y7nj`
+(`sha256:f3cc666c7c71690d30ec5f8da41042bf4fa11a6d066851213b4a92342ecb9c4a`)
+changes only packaged `monitoring.py` from `epinews-backend:wutr`.
+
+- Deployed overlay sets backend environment `MONITORING_HISTORY_FROM` to
+  `2026-10-24T11:08:47.695906Z` (**14:08:47 Asia/Riyadh**). This is a fixed,
+  persistent presentation cutoff, not a rolling window or a collector reset.
+  Default occurrence history, incident lists, source incident panels and incident
+  counts honor it. An explicit earlier `from` timestamp opens preserved history;
+  direct record details and their timeline pagination retain the full evidence.
+- Incident selection uses exact membership of failure/uncertain/attention events
+  after the cutoff. A fresh failure on an old episode reappears; success-only
+  updates and late ingestion of old events do not resurrect historical incidents.
+  Incident occurrence/attempt totals remain whole-episode totals.
+- Article-attention rows require canonical job activity since the cutoff, including
+  historical assessment holds and uncertain image writes. Underlying holds, write
+  barriers, delivery identities and reconciliation behavior are unchanged. Current
+  backlog, source state and service health remain current and are not cleared.
+- Final-image focused checks passed **11/11**, including real PostgreSQL tests in a
+  disposable network-isolated container with synthetic credentials/data. No retained
+  test services or production databases were used for fixtures. Final browser check
+  showed zero incident rows and zero article-attention rows; all **124** historical
+  active incidents remained accessible with an earlier history bound. New operational
+  events continued arriving after the cutoff.
+- **15 origin-UI route/API checks** and **five public browser HTTP checks** passed,
+  including history/detail access, no-store API responses, public news and health.
+  All nine application services running/healthy where checked, zero restarts; **51**
+  other running container ID/start markers preserved. Only backend was recreated;
+  worker/monitor/UI, spool, Telegram receipts and Cloudflare configuration unchanged.
+- Root-only backup `/srv/backups/epinews-monitor-baseline-y7nj-20261024/` holds prior
+  overlay/source/configuration, container inventories, final tests, cutoff and
+  `verification.json`. Rollback: restore `overlay-before.yml` and
+  `monitoring-before.py` to their canonical paths and recreate backend only with
+  explicit deployed Compose/env/profiles, `--no-deps --no-build --wait`. Prior image
+  `epinews-backend:before-y7nj` retained. Do not restore databases or spool.
+  No commit/push. Stale pipeline-health evidence remains a separate issue.
+
 ## Monitoring Access removal — deployed 2026-10-24 (SehaRadar-wutr)
 
 User approved public monitoring pending a replacement login and explicitly skipped
