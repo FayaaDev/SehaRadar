@@ -1,5 +1,130 @@
 # EpiNews on FayaaLink
 
+## Four monitoring/statistics fixes — deployed 2026-10-24 (SehaRadar-3ikv)
+
+User selected **Deploy with existing checks**, explicitly skipping Compose staging.
+Parent committed/pushed `cadaf66349194a5adbde9bb5179dae6509bac7cf` (`cadaf66`):
+`sj9s` watch-verification scheduling, `p3zh` read-only statistics, `2fmx` test-only
+cursor assertion and `kanp` identity-matched write recovery. Deployment evidence
+is recorded in a separate documentation commit.
+
+### Exact runtime and scope
+
+Rechecked live bases before building: backend and worker had already received the
+dictionary rollout on separate `article-dictionaries-39d6806` images. Monitor was
+still `xbe8`; UI remains `wutr`. Server Git HEAD remains historical
+`ed1f25da9937f92a804a75289560dd9009625fab`, with its dirty work preserved. No
+pull/reset or standard application build was used. Each surgical image derives
+from its own inspected live image; packaged-file hashes prove only these changes:
+
+| Service | Image tag | Image SHA-256 | Replaced files |
+| --- | --- | --- | --- |
+| backend | `epinews-backend:fourfixes-cadaf66` | `e5887f697794be23209cca2e8bff7c462d6bf2779865d3e6aba77cb569e76e86` | `digest.py` |
+| worker | `epinews-worker:fourfixes-cadaf66` | `70557eba7fd051edc184c1e93ebbd7b32ec4b5d66d577c5113e066cdc66a47ee` | `digest.py` |
+| monitor | `epinews-monitor:fourfixes-cadaf66` | `bc10e20ceba61f64d059b9058e0e5b1e03408574930c3c13f0c70fd02d82fe90` | `monitor.py`, `monitoring_verification.py` |
+
+Backend started **16:46:54Z**, worker/monitor **16:47:16Z**. Runtime user remains
+`epinews`. Exact environment values, mount definitions and commands match each
+service's previous configuration (Docker list ordering was normalized). This
+preserves dictionary/runtime drift, the fixed presentation cutoff
+`2026-10-24T11:08:47.695906Z`, monitor Telegram explicitly `false`, public
+monitoring without Access checks, and worker discovery2h/freshness7d/Jev/draft-first
+settings. Unchanged monitor `digest.managed_section` helper compatibility was
+checked against the committed producer module.
+
+Canonical source copies of the three Python files and
+`deployment/sehastats.{sh,md}` were installed. The installed native plugin
+`/home/fayaalink/.hermes/profiles/seha-bot/plugins/seha-voting/__init__.py`
+already executes `/bin/sh /srv/apps/source/SehaRadar/deployment/sehastats.sh`
+on every `/stats` request. No second script copy, plugin reload or gateway restart
+was needed. The script SHA-256 is
+`4e728a34b449d787e2ccad8cc6b9d880c851e7181126bd7f8f92c4c75fc0de50`.
+
+### Checks and persistence
+
+- Final images: imports/non-root/readability and exact changed-file checks passed.
+  Network-none monitor/scheduler run: **119 checks,106 passed/13 optional skips**,
+  including real-clock healthy/slow-source scheduling and the72,000-admission
+  capacity check. Runtime peak allocation42,829,744 bytes, below64MiB.
+- Disposable PostgreSQL with no external network: **36 coupled recovery/publication
+  executions passed**, synthetic Ghost/Telegram. The monitor image used the exact
+  final producer `digest.py` as a read-only test mount for coupled weekly tests;
+  production monitor retains its unchanged helper module. Both final application
+  images passed six focused SQL digest checks each. Each also passed11 offline
+  digest checks with39 SQL checks skipped; those optional skips are not full-suite
+  acceptance. The statistics SQL matrix passed with read-only transaction checks.
+- Scoped coherent backup:
+  `/srv/backups/epinews-fourfixes-cadaf66-20261024T164616Z/`.
+  Only backend/worker/monitor were stopped. PostgreSQL custom dump/catalog and
+  cold spool archive decoding/SQLite `quick_check`/SHA-256 passed. After
+  backend-first startup, **all31 business tables** (out of40 public tables) and
+  **the complete spool's table fingerprints, cursors and alert payloads matched**
+  while worker/monitor remained held. Nine monitoring tables are live telemetry,
+  not part of the business-table equality claim.
+- After resume, **all183 prior sent payloads remained byte-identical** in both
+  SQLite and PostgreSQL (final check16:58:08Z); zero new monitoring alerts or send
+  attempts. All34 prior missing-body identities/digests
+  remain explicitly unacknowledged. No reset, cursor skip or receipt deletion.
+- **13 production samples over213 seconds** (16:49:18–16:52:51Z): all21 sources
+  verified/fresh throughout; maximum sampled verification age20.13–21.01s against
+  unchanged65s TTL. Sampled real watch-read durations50.6–201.4ms. Canonical
+  collection error-free/zero reported lag and overview fresh in every sample.
+  Final supplemental sample16:54:55Z had successful collection and replay.
+- **28 apex/origin route checks passed**: public health/news/weekly/Ghost,
+  monitoring redirect/shell/asset/overview/sources/incidents, operator and Telegram
+  GET authentication401, retired staff-weekly410. Installed plugin's actual
+  `production_stats` function, extracted without loading/restarting Hermes,
+  accepted the real read-only878-character output. No Telegram command was sent.
+- Nine application services running/healthy where checked, zero affected restarts;
+  **49 other running-container IDs/start times/configurations preserved**. Shared
+  Hermes gateway remains PID789541 with original October22 start time. Only this
+  deployment's disposable PostgreSQL container/anonymous volume was removed;
+  pre-existing smoke services were preserved.
+
+### Remaining limitations
+
+Source freshness **does not establish synchronization success**: two source errors
+persisted throughout observation. Canonical evidence shows57 synchronization
+`loop_failed` before backup (16:16–16:45Z) and12 after by16:55Z. The exact upstream
+exception remains unproven; follow-up **SehaRadar-u9vm**. Intermittent
+`replay_unavailable` also predates rollout (64 before backup,17 after startup by
+16:55Z); four of13 replay samples reported it, with successful passes between.
+Follow-up **SehaRadar-oq37**; no root-cause claim or extra repair. API remains
+partial with `monitoring_api/native_bot/telegram/worker` coverage gaps. The34-body
+legacy gap remains. No eligible real publication/image/weekly write incident was
+available to verify the new recovery path live; that acceptance is synthetic.
+Full application suite/Compose staging and human Telegram interactions were not
+run. No live test post/message/provider write.
+
+### Operations and rollback
+
+**Use all four Compose files for every subsequent production operation.** The new
+last overlay changes only the three image values; retain the dictionary overlay.
+From `/srv/docker/epinews`:
+
+```sh
+docker compose -p epinews --env-file /srv/docker/epinews/.env \
+  -f /srv/docker/epinews/docker-compose.yml \
+  -f /srv/docker/epinews/fayaalink.compose.yml \
+  -f /srv/docker/epinews/article-dictionaries.compose.yml \
+  -f /srv/docker/epinews/fourfixes.compose.yml \
+  --profile processing --profile monitoring ps -a
+```
+
+Artifact/build scripts remain under protected
+`/srv/docker/epinews/fourfixes-cadaf66/`. Backup contains executable scripts,
+`COMMANDS.md`, image/check reports, held fingerprints, observations, pre/post
+failure counts, route/runtime verification and rollback. `sh -n` checked:
+
+```sh
+sudo -n sh /srv/backups/epinews-fourfixes-cadaf66-20261024T164616Z/rollback.sh
+```
+
+Rollback restores affected source files, recreates only backend/worker/monitor on
+the original three overlays/dictionary images/capacity-compatible `xbe8`, and
+disables the fourth overlay. It **retains live PostgreSQL/spool/receipts**; do not
+restore cold state over post-cutover evidence or restart pre-capacity monitor code.
+
 ## All monitoring Telegram alerts disabled — deployed 2026-10-24 (SehaRadar-xbe8)
 
 User explicitly requested all monitoring alerts disabled in Telegram and skipped
