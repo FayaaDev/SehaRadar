@@ -1,5 +1,64 @@
 # EpiNews on FayaaLink
 
+## Monitoring capacity repair — deployed 2026-10-24 (SehaRadar-obcl)
+
+User explicitly authorized commit, push and production rollout after isolated
+staging. Source commit `cc8abac` is pushed to `main`. Backend and monitor now use
+`epinews-backend:obcl`, image
+`sha256:fcff3759fed8f2031fa653d4977149ccf998679331d3b33007f5935456aee3a5`.
+The surgical image derives from deployed `y7nj`; all other backend Python module
+hashes match. Only `monitor.py` and `monitoring.py` changed. Worker retains its
+existing `51f36397…` image, container identity, mounts and complete environment.
+Backend/monitor environments and mounts are unchanged, including the presentation
+cutoff. Canonical server Git metadata remains historical; the affected source
+files were transferred from the committed artifact, without replacing other
+server work.
+
+- Coordinated backup: `/srv/backups/epinews-monitor-capacity-obcl-20261024/`.
+  Backend, worker and monitor were held for PostgreSQL/spool backup. SQLite
+  `quick_check`, dump catalog and full archive decoding passed; SHA-256 receipts,
+  original Compose/environment, container inventory, source files, cursors and
+  complete alert payloads are retained. After backend-first schema initialization,
+  all **31 pre-existing canonical PostgreSQL tables** fingerprint-matched.
+  The two additive receipt tables were present before the monitor started.
+- **14 final-image offline checks passed**, with synthetic state, no network and
+  the normal non-root image user. The earlier staging acceptance is recorded below.
+- The resumed collector initially faced **121,227 operational events** after its
+  cursor. With the regular monitor stopped, one bounded recovery container ran
+  the existing collection/replay functions against the same spool and cursor;
+  no cursor reset, skip or second monitor writer. It completed **1,757 passes in
+  766 seconds**, caught up at **12:59:31Z / 15:59:31 Riyadh**, and the regular
+  five-second scheduler resumed automatically. Recovery logs/scripts and normal
+  observation samples are retained in the backup.
+- Eight normal samples showed zero reported operational cursor lag and no
+  canonical collection errors. The last five samples had **2–22** newly arrived
+  operational events beyond the cursor and **zero canonical-event backlog**.
+  Public monitoring reports **fresh**, while continuing to expose separate source
+  synchronization/watch-verification problems. Source collection health must not
+  be interpreted as every application task succeeding.
+- All **71,705 recoverable baseline event identities** have exact PostgreSQL
+  completion/digest receipts. All **161 prior sent-alert payloads** remain
+  byte-identical. The recovery/normal-resume window produced **21 technical or
+  recovery notices**: 18 heartbeat-gap/recovery transitions, two synchronization
+  transitions and one legacy-body gap notice. No routine editorial alert or live
+  test message was sent. No receipt reset or Telegram history deletion.
+- The **34 pre-existing missing bodies remain explicit**: absent from PostgreSQL
+  and all checked retained backend/worker/renderer producer logs. Their original
+  identities, digests and timestamps remain unacknowledged locally; no fabricated
+  body, false completion or silent deletion. The other **107** formerly
+  unacknowledged identities reconciled against matching PostgreSQL envelopes.
+  `legacy-body-reconciliation.json` records the exact gap and inspected evidence.
+- All **nine application services** running/healthy where checked, zero restarts;
+  **49 other recorded container ID/start markers** preserved. The worker was
+  stopped/resumed on its original container for backup. Ten live public/API/
+  operator/retired-route checks passed. The normal Mac stack and stopped smoke
+  evidence were untouched during production rollout; no plugin, shared gateway,
+  UI, Cloudflare or other application configuration change.
+- Backend-only rollback may retain the new receipt tables and current spool.
+  **Never restart the old monitor on the reclaimed spool:** it ignores durable
+  completion receipts. Monitor rollback requires a coordinated PostgreSQL/spool/
+  receipt recovery plan that also preserves post-cutover delivery evidence.
+
 ## Monitoring capacity repair — source/staging complete 2026-10-24 (SehaRadar-od4z)
 
 User approved implementation and isolated Docker staging. **Not deployed.**
