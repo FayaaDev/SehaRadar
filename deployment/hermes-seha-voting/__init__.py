@@ -830,13 +830,15 @@ class Voting:
                                  or item.get("phase") == "acquisition_failed" else "accepted",
                                 json.dumps(item), time.time() + 2, *identity))
             except Exception as exc:
-                rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 422)
+                rejected = isinstance(exc, BackendRejected) and exc.status in (400, 403, 409, 413, 422)
                 observe("source_receipt" if row["state"] == "pending" else "source_status",
                         "expected" if rejected else "failure", row)
                 reason = "تعذّر تأكيد الطلب؛ محفوظ للمتابعة تلقائياً:"
                 if rejected:
                     reason = "رفضت الخدمة الرابط:"
-                    if exc.status == 409 and row["source_text"] is not None:
+                    if exc.status == 413:
+                        reason = "حجم طلب المصدر أكبر من الحد المسموح؛ توقّفت المحاولات. أرسل نصاً أقصر في رسالة جديدة."
+                    elif exc.status == 409 and row["source_text"] is not None:
                         reason = "الرابط محفوظ سابقاً بمحتوى مختلف؛ لم يتغيّر الطلب الأصلي:"
                 with sqlite3.connect(self.database) as db:
                     db.execute("UPDATE source_intake SET state=?,retry_at=? "

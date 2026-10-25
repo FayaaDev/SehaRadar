@@ -2,7 +2,7 @@
 
 Uses the cached epinews-smoke-ui:latest image, no published ports or Compose.
 Only the backend address is replaced; a loopback nginx fixture acknowledges it.
-This checks proxy routing/body limits, not backend image validation or delivery.
+This checks proxy routing/body limits, not backend validation or delivery.
 """
 import base64
 import json
@@ -17,6 +17,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 TEMP = "/var/folders/2q/1rqmfh096px8z_t_bpn660dr0000gn/T/opencode"
 IMAGE_PATH = "/api/telegram/fast-track/image"
+SOURCE_PATH = "/api/telegram/fast-track"
 
 
 def docker(*args):
@@ -83,6 +84,18 @@ def main():
                     raise AssertionError(f"{label}: expected {expected}, got {status}; client exit {response.returncode}")
                 print(f"PASS {label}: {len(body)} bytes -> {status}")
 
+            for label, character in (("ASCII", "a"), ("Arabic", "ع"), ("non-BMP", "😀")):
+                # Match API.request's json.dumps(payload).encode(), including ASCII escapes.
+                payload = json.dumps({
+                    "bot_id": 1, "telegram_user_id": 2, "telegram_chat_id": -3,
+                    "message_id": 4, "url": "https://example.org/report",
+                    "source_text": character * 100000,
+                }).encode()
+                post(f"100000-character {label} source JSON", SOURCE_PATH + "?acquisition_version=1", payload, 200)
+            # Valid JSON padded with whitespace to exercise the exact wire-byte boundary.
+            boundary = payload + b" " * (2 * 1024 * 1024 - len(payload))
+            post("exact source endpoint, 2 MiB", SOURCE_PATH, boundary, 200)
+            post("exact source endpoint, over 2 MiB", SOURCE_PATH, boundary + b" ", 413)
             post("exact image endpoint, 200 KiB", IMAGE_PATH, b"x" * (200 * 1024), 200)
             # Valid base64 JSON for exactly 10 MiB of PNG-signature image bytes.
             png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=")
@@ -97,7 +110,8 @@ def main():
             post("exact image endpoint, over 14 MiB", IMAGE_PATH, b"x" * (14 * 1024 * 1024 + 1), 413)
             post("unrelated API, 128 KiB", "/api/proxy-fixture", b"x" * (128 * 1024), 200)
             post("unrelated API, over 128 KiB", "/api/proxy-fixture", b"x" * (128 * 1024 + 1), 413)
-            for path in ("/api/proxy-fixture", IMAGE_PATH + "/", IMAGE_PATH + "-other"):
+            for path in ("/api/proxy-fixture", IMAGE_PATH + "/", IMAGE_PATH + "-other",
+                         SOURCE_PATH + "/", SOURCE_PATH + "-other"):
                 post(f"default limit {path}", path, b"x" * (200 * 1024), 413)
         finally:
             if docker("rm", "--force", name).returncode:

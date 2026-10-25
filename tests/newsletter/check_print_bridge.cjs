@@ -50,6 +50,7 @@ const original = {version: 1, approved_version: null, composition, candidates: [
     export: {status: 'idle', error: null, artifact_version: null}, published: false, layout: 'classic-newspaper'};
 let loggedIn = true, verified = true, allowed = true, postExists = true, status = 'draft', type = 'post', token = 'server-only-secret';
 let calls = [], upstreamStatus = 200, upstreamType = 'application/json', value = original, raw = null, throws = false;
+let previewHeaders = {};
 const bridge = mod.exports.createBridge({
     authenticate(req, res, next) { if (loggedIn) req.user = {id: staff}; next(); },
     verified: async () => verified, origin: () => origin, token: () => token,
@@ -58,7 +59,7 @@ const bridge = mod.exports.createBridge({
     request: async (url, options) => {
         calls.push({url, options});
         if (throws) throw new Error('private upstream diagnostic');
-        return new Response(raw ?? JSON.stringify(value), {status: upstreamStatus, headers: {'Content-Type': upstreamType}});
+        return new Response(raw ?? JSON.stringify(value), {status: upstreamStatus, headers: {'Content-Type': upstreamType, ...previewHeaders}});
     }
 });
 async function check(code, {method = 'GET', body, headers = {}, target = `/${id}`, query = {}} = {}) {
@@ -179,6 +180,16 @@ async function checkBridge() {
     const pdf = await check(200, preview);
     assert.equal(pdf.body.toString(), raw);
     assert.equal(pdf.headers['content-type'], 'application/pdf');
+    assert.equal(pdf.headers['x-epinews-print-fits'], 'false');
+    previewHeaders = {'X-EpiNews-Print-Fits': 'true'};
+    assert.equal((await check(200, preview)).headers['x-epinews-print-fits'], 'true');
+    previewHeaders = {'X-EpiNews-Print-Fits': 'false', 'X-EpiNews-Print-Warning': 'Overflow '.repeat(100)};
+    const overflow = await check(200, preview);
+    assert.equal(overflow.headers['x-epinews-print-fits'], 'false');
+    assert.equal(overflow.headers['x-epinews-print-warning'].length, 500);
+    previewHeaders['X-EpiNews-Print-Warning'] = token;
+    assert.equal((await check(200, preview)).headers['x-epinews-print-warning'], undefined);
+    previewHeaders = {};
     assert.equal(calls.at(-1).url, `http://backend:8000/api/ghost/posts/${id}/print/preview`);
     assert.equal(timeouts.at(-1), 180000);
     raw = '<html>not a PDF</html>'; await check(503, preview);
@@ -257,8 +268,8 @@ async function checkEditor() {
     vm.runInNewContext(read('epinews-print-v1.js').replace(/    sync\(\);\n\}\)\(\);\s*$/, `    globalThis.api = {request, controls, safeImage, revokePreview, mount, get current() {return current;}, activate(state) {current = state;}};\n})();`), context);
     const state = {id, panel: {isConnected: true, setAttribute() {}, contains() { return false; },
         querySelectorAll() { return [...controls, ...descendants(state.editor).filter(element => element.tag === 'button')]; }, querySelector() { return controls[0]; }},
-        editor: new Element('fieldset'), message: {setAttribute() {}}, saved: {}, exportStatus: {}, removed: new Map(),
-        previewLink: {removeAttribute() {}, focus() {}},
+        editor: new Element('fieldset'), message: new Element('p'), saved: {}, exportStatus: {}, removed: new Map(),
+        previewLink: {removeAttribute() {}, focus() {}}, previewFrame: new Element('iframe'),
         data: structuredClone(original), draft: structuredClone(composition), baseVersion: 1, dirty: true, conflict: false, busy: false};
     context.api.activate(state);
     state.draft.opening = 'تعديلات غير محفوظة <img onerror=alert(1)>';
@@ -288,13 +299,24 @@ async function checkEditor() {
     assert.equal(controls.find(item => item.dataset.action === 'replace').disabled, true);
     state.data.export = {status: 'failed', error: '<script>renderer failed</script>', artifact_version: 1}; context.api.controls(state);
     assert.match(state.exportStatus.textContent, /<script>renderer failed<\/script>/, 'Backend diagnostic is text, never HTML');
-    context.fetch = async () => new Response('%PDF-1.7\npreview', {headers: {'Content-Type': 'application/pdf'}});
+    context.fetch = async () => new Response('%PDF-1.7\npreview', {headers: {'Content-Type': 'application/pdf', 'X-EpiNews-Print-Fits': 'true'}});
     await context.api.request(state, {version: 1}, true);
     assert.equal(state.previewLink.href, 'blob:fixture'); assert.equal(state.previewLink.hidden, false);
+    assert.equal(state.previewFrame.src, 'blob:fixture'); assert.equal(state.previewFrame.hidden, false);
     assert.equal(state.previewedVersion, 1);
     assert.equal(controls.find(item => item.dataset.action === 'approve').disabled, false);
     assert(timers.some(item => item.delay === 600000), 'Preview URLs expire');
     context.api.revokePreview(state); assert.deepEqual(revoked, ['blob:fixture']);
+    assert.equal(state.previewFrame.hidden, true); assert.equal(state.previewFrame.src, undefined);
+    assert.equal(state.previewedVersion, null);
+    context.fetch = async () => new Response('%PDF-1.7\noverflow', {headers: {'Content-Type': 'application/pdf',
+        'X-EpiNews-Print-Fits': 'false', 'X-EpiNews-Print-Warning': 'Text overflow <img onerror=alert(1)>'}});
+    await context.api.request(state, {version: 1}, true);
+    assert.equal(state.previewFrame.src, 'blob:fixture'); assert.equal(state.previewFrame.hidden, false);
+    assert.equal(state.previewedVersion, null);
+    assert.equal(controls.find(item => item.dataset.action === 'approve').disabled, true);
+    assert.match(state.message.textContent, /Text overflow <img onerror=alert\(1\)>/);
+    assert.equal(state.message.role, 'alert');
     state.data = null; state.draft = null; state.dirty = false;
     const unselected = {...original, composition: {...composition, articles: []}};
     context.fetch = async () => new Response(JSON.stringify(unselected));

@@ -33,6 +33,21 @@ for current layout decisions; do not restore the baseline's 108 mm lead or
 
 ### Prepare → edit → save → preview → approve → publish → export
 
+**PDF preview correction — deployed 2026-10-25 (`SehaRadar-rm9o`):** the panel now embeds
+the actual rendered PDF and retains a new-window link. Layout overflow, overlap,
+safe-area or pagination failures produce a diagnostic PDF with a visible warning;
+they do not freeze the composition or enable approval. Other rendering/asset and
+composition errors still fail. Only a fitting preview freezes the version.
+The renderer must be updated before the backend because its response now includes
+`fits` and `layout_errors`; the bridge forwards `X-EpiNews-Print-Fits` and a bounded
+`X-EpiNews-Print-Warning`. User waived staging; surgical renderer → backend → Ghost
+rollout passed 23 renderer/9 backend offline checks (36 SQL skips), Ghost bridge/
+DOM/native-installer checks and 24 read-only production routes. Worker and PDF
+nginx/native plugin remain unchanged. Exact images, preservation and rollback are
+in the [deployment record](../FAYAALINK.md#embedded-diagnostic-pdf-preview--deployed-2026-10-25-seharadar-rm9o).
+Live browser POST-preview acceptance remains with the parent; monitoring remains
+stale/collection-failed. Deployment does not establish whole-system health.
+
 1. Open a saved **managed weekly issue** in native Ghost Admin and expand the
    print panel. The Ghost 6.67.0 overlay sits outside the editable document.
    `/ghost/epinews-print/{ghost_id}` verifies the native session and that staff

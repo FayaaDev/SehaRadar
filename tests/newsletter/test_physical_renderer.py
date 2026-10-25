@@ -198,6 +198,16 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(json.loads(headers['X-Print-Checks']), {'pages': 2})
             self.assertEqual(raw, b'%PDF-test')
 
+    def test_preview_mode_is_explicit_boolean_and_default_render_remains_strict(self):
+        with patch.object(renderer, 'render', return_value=(b'%PDF-test', {'fits': False})) as render:
+            for payload, preview in (({'html': 'saved'}, False), ({'html': 'saved', 'preview': True}, True)):
+                self.assertEqual(self.request('POST', '/render', payload)[0], 200)
+                render.assert_called_with('saved', preview=preview)
+            render.reset_mock()
+            for value in ('true', 1, None, {}):
+                self.assertEqual(self.request('POST', '/render', {'html': 'saved', 'preview': value})[0], 422)
+            render.assert_not_called()
+
     def test_token_required(self):
         with self.assertRaises(ValueError):
             renderer.Server(('127.0.0.1', 0), '')
@@ -255,7 +265,39 @@ class RenderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'overflow|Overlapping|safe area'):
             renderer.render(renderer.compose(c, self.images))
 
+    def test_overflow_preview_renders_actual_pdf_but_final_stays_strict(self):
+        c = deepcopy(self.composition)
+        c['opening'] = 'الصحة العامة WHO 2026 نص طويل يحتاج اختصارًا تحريريًا. ' * 100
+        markup = renderer.compose(c, self.images)
+        raw, checks = renderer.render(markup, preview=True)
+        self.assertTrue(raw.startswith(b'%PDF-'))
+        self.assertFalse(checks['fits'])
+        self.assertTrue(any('overflow' in error for error in checks['layout_errors']))
+        import fitz
+        with fitz.open(stream=raw, filetype='pdf') as pdf:
+            self.assertEqual(len(pdf), checks['pages'])
+            self.assertTrue(all(page.get_text().strip() for page in pdf))
+        with self.assertRaisesRegex(ValueError, 'overflow|Overlapping|safe area'):
+            renderer.render(markup)
+
+    def test_preview_keeps_non_layout_validation_and_reports_pdf_pagination(self):
+        for css, expected in (('.opening { transform: scale(.5); }', 'shrinking'),
+                              ('.sheet { width: 280mm; }', 'paper dimensions'),
+                              ('.copy p { font-size: 8pt; }', '13pt')):
+            with self.subTest(css=css), self.assertRaisesRegex(ValueError, expected):
+                renderer.render(self.mutate_css(css), preview=True)
+        import fitz
+        with fitz.open(stream=self.pdf, filetype='pdf') as pdf:
+            # Duplicate an existing text/font-bearing page, preserving all other PDF checks.
+            pdf.fullcopy_page(0)
+            checks = renderer.validate_pdf(pdf.tobytes(), preview=True)
+            self.assertFalse(checks['fits'])
+            self.assertEqual(checks['pages'], 3)
+            self.assertIn('PDF must contain exactly two pages', checks['layout_errors'])
+
     def test_representative_pdf_and_frozen_retry(self):
+        self.assertTrue(self.checks['fits'])
+        self.assertEqual(self.checks['layout_errors'], [])
         self.assertEqual(self.checks['pages'], 2)
         self.assertEqual(self.checks['paper_mm'], [279, 432])
         self.assertTrue(self.checks['fonts_embedded'])

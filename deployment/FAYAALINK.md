@@ -1,5 +1,296 @@
 # EpiNews on FayaaLink
 
+## Embedded diagnostic PDF preview — deployed 2026-10-25 (SehaRadar-rm9o)
+
+User explicitly authorized surgical production deployment and waived staging.
+Direct `ssh fayaalink`; no commit/push. Renderer was recreated **before backend**,
+then Ghost, using project `epinews` and all five deployed Compose files in order:
+`docker-compose.yml`, `fayaalink.compose.yml`, `article-dictionaries.compose.yml`,
+`fourfixes.compose.yml`, `print.compose.yml`, with the explicit production `.env`
+and processing/monitoring profiles from `/srv/docker/epinews`.
+
+### Scope, images and persistent recipes
+
+Only these five runtime files were transferred to the canonical server source and
+the isolated build payload: `backend/newsletter/physical.py`,
+`deployment/print-weekly/runtime.py`, `deployment/print-bridge-v1.cjs`,
+`deployment/epinews-print-v1.js`, `deployment/epinews-print-v1.css`. Other dirty
+local files were not deployed. Each image derives from its **actual running image**,
+replacing only its approved file(s); dependencies, templates and other app modules
+remain inherited. The three surgical Dockerfiles and payload are retained under
+`/srv/backups/epinews-print-preview-rm9o-20261025/`. The last print overlay persists
+these build contexts/targets and new image tags; the other four overlays are exact.
+
+| Service | New tag | New image SHA-256 | Retained pre-rollout image SHA-256 |
+| --- | --- | --- | --- |
+| physical-renderer | `epinews-physical-renderer:rm9o` | `18658ff4bf68eb273b8d2ad16b531e93cd896fe5c265f260b0b4da7f521fc7e0` | `58bcbe1c989c3c5de48d9eefc18f6cf9c3bdd73a7ae44b241dd4d8dcb98ecb78` |
+| backend | `epinews-backend:rm9o` | `4f425578a3b6e501de3fc7c9660cb85365b54a9826d6198a7ee68ed2556bd509` | `c326b11419a881dd006f8e1c8bc61333bfbc1809d02a37fbcde8c907fdc64ce4` |
+| Ghost | `epinews-ghost:rm9o` | `b6d34ab99b76d696e5d4216e3b223b62b0f1886534f7c93c9ff7e9f7e1b1383b` | `f602a80a6467d2bf39596dfde1a561756a9bae1976fa5505e0f0208e12efaa88` |
+
+Pre-rollout images also have verified `epinews-{service}:before-rm9o` tags.
+**Worker remains unchanged**, image
+`sha256:51075299f5081d853f28109a0edb227ef43fbac5bf88217af9d9339b7b0cb673`:
+AST comparison confirms only `renderer` and `preview` functions changed in the
+backend module. Export processing/loop is unchanged; the worker's default strict
+render request remains compatible with the new renderer. No worker replacement
+with the backend's different live base was necessary.
+
+UI remains `epinews-ui:pdf-8wly`,
+`sha256:e6f9b096938a501cc48e09cf424357c56d51dc44d6f9af694e4e675c6c87b71e`.
+Its complete Compose image/build definition, nginx/native plugin and the prior
+PDF proxy recipe/base tag are preserved. Ghost's existing installer copies the
+new baked JS/CSS into native Admin and emits asset version **`c8132000539a`**.
+
+Installed runtime SHA-256 values, also checked against the approved payload:
+
+| File | SHA-256 |
+| --- | --- |
+| `backend/newsletter/physical.py` | `355318071ee3026a4afcb698a55b30a5a3c38fb04d7969ca7d7f8b93e881d429` |
+| `deployment/print-weekly/runtime.py` | `4cfa8c2eff4f3b3b1671f3ef3077e33e554906a1f9a9eaa036a74809b820b121` |
+| `deployment/print-bridge-v1.cjs` | `d1665c68fca51d24699aa6e464ab6a82525400ddd2713920d669bc94a3af5b52` |
+| `deployment/epinews-print-v1.js` | `e9baedc042228258b762588cc1df11c23e01a8aff7fb02796ed87a28d4395255` |
+| `deployment/epinews-print-v1.css` | `50dfa2c684ef292faba149163362378d386f4e9c585208361c2bbd3acfb1dcbc` |
+
+### Checks and preserved state
+
+- Final-image disposable, **network-none** renderer checks: **23/23 passed**,
+  including real Chrome/PDF diagnostic overflow and strict final rendering.
+  Final backend: **9 passed, 36 SQL integration skips**; mocked diagnostic-preview
+  checks cover nonfreeze and concurrent-version rejection. This rollout did not
+  run SQL integration or the full application suite.
+- Bun bridge/auth/header forwarding, injected native-DOM PDF/approval/error-state
+  and installer fixtures passed against files extracted from the final Ghost
+  image. Its real Ghost6.67.0 installer also passed offline in a disposable native
+  container, exact content hashes/version and idempotence included. Initial test
+  mounts were unreadable to unprivileged container users; only non-secret check
+  fixture permissions were corrected before the final passing runs.
+- **24 read-only origin/apex GET checks passed**: health/news/latest weekly/Admin,
+  retired workspace410, anonymous native/backend print-state401, unavailable
+  print/PDF404, monitoring200, versioned JS/CSS200. Both Admin pages reference
+  `c8132000539a`; served assets match the installed/source SHA-256 values above.
+- **Ten production services running, eight health-checked healthy, zero restarts**.
+  Only renderer/backend/Ghost were recreated. Their environment values, commands,
+  user, healthchecks, mounts and HostConfig are preserved (comparison normalizes
+  Docker's unordered environment/bind/mount lists and image/Compose identity labels).
+  All **50 other running-container IDs/images/start/restart markers and configs**
+  match, including worker/UI/monitor and unrelated applications. Shared Hermes
+  gateway **PID789541**, started22October18:37:03 server time, is unchanged.
+- The complete **one print-edition row/two version rows** have identical before/
+  after fingerprints; **all484 non-log Ghost content files** match. No schema or
+  data migration. Backup is scoped source/config/runtime/recipe/evidence, **not a
+  coherent PG/MySQL/content data snapshot**; normal writers continued running.
+- **Monitoring remains actively degraded**: final public overview at
+  **2026-10-25T17:23:10.456256Z** is `stale`, partial, `collection_failed` /
+  `collection_unavailable`, with reported lag **59,282.392951s** and last successful
+  collection **15:36:39.275629Z**. Source watch freshness is unavailable. The
+  pre-rollout17:19:41Z sample already had the same canonical failure/lag. This is
+  service/route verification, not an entire-system healthy verdict.
+- No live editorial save/prepare/approve/export, article/message/provider operation
+   was performed. After rollout, the authorized Ego browser preview POST for draft
+   `6add1c884b1af1000177ced4`, saved print version2, returned **200 in3.34s** instead
+   of the previous422. The embedded native PDF viewer displayed **two pages**;
+   screenshots of front/back were inspected. The existing overflow warning is
+   visible and approval stays disabled. At390px the PDF remains visible with
+   document scrollWidth390px/frame width311px; desktop was restored and the viewer
+   left on page1. No content/version was saved or approved by this diagnostic
+   preview. Actual-print/duplex and other prior deferred physical acceptance remain
+   pending. No Mac stack started.
+
+Evidence: `deploy.py`, `offline.py`, `ghost-check.py`, `routes.py`, build/deploy/test
+logs, `bases.json`, `images.json`, `payload-hashes.json`, private before/after
+Compose/container snapshots, source/runtime/config/recipe backups,
+`verification.json`, `routes-summary.json`, `routes.json`, print fingerprints,
+`ghost-content-{before,delta}.json`, and monitoring samples in the backup directory.
+Final `manifest.json` verified all **86 entries**, including the exact deployed
+print overlay and syntax-checked rollback script.
+
+### Scoped rollback
+
+The retained `rollback.py` restores only the five pre-rollout source files and
+the prior print overlay with affected image references pinned to the verified
+`before-rm9o` tags. It checks for newer source/overlay changes before proceeding.
+Do **not** blindly restore old mutable image tag names: earlier broad builds may
+have moved them away from the images that were actually running.
+
+```sh
+ssh fayaalink
+# Working directory for production Compose operations:
+cd /srv/docker/epinews
+python3 /srv/backups/epinews-print-preview-rm9o-20261025/rollback.py
+```
+
+The script uses all five explicit overlays/private env and recreates only
+**backend → Ghost → renderer**, with `--no-deps --no-build --pull never
+--force-recreate --wait`; old backend must precede old renderer. UI/PDF nginx and
+worker remain intact. Retain all live PG/MySQL/content/plugin/spool/receipts and
+print versions/artifacts; do not restore old databases for this code rollback.
+Recheck affected health, asset hashes/routes, monitoring caveat and unrelated
+markers afterward. Rollback was syntax-checked and retained, not executed.
+
+## Native Telegram PDF intake and source proxy capacity — deployed 2026-10-25 (SehaRadar-8wly)
+
+User authorized production plugin installation/reload, the surgical proxy fix and
+cancellation of all existing pending PDF requests after staging acceptance. No
+commit/push. Operations used native `ssh fayaalink`; backend/worker/Ghost and the
+shared Hermes gateway were not restarted. This supersedes the PDF source-only
+status in the image-picker checkpoint below.
+
+### Backup, queue inventory and installed artifacts
+
+- Private backup/evidence directory:
+  `/srv/backups/epinews-telegram-pdf-8wly-20261025/`.
+  `profile-complete.tar.gz` contains the parked complete seha-bot profile,
+  including SQLite/WAL files; `messages-before.sqlite3` is an integrity-checked
+  online backup. All seven plugin SQLite tables were snapshotted with complete
+  old-column values and fingerprints. `runtime-venv.tar.gz` preserves the actual
+  Hermes environment; package inventories, original installed plugin, exact UI
+  image reference/template, all five deployed Compose files/private environment,
+  and every running container's configuration/start markers are saved privately.
+  This is a scoped plugin/runtime/proxy backup, not a PostgreSQL/MySQL/Ghost
+  coordinated data snapshot; application writers continued normally.
+- The old plugin had no `file_type` column. While seha-bot was parked, its entire
+  source queue contained **14 done, one rejected, zero pending/downloading/accepted**
+  rows; all **47 notices were sent**. Thus **zero PDF requests cancelled, zero
+  unsent notices suppressed**, and no active accepted native request requiring a
+  backend job hold. No rows were deleted, old requests replayed, or unrelated jobs
+  changed. `cancelled-identities-private.json` is empty; the aggregate inventory
+  is in `cancellation.json`. Existing request identities remain terminal; new
+  message identities are required for new intake.
+- Installed all five approved plugin files, including `requirements.txt`, into
+  `/home/fayaalink/.hermes/profiles/seha-bot/plugins/seha-voting/`.
+  Exact installed `__init__.py` SHA-256:
+  `9e6a3f109194398501fddb2900eef780c275761d63aae9f79ee28ffe0a9c9c59`.
+  `installed-hashes.json` records and verifies every installed file against the
+  approved payload. `uv pip install --python` targeted the actual native runtime:
+  `/home/fayaalink/.hermes/installs/612c9c97c5fde1ee/environments/a4e55861714246afbec1239482a9b5f5/venv/bin/python`.
+  It added only **pypdfium2 5.14.0**; all **134 pre-existing distributions retained
+  their versions**, using Python **3.14.7** and PTB **22.8**.
+
+### Surgical proxy and native acceptance
+
+- Before rollout, isolated Compose staging used fresh
+  `epinews-smoke-pdf-proxy-20261025` volumes. The real plugin serializer sent an
+  actual PDF's 150,152-byte request through nginx into the backend; 100,000-character
+  Arabic/non-BMP requests (600,182/1,200,182 bytes) also preserved exact saved text.
+  Publication, rejection, replay and image checks passed. Recreation preserved
+  all 39 PostgreSQL/99 MySQL tables, four Ghost posts, one media file and seven
+  plugin SQLite tables. The two boundary-only jobs remained pending in isolated
+  staging; all services were stopped afterward and its worker remains Created.
+  The focused offline plugin/PDF suite passed 111 tests, including terminal HTTP
+  413/no retry after restart; 16 offline proxy boundary cases passed.
+- UI image `epinews-ui:pdf-8wly`:
+  `sha256:e6f9b096938a501cc48e09cf424357c56d51dc44d6f9af694e4e675c6c87b71e`.
+  Built FROM retained `epinews-ui:before-pdf-8wly`, exactly
+  `sha256:d99754fbd004c4c83db94ae0134b618ea1c4024e51c2ee141a37b353f4bf126c`.
+  The only payload is the nginx template: exact source endpoint **2 MiB**, exact
+  image endpoint **14 MiB**, default API **128 KiB**. Source/runtime comparison
+  proved only the five-line source location changed; redacted logging and other
+  routes remain intact. Installed template SHA-256:
+  `b8b8db0b40a48d4af3a10ef5c7c21182c233734b88a226b4781f76e5ae1a2ae4`.
+- Persistent last overlay `/srv/docker/epinews/print.compose.yml` now adds only
+  the UI image and surgical build recipe, with context at the backup directory
+  and `Dockerfile.ui`, target `ui`. Keep that directory and retained base tag.
+  All **five overlays**, in this order, remain required:
+  `docker-compose.yml`, `fayaalink.compose.yml`,
+  `article-dictionaries.compose.yml`, `fourfixes.compose.yml`, `print.compose.yml`.
+  Use project `epinews`, processing profile, explicit private
+  `/srv/docker/epinews/.env`, and `/srv/docker/epinews` as working directory.
+  Rendered configuration matched before exactly except the UI image/build;
+  final UI environment, commands, user, healthcheck, mounts and HostConfig match.
+- Initial UI rollout hit an unreadable root-owned copied template; the original
+  UI configuration/image was restored and health verified immediately. A second
+  candidate showed mode `0640` despite COPY mode `0644`; assigning the copied
+  template to nginx UID/GID **101:101** resolved native read access. Final recipe
+  uses `COPY --chown=101:101 --chmod=644`. The **unmounted baked template** passed
+  real entrypoint/envsubst/`nginx -t` with network disabled before successful
+  final recreation. Failed container diagnostics are private evidence.
+- Actual-runtime offline tests: **70 voting +31 source/image tests passed**.
+  Installed-plugin real Hermes doctor/PluginManager/scoped-tool/native PTB
+  dispatch/download/reconnect/unload checks passed. A temporary PDF variant
+  additionally dispatched a synthetic PDF through real PTB, bounded native
+  download, **actual PDFium extraction**, and the supplied-text backend payload;
+  socket connections were blocked. No test dependency was added beyond PDFium.
+- Final-image disposable, network-none nginx check passed syntax and **16 body
+  cases**, including 100,000-character ASCII/Arabic/non-BMP serialized JSON,
+  exactly 2 MiB/2 MiB+1 source bodies, image 14 MiB/14 MiB+1, default
+  128 KiB/128 KiB+1, and suffixed/trailing-slash default boundaries. Fixture was
+  removed. **Ten live unauthenticated body checks** passed at origin and apex:
+  200 KiB and exactly 2 MiB source requests returned **401**, 2 MiB+1 **413**;
+  200 KiB image requests returned401; unrelated API128 KiB+1 returned413.
+  Requests contained only invalid empty JSON/whitespace and no credentials.
+  Python's default user agent initially received Cloudflare1010/403 (one502);
+  reruns with the explicit deployment user agent reached the intended boundaries.
+
+### Final operational result and limitations
+
+- Native control socket parked only seha-bot, then served it, acknowledged
+  profile-only plugin reload (`reloaded=true`, `adapters_rewired=2`), and performed
+  scoped unserve/serve reconnect to bind the current task. Gateway PID **789541**
+  remained unchanged; default/idirs remained served and idirs Telegram connected.
+  Fresh successful announcement polls advanced **2→4→6** over18 seconds after
+  reconnect, repeated in the final verification window.
+- All **seven existing plugin SQLite tables/old-column values** matched before
+  and after reload, integrity `ok`; only nullable `source_intake.file_type` was
+  added. Terminal intake rows and sent notices remained exact. No active PDF
+  request remained to process at cutover. All installed-file and served-template
+  hashes matched. No live Telegram message, model call, article or PDF submission
+  was used as a test; actual human PDF receipt/publication remains unverified.
+- **Ten production EpiNews services running, eight health-checked services healthy,
+  zero final restarts.** Only UI was recreated. All **52 other running-container
+  ID/start/restart markers and configurations** matched before. Backend
+  `c326b11419a8…`, worker `51075299f508…`, Ghost `f602a80a6467…` remain unchanged.
+  **14 final origin/apex route checks passed**, in addition to the ten body checks.
+   Production operations did not start any Mac services; the normal Mac stack
+   remained stopped throughout, with isolated staging stopped after acceptance.
+- **Monitoring remains degraded**, not whole-system healthy: at
+  **2026-10-25T16:57:11.577463Z**, public overview was `stale`, partial,
+  `collection_failed`/`collection_unavailable`, reported canonical lag
+  **59,282.392951 seconds**; last successful collection
+  `2026-10-25T15:36:39.275629Z`. Source watch freshness was also unavailable.
+  Monitoring code/services were untouched; this rollout does not repair it.
+- Server source checkout was left untouched; final read-only inspection found
+  clean `dbb9c7f` (`docs: record image picker production rollout`, over `fc444d1`).
+  Runtime uses the approved payload saved under this backup. Git HEAD does not
+  describe this surgical deployment.
+   Local source, regression checks and deployment documentation remain uncommitted.
+
+Evidence includes `deployment-helper.py`, `pdf-checks.py`, `pdf-verify.py`,
+`installed-hashes.json`, `dependency.json`, `cancellation.json`,
+`native-installed.log`, `native-pdf-installed.log`, `pdfium-installed.log`,
+`proxy-final.log`, `live-proxy.json`, `reload.json`, `polls.json`, `routes.json`,
+`monitoring-{origin,public}.json`, `verification.json`, full private snapshots,
+payload, build recipe and `manifest.json`.
+All **72 manifest entries** matched on final verification; complete streaming reads
+also verified both profile and runtime gzip/tar archives.
+
+### Scoped repeat/rollback runbook
+
+For a repeat, inspect current served profile/control API and active queue first;
+park only seha-bot with native `request_unserve_profile`, retaining its
+`gateway.parked` marker. Take new complete profile/SQLite/runtime/proxy backups;
+identify pending PDFs by recorded type, and stop for exact identification if an
+old schema has active untyped attachments. Never infer PDFs from every document.
+Reject only known pending PDF identities and suppress their pending/sending
+notices without deleting history. A saved backend receipt requires a precise
+job hold procedure before resuming; do not treat SQLite rejection as stopping
+backend publication. This rollout found no such identities.
+
+Rollback code without restoring live databases: park seha-bot; copy `plugin-before/`
+back to its installed plugin directory, remove stale bytecode, and restore
+`deployed-print.compose.yml`. Resolve its UI image reference from
+`compose-before-private.json` and ensure it resolves to the retained exact
+`epinews-ui:before-pdf-8wly` image before recreating **only ui**, using all five
+explicit overlays/private env and `--no-deps --no-build --force-recreate --wait`.
+If reversing the dependency addition, use `uv pip uninstall --python` against
+the exact runtime above for **only pypdfium2**, which was absent before; do not
+restore a shared live venv wholesale. Serve only seha-bot, request profile-scoped
+`reload_gateway_plugins(..., profile_home=PROFILE)`, then scoped reconnect and
+require fresh polls/route/marker checks. Preserve all current SQLite/PG/MySQL
+data, additive columns and terminal identities. Never restart the shared gateway
+or restore the old profile database merely to roll back code. The saved helper
+contains the scoped code/UI rollback phases; inspect current image resolution
+before invoking them.
+
 ## Weekly print image picker — deployed 2026-10-25 (SehaRadar-cnxh)
 
 User authorized commit/push, production reconciliation/build and affected-only

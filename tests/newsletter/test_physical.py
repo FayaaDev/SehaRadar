@@ -11,7 +11,7 @@ from hashlib import sha256
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import httpx
@@ -30,7 +30,7 @@ from newsletter.services import ServiceError
 REAL_CLIENT = httpx.Client
 KEY = "a" * 24 + ":" + "b" * 64
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMuoAAAAASUVORK5CYII=")
-CHECKS = {"pages": 2, "overflow": False}
+CHECKS = {"pages": 2, "fits": True, "layout_errors": []}
 
 
 class CompositionTests(unittest.TestCase):
@@ -242,6 +242,53 @@ class PhysicalTransportTests(unittest.TestCase):
                 self.assertIn("no-store", caught.exception.headers["Cache-Control"])
                 self.assertEqual(len(requests), 1, "Upstream redirects must not be followed")
 
+    def test_overflow_pdf_is_preview_only_and_checks_are_explicit_and_bounded(self):
+        checks = {"pages": 2, "fits": False, "layout_errors": ["Text/image overflow; shorten or rearrange explicitly"]}
+        def response(value):
+            return httpx.Response(200, content=b"%PDF-preview", headers={"X-Print-Checks": json.dumps(value)})
+        with self.transport(lambda request: response(checks)):
+            self.assertEqual(physical.renderer("/render", {"html": "saved", "preview": True}), (b"%PDF-preview", checks))
+            with self.assertRaises(HTTPException) as caught:
+                physical.renderer("/render", {"html": "saved"})
+            self.assertEqual(caught.exception.status_code, 422)
+        for invalid in ({"pages": 2}, {**checks, "fits": "false"}, {**checks, "fits": True},
+                        {**checks, "layout_errors": "overflow"}, {**checks, "layout_errors": [None]},
+                        {**checks, "layout_errors": ["bad\r\nheader"]}, {**checks, "layout_errors": ["x" * 4096]}):
+            with self.subTest(checks=invalid), self.transport(lambda request: response(invalid)):
+                with self.assertRaises(HTTPException) as caught:
+                    physical.renderer("/render", {"html": "saved", "preview": True})
+                self.assertEqual(caught.exception.status_code, 503)
+
+    def test_diagnostic_preview_returns_pdf_without_freezing_and_checks_current_version(self):
+        db = MagicMock()
+        db.__enter__.return_value = db
+        current = {"current_version": 1}
+        saved = {"frozen_html": None}
+        prepared = {"html": "saved HTML", "template_version": physical.TEMPLATE_VERSION}
+        checks = {"fits": False, "layout_errors": ["overflow " * 100]}
+        with patch.object(physical, "connect", return_value=db), \
+             patch.object(physical, "issue", return_value={"id": 7}), \
+             patch.object(physical, "ghost_post"), \
+             patch.object(physical, "edition", return_value=current) as edition, \
+             patch.object(physical, "version_row", return_value=saved), \
+             patch.object(physical, "frozen_preview", return_value=prepared), \
+             patch.object(physical, "renderer", return_value=(b"%PDF-preview", checks)) as render:
+            response = physical.preview("a" * 24, physical.Preview(version=1))
+            self.assertEqual(response.body, b"%PDF-preview")
+            self.assertEqual(response.headers["X-EpiNews-Print-Fits"], "false")
+            self.assertEqual(len(response.headers["X-EpiNews-Print-Warning"]), 500)
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            render.assert_called_once_with("/render", {"html": "saved HTML", "preview": True})
+            self.assertFalse(any("UPDATE" in call.args[0] for call in db.execute.call_args_list))
+            with self.assertRaises(HTTPException) as caught:
+                physical.change("a" * 24, physical.Approve(action="approve", version=1))
+            self.assertEqual(caught.exception.status_code, 422)
+            self.assertFalse(any("UPDATE" in call.args[0] for call in db.execute.call_args_list))
+            edition.side_effect = [current, {"current_version": 2}]
+            with self.assertRaises(HTTPException) as caught:
+                physical.preview("a" * 24, physical.Preview(version=1))
+            self.assertEqual(caught.exception.status_code, 409)
+
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "TEST_DATABASE_URL required for PostgreSQL integration")
 class PhysicalSQLTests(unittest.TestCase):
@@ -298,6 +345,7 @@ class PhysicalSQLTests(unittest.TestCase):
         self.image_requests = []
         self.render_hook = None
         self.render_error = None
+        self.render_checks = deepcopy(CHECKS)
         self.ghost_error = None
         self.image_status = 200
         self.image_bytes = PNG
@@ -370,7 +418,7 @@ class PhysicalSQLTests(unittest.TestCase):
             hook()
         if self.render_error:
             raise self.render_error
-        return b"%PDF-1.7\n" + payload["html"].encode(), deepcopy(CHECKS)
+        return b"%PDF-1.7\n" + payload["html"].encode(), deepcopy(self.render_checks)
 
     def action(self, action, version, expected=200, **kwargs):
         response = self.client.post(self.path, headers=self.staff, json={"action": action, "version": version, **kwargs})
@@ -622,6 +670,26 @@ class PhysicalSQLTests(unittest.TestCase):
         first = self.version()
         self.action("approve", 1)
         self.assertEqual(self.version(), first)
+
+    def test_overflow_preview_does_not_freeze_approve_or_queue_export(self):
+        self.prepare()
+        before = self.version()
+        self.render_checks = {"pages": 2, "fits": False, "layout_errors": ["Text/image overflow; shorten or rearrange explicitly"]}
+        response = self.preview()
+        self.assertEqual(response.headers["X-EpiNews-Print-Fits"], "false")
+        self.assertIn("overflow", response.headers["X-EpiNews-Print-Warning"])
+        self.assertEqual(self.version(), before)
+        self.assertEqual(self.current()["status"], "idle")
+        self.action("approve", 1, expected=422)
+        self.action("export", 1, expected=422, replace=False)
+        self.assertFalse(physical.process_export())
+        self.assertEqual(self.render_calls[-1][1]["preview"], True)
+        self.render_checks = deepcopy(CHECKS)
+        response = self.preview()
+        self.assertEqual(response.headers["X-EpiNews-Print-Fits"], "true")
+        self.assertNotIn("X-EpiNews-Print-Warning", response.headers)
+        self.action("approve", 1)
+        self.assertIsNotNone(self.version()["approved_at"])
 
     def test_selected_images_are_loaded_once_and_embedded_in_frozen_preview(self):
         composition = self.selected_composition()

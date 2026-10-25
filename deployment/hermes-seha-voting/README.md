@@ -319,7 +319,16 @@ PDFs; Markdown/text and URL intake do not import it. Include
 `requirements.txt` alongside the plugin files when packaging an installation.
 This source implementation does not update the production plugin automatically.
 
-**Source/staging verified 2026-10-25 (`SehaRadar-h32o`), not deployed.** PDFium
+**Deployed 2026-10-25 (`SehaRadar-8wly`).** Native Hermes PDFium/plugin installation,
+profile-only reload/reconnect and production proxy boundaries passed; no live
+human PDF submission was used as a test. The exact source endpoint accepts
+**2 MiB request bodies**, covering the existing 100,000-character extracted-text
+allowance with JSON Unicode escaping. HTTP 413 is terminal with one too-large
+notice; transient failures retain automatic retries. Cutover found no pending
+source requests to cancel. See `deployment/FAYAALINK.md` for staging, runtime and
+rollback evidence.
+
+**Earlier source/staging verification (`SehaRadar-h32o`).** PDFium
 replaced the initial `pypdf` extractor after real Chrome-printed Arabic exposed
 reversed word order. `pypdf` remains a test-fixture dependency only. Final checks:
 132 focused plugin/PDF/monitoring tests (126 passed, six renderer-only skips),

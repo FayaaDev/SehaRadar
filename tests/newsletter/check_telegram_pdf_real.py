@@ -11,10 +11,10 @@ import os
 from pathlib import Path
 import sys
 
-PREFIX = 'epinews-smoke-pdf-20261025'
+PREFIX = os.environ.get('SMOKE_VOLUME_PREFIX')
 STATE = Path('/home/epinews/telegram-pdf-pdfium2-real.json')
 LEGACY_STATE = Path('/home/epinews/telegram-pdf-real.json')
-PLUGIN_HOME = '/home/epinews/pdfium2-plugin'
+PLUGIN_HOME = '/home/epinews/pdf-proxy-plugin'
 SOURCE = 'https://example.org/isolated-pdf/pdfium2-5.14.0'
 
 
@@ -61,7 +61,7 @@ def acceptance(mode):
     from test_hermes_voting import plugin, telegram_modules
     from test_telegram_pdf import pdf
 
-    assert os.environ.get('SMOKE_VOLUME_PREFIX') == PREFIX, 'Designated fresh PDF volumes only'
+    assert PREFIX in ('epinews-smoke-pdf-20261025', 'epinews-smoke-pdf-proxy-20261025'), 'Designated PDF volumes only'
     assert importlib.metadata.version('pypdfium2') == '5.14.0'
     assert importlib.metadata.version('pypdf') == '6.21.2'
     os.umask(0o077)
@@ -72,17 +72,16 @@ def acceptance(mode):
     plugin.CHAT_ID = -123456
     sent, calls, files = [], [], {}
 
-    class LocalAPI:
+    class LocalAPI(plugin.API):
+        def __init__(self):
+            super().__init__('http://localhost:19080', 'smoke-telegram-token')
+            # Isolated Compose HTTP transport; retain the real plugin serializer/opener.
+            self.origin = 'http://ui:8080'
+
         def request(self, method, path, payload=None):
             assert path.startswith('/api/telegram/fast-track')
             calls.append((method, path, payload))
-            response = httpx.request(method, 'http://backend:8000' + path, json=payload,
-                headers={'Authorization': 'Bearer smoke-telegram-token'}, timeout=30)
-            assert response.status_code == 200, f'{method} {path}: HTTP {response.status_code}'
-            return response.json()
-
-        async def __call__(self, method, path, payload=None):
-            return self.request(method, path, payload)
+            return super().request(method, path, payload)
 
     api = LocalAPI()
     voting = plugin.Voting(PLUGIN_HOME, 'http://localhost:19080', api, None, None)
@@ -136,6 +135,8 @@ def acceptance(mode):
         result = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted(Path('/app/newsletter').glob('*.py'))}
         result['plugin'] = hashlib.sha256(Path('/workspace/deployment/hermes-seha-voting/__init__.py').read_bytes()).hexdigest()
+        for name in ('nginx.conf', '19-ghost-origin.envsh'):
+            result[name] = hashlib.sha256((Path('/workspace/deployment') / name).read_bytes()).hexdigest()
         return result
 
     def fingerprint():
@@ -207,14 +208,16 @@ def acceptance(mode):
             assert initial['legacy_sqlite'] == previous['sqlite'], 'Prior plugin SQLite changed'
         # Allow resuming an interrupted check without deleting its evidence.
         allowed = {f'{base}/{name}' for base in (SOURCE, 'https://example.org/isolated-pdf')
-                   for name in ('pdf', 'md', 'txt', 'model-failure')}
+                   for name in ('pdf', 'pdf-large', 'md', 'txt', 'model-failure', 'arabic-boundary', 'nonbmp-boundary')}
         assert all(row['article_url'] in allowed for row in sql('SELECT article_url FROM newsletter_jobs')), 'Unrelated queue present'
         resuming = bool(sql("SELECT id FROM newsletter_jobs WHERE article_url=%s",
                             (SOURCE + '/model-failure',)))
         published, original = [], None
-        for message_id, suffix in ((1901, 'pdf'), (1902, 'md'), (1903, 'txt')):
-            url = f'{SOURCE}/{suffix}'
+        for message_id, suffix in ((1931, 'pdf'), (1902, 'md'), (1903, 'txt')):
+            url = f'{SOURCE}/' + ('pdf-large' if suffix == 'pdf' else suffix)
             text = ('SYNTHETIC SMOKE SOURCE. Selectable report for isolated acceptance. ' * 5)
+            if suffix == 'pdf':
+                text = 'SYNTHETIC SMOKE SOURCE. ' + 'a\\' * 49975
             raw = pdf(text, 'Second selectable page.') if suffix == 'pdf' else (
                 f'Source: {url}\nHeadline: Synthetic supplied report\n\n{text}').encode()
             message, update = submit(message_id, 'report.' + suffix, raw,
@@ -232,6 +235,12 @@ def acceptance(mode):
             assert text.rstrip() in saved['raw_content'] and saved['article_captured_at']
             if suffix == 'pdf':
                 assert saved['raw_content'] == text.rstrip() + '\n\nSecond selectable page.'
+                payload = {'bot_id': 123, 'telegram_chat_id': -123456, 'telegram_user_id': 456,
+                           'message_id': message_id, 'url': url, 'source_text': saved['raw_content']}
+                assert api.request('POST', '/api/telegram/fast-track?acquisition_version=1', payload)['job_id'] == job_id
+                assert len(json.dumps(payload).encode()) > 128 * 1024
+                print('PASS: real two-page PDF exact saved extraction; plugin JSON bytes:',
+                      len(json.dumps(payload).encode()), flush=True)
             with patch.object(worker, 'render_page', side_effect=AssertionError('Supplied PDF/text fetched')):
                 assert worker.process_one(job_id, fast_track_only=True) or saved['status'] == 'complete'
             current = item(message_id)
@@ -256,6 +265,23 @@ def acceptance(mode):
             published.append({'job_id': job_id, 'story_id': current['story_id']})
         print('PASS: PDF two-page extraction/reservation restart -> real API/saved text -> '
               'scoped worker -> three real public Ghost posts; md/txt regression; duplicate replay', flush=True)
+
+        boundaries = []
+        for message_id, suffix, text in ((1911, 'arabic-boundary', '\u0635' * 100000),
+                                         (1912, 'nonbmp-boundary', '\U00010400' * 100000)):
+            payload = {'bot_id': 123, 'telegram_chat_id': -123456, 'telegram_user_id': 456,
+                       'message_id': message_id, 'url': f'{SOURCE}/{suffix}', 'source_text': text}
+            size = len(json.dumps(payload).encode())
+            assert size > 128 * 1024
+            accepted = api.request('POST', '/api/telegram/fast-track?acquisition_version=1', payload)
+            saved = sql('SELECT * FROM newsletter_jobs WHERE id=%s', (accepted['job_id'],))[0]
+            assert saved['raw_content'] == text and saved['article_captured_at']
+            assert saved['status'] == 'pending'
+            assert not sql('SELECT id FROM newsletter_stories WHERE job_id=%s', (saved['id'],))
+            assert item(message_id)['job_id'] == saved['id']
+            boundaries.append({'message_id': message_id, 'job_id': saved['id'], 'json_bytes': size})
+        print('PASS: 100000-character Arabic/non-BMP proxy receipts, exact raw_content, '
+              'no worker/generation:', json.dumps(boundaries), flush=True)
 
         before = fingerprint()
         post_calls = sum(method == 'POST' for method, _, _ in calls)
@@ -304,7 +330,7 @@ def acceptance(mode):
         story_id = published[0]['story_id']
         for _ in range(5):
             publication.process_published_image(story_id)
-            post = next(post for post in posts() if post['url'] == item(1901)['publication_url'])
+            post = next(post for post in posts() if post['url'] == item(1931)['publication_url'])
             if post['feature_image']:
                 break
             time.sleep(1.1)
@@ -319,7 +345,7 @@ def acceptance(mode):
         if LEGACY_STATE.exists():
             assert fingerprint()['legacy_sqlite'] == json.loads(LEGACY_STATE.read_text())['checkpoint']['sqlite']
         state = json.loads(STATE.read_text()) if STATE.exists() else {}
-        state.update(published=published, checkpoint=fingerprint(),
+        state.update(published=published, boundaries=boundaries, checkpoint=fingerprint(),
                      source_sha256=source_hashes(), fixture_health=fixture_health)
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
         print('PASS: reply to original PDF -> real image receipt -> scoped Ghost image upload/association; '

@@ -134,6 +134,9 @@ function createBridge({authenticate, verified, Post, canEdit, origin, token, req
                 if (pdf.subarray(0, 5).toString() !== '%PDF-') return fail(res, 503, 'invalid_pdf');
                 res.set('Content-Type', 'application/pdf');
                 res.set('Content-Disposition', 'inline; filename="seharadar-preview.pdf"');
+                res.set('X-EpiNews-Print-Fits', response.headers.get('X-EpiNews-Print-Fits') === 'true' ? 'true' : 'false');
+                const warning = response.headers.get('X-EpiNews-Print-Warning');
+                if (warning && !warning.includes(token())) res.set('X-EpiNews-Print-Warning', warning.replace(/[^\x20-\x7e]/g, '').slice(0, 500));
                 return res.send(pdf);
             }
             if (!/^application\/json(?:;|$)/i.test(contentType)) { await response.body?.cancel(); return fail(res, 503, 'invalid_state'); }

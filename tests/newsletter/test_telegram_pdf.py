@@ -193,6 +193,47 @@ class TelegramPDFTests(unittest.IsolatedAsyncioTestCase):
         await self.tick()
         self.assertEqual(self.calls[0][2]["source_text"], "Health report")
 
+    async def test_source_413_is_terminal_preserving_payload_and_notice_history(self):
+        self.document()
+        await self.voting.source(self.update, self.context)
+        self.request.side_effect = ConnectionError("private")
+        await self.tick()
+        before = self.rows("source_intake")[0]
+        messages = self.rows("source_messages")
+        history = self.rows("source_replies")
+        self.assertEqual(before["state"], "pending")
+        self.assertEqual(before["source_text"], "Health report")
+        self.assertEqual(history[0]["phase"], "deferred")
+        payload = copy.deepcopy(self.request.call_args.args[2])
+
+        self.restart()
+        self.request.side_effect = plugin.BackendRejected(413)
+        await self.tick()
+        after = self.rows("source_intake")[0]
+        self.assertEqual(after["state"], "rejected")
+        for key in before.keys() - {"state", "retry_at"}:
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(self.request.call_args.args[2], payload)
+        self.assertEqual(self.rows("source_messages"), messages)
+        replies = self.rows("source_replies")
+        self.assertEqual(replies[:-1], [dict(row, retry_at=0) for row in history])
+        self.assertEqual(replies[-1]["phase"], "rejected")
+        self.assertEqual(replies[-1]["text"],
+                         "حجم طلب المصدر أكبر من الحد المسموح؛ توقّفت المحاولات. أرسل نصاً أقصر في رسالة جديدة.\n" + URL)
+        self.assertEqual(replies[-1]["state"], "sent")
+
+        self.message.caption = "#source https://example.org/replacement"
+        await self.voting.source(self.update, self.context)
+        self.restart()
+        await self.tick()
+        await self.tick()
+        self.assertEqual(self.request.await_count, 2)  # Transient retry, then terminal 413.
+        self.bot.get_file.assert_awaited_once()
+        self.assertEqual(self.bot.send_message.await_count, 2)  # Deferred and rejected, once each.
+        self.assertEqual(self.rows("source_replies"), [dict(row, retry_at=0) for row in replies])
+        self.assertEqual(self.rows("source_messages"), messages)
+        self.assertEqual(self.rows("source_intake")[0], dict(after, retry_at=0))
+
     async def test_legacy_intake_migrates_without_changing_text_document(self):
         self.attachment(b"Source: https://example.org/report\nHeadline: Health\nBody")
         await self.voting.source(self.update, self.context)

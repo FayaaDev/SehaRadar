@@ -41,6 +41,7 @@
 #epinews-print img { display: block; max-width: 100%; object-fit: contain; margin-block: 8px; }
 #epinews-print :is(button, input, textarea, select, summary, a):focus-visible { outline: 2px solid var(--blue, #0069d9); outline-offset: 3px; }
 #epinews-print [role=alert] { font-weight: 600; }
+#epinews-print .epinews-print-preview { display: block; box-sizing: border-box; width: 100%; height: 75vh; min-height: 360px; margin-block: 12px; border: 1px solid var(--lightgrey, #e5e5e5); }
 #epinews-print[hidden], #epinews-print [hidden] { display: none; }
 @media (max-width: 600px) {
     #epinews-print fieldset { padding: 8px; }

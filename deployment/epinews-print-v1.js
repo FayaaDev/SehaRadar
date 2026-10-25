@@ -31,8 +31,11 @@
     }
     function revokePreview(state) {
         clearTimeout(state.previewTimer);
+        state.previewFrame.hidden = true;
+        state.previewFrame.removeAttribute('src');
         if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
         state.previewUrl = null;
+        state.previewedVersion = null;
         state.previewLink.hidden = true;
         state.previewLink.removeAttribute('href');
     }
@@ -342,11 +345,16 @@
                 if (!active(state)) return;
                 revokePreview(state);
                 state.previewUrl = URL.createObjectURL(blob);
-                state.previewedVersion = payload.version;
+                const fits = response.headers.get('X-EpiNews-Print-Fits') === 'true';
+                state.previewedVersion = fits ? payload.version : null;
                 state.previewLink.href = state.previewUrl;
                 state.previewLink.hidden = false;
+                state.previewFrame.src = state.previewUrl;
+                state.previewFrame.hidden = false;
                 state.previewTimer = setTimeout(() => revokePreview(state), 10 * 60 * 1000);
-                message(state, 'المعاينة جاهزة ومحفوظة لهذه النسخة. راجع الوجهين ثم اعتمد النسخة. لتغيير محتواها، حرّر نسخة الطباعة واحفظ نسخة جديدة؛ تعديلات المصادر لا تغيّر المعاينة المحفوظة.');
+                const warning = (response.headers.get('X-EpiNews-Print-Warning') || '').slice(0, 500);
+                message(state, fits ? 'المعاينة جاهزة ومحفوظة لهذه النسخة. راجع الوجهين ثم اعتمد النسخة. لتغيير محتواها، حرّر نسخة الطباعة واحفظ نسخة جديدة؛ تعديلات المصادر لا تغيّر المعاينة المحفوظة.' :
+                    `هذه معاينة PDF فعلية، لكن المحتوى يتجاوز مساحة القالب أو يتداخل. اختصر النص أو أعد ترتيبه ثم احفظ وعاين مجددًا؛ هذه المعاينة لا تتيح الاعتماد.${warning ? ` ${warning}` : ''}`, !fits);
             } else {
                 const data = await response.json();
                 if (!active(state)) return;
@@ -398,7 +406,7 @@
             document.removeEventListener('pointerdown', trackPointer, true);
             if (active(state)) {
                 state.busy = false; controls(state); poll(state);
-                if (preview && state.previewUrl && !focusMoved) state.previewLink.focus({preventScroll: true});
+                if (preview && state.previewUrl && !focusMoved) state.previewLink.focus();
                 else if (focused?.isConnected && !focused.disabled && !focusMoved &&
                     (document.activeElement === document.body || document.activeElement === focused)) focused.focus({preventScroll: true});
             }
@@ -419,7 +427,9 @@
         editorFields.setAttribute('aria-label', 'محتوى نسخة الطباعة');
         const previewLink = node('a', 'فتح معاينة PDF في نافذة جديدة', 'gh-btn');
         previewLink.hidden = true; previewLink.target = '_blank'; previewLink.rel = 'noopener noreferrer';
-        const state = current = {id, panel, details, editor: editorFields, message: status, saved, exportStatus, previewLink,
+        const previewFrame = node('iframe', undefined, 'epinews-print-preview');
+        previewFrame.title = 'معاينة PDF الفعلية للوجهين'; previewFrame.hidden = true;
+        const state = current = {id, panel, details, editor: editorFields, message: status, saved, exportStatus, previewLink, previewFrame,
             data: null, draft: null, baseVersion: null, dirty: false, conflict: false, busy: false, removed: new Map()};
         for (const [action, title] of [['prepare', 'إعداد النسخة المطبوعة'], ['reload', 'إعادة تحميل الحالة المحفوظة']]) {
             const control = button(title, action);
@@ -446,9 +456,9 @@
             });
             finalActions.append(control);
         }
-        details.append(status, saved, actions, editorFields,
+        details.append(status, previewLink, previewFrame, saved, actions, editorFields,
             node('p', 'الحفظ لا يعني الاعتماد. يجب أن تنجح معاينة الوجهين قبل اعتماد هذه النسخة. تُثبّت أول معاينة ناجحة محتواها؛ تعديلات المصادر لا تغيّرها. لتحديث المحتوى، حرّر نسخة الطباعة واحفظ نسخة جديدة ثم عاينها واعتمدها. يبقى الملف السابق محفوظًا إذا فشل الاستبدال.'),
-            finalActions, previewLink, exportStatus);
+            finalActions, exportStatus);
         panel.append(details);
         for (const type of ['keydown', 'keypress', 'keyup', 'click']) panel.addEventListener(type, event => event.stopPropagation());
         details.addEventListener('toggle', () => { if (details.open && state.data && !state.busy) request(state); });

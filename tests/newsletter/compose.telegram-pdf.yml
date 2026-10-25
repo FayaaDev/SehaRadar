@@ -1,4 +1,4 @@
-# Standalone: SMOKE_VOLUME_PREFIX=epinews-smoke-pdf-20261025 docker compose
+# Standalone: SMOKE_VOLUME_PREFIX=epinews-smoke-pdf-proxy-20261025 docker compose
 # -p epinews-smoke -f tests/newsletter/compose.telegram-pdf.yml ...
 # Start only database ghost-db ghost backend fixture ui; keep worker Created.
 name: epinews-smoke
@@ -123,6 +123,11 @@ services:
       retries: 30
   ui:
     image: epinews-smoke-ui:latest
+    entrypoint: [/bin/sh, -c, '. /docker-entrypoint.d/19-ghost-origin.envsh; exec /docker-entrypoint.sh "$$@"', --]
+    command: [nginx, -g, 'daemon off;']
+    volumes:
+      - ../../deployment/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ../../deployment/19-ghost-origin.envsh:/docker-entrypoint.d/19-ghost-origin.envsh:ro
     environment:
       GHOST_PUBLIC_URL: http://localhost:19080
     ports: ["127.0.0.1:19080:8080"]

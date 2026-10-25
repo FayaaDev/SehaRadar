@@ -358,9 +358,19 @@ def renderer(path, payload):
                         or not isinstance(result.get("html"), str)):
                     raise ValueError
                 return result
-            checks = json.loads(response.headers.get("X-Print-Checks", "{}"))
-            if not data.startswith(b"%PDF-") or not checks:
+            raw_checks = response.headers.get("X-Print-Checks", "{}")
+            if len(raw_checks) > 4096:
                 raise ValueError
+            checks = json.loads(raw_checks)
+            if (not data.startswith(b"%PDF-") or not isinstance(checks, dict)
+                    or type(checks.get("fits")) is not bool
+                    or not isinstance(checks.get("layout_errors"), list)
+                    or any(not isinstance(error, str) or not error.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in error)
+                           for error in checks["layout_errors"])
+                    or checks["fits"] != (not checks["layout_errors"])):
+                raise ValueError
+            if not checks["fits"] and not payload.get("preview", False):
+                fail(422, "Print layout must fit before final export")
             return data, checks
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         fail(503, "Print renderer returned an invalid response or is unavailable")
@@ -491,10 +501,15 @@ def preview(ghost_id: GhostId, payload: Preview):
         saved = version_row(db, current)
         prepared = ({"html": saved["frozen_html"], "template_version": saved["template_version"]}
                     if saved["frozen_html"] else frozen_preview(saved))
-        pdf, checks = renderer("/render", {"html": prepared["html"]})
+        pdf, checks = renderer("/render", {"html": prepared["html"], "preview": True})
         with db.transaction():
             db.execute("SELECT pg_advisory_xact_lock(710311,%s::integer)", (row["id"],))
             expected(edition(db, row["id"], lock=True), payload.version)
+            if not checks["fits"]:
+                return Response(pdf, media_type="application/pdf", headers={**PRIVATE,
+                    "Content-Disposition": 'inline; filename="seharadar-preview.pdf"',
+                    "X-EpiNews-Print-Fits": "false",
+                    "X-EpiNews-Print-Warning": "; ".join(checks["layout_errors"])[:500]})
             # Concurrent approval wins; it must keep the exact HTML the editor approved.
             updated = db.execute("""UPDATE newsletter_print_versions SET frozen_html=%s,html_sha256=%s,
                 template_version=%s,preview_checks=%s WHERE digest_id=%s AND version=%s AND frozen_html IS NULL
@@ -505,6 +520,7 @@ def preview(ghost_id: GhostId, payload: Preview):
                 if frozen["frozen_html"] != prepared["html"]:
                     fail(409, "Another preview was frozen concurrently; reload the saved preview")
         return Response(pdf, media_type="application/pdf", headers={**PRIVATE,
+            "X-EpiNews-Print-Fits": "true",
             "Content-Disposition": 'inline; filename="seharadar-preview.pdf"'})
 
 

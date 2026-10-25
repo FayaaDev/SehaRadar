@@ -2,6 +2,7 @@
 
 compose(composition, images) returns self-contained HTML; render(html) returns
 (PDF bytes, checks). Rendering uses only frozen HTML, never current assets/copy.
+render(html, preview=True) permits layout overflow with fits/layout_errors checks.
 Validation failures are ValueError; HTTP errors never include browser diagnostics.
 """
 
@@ -32,6 +33,8 @@ KNOWLEDGE = {"number": "رقم يهمك", "study": "دراسة على الماش
              "seasonal": "نصيحة موسمية", "history": "في مثل هذا الأسبوع"}
 # ponytail: one render per service; scale independent service instances if needed.
 WORK_LOCK = threading.Lock()
+LAYOUT_ERRORS = {'Slot outside 14mm safe area', 'Text/image overflow; shorten or rearrange explicitly',
+                 'Overlapping editorial slots', 'Overlapping text/image ink'}
 
 
 def object_fields(value, fields):
@@ -357,15 +360,17 @@ GEOMETRY = r"""() => {
 }"""
 
 
-def validate_pdf(raw):
+def validate_pdf(raw, *, preview=False):
     import fitz
     try:
         pdf = fitz.open(stream=raw, filetype='pdf')
     except Exception:
         raise ValueError("Invalid PDF output") from None
+    errors = set()
     with pdf:
+        pages = len(pdf)
         if len(pdf) != 2:
-            raise ValueError("PDF must contain exactly two pages")
+            errors.add("PDF must contain exactly two pages")
         if pdf.embfile_count() or pdf.get_toc() or pdf.is_form_pdf:
             raise ValueError("PDF digital features forbidden")
         fonts = set()
@@ -378,7 +383,7 @@ def validate_pdf(raw):
                 raise ValueError("PDF selectable text missing")
             for word in page.get_text('words'):
                 if word[0] < 13.5*72/25.4 or word[1] < 13.5*72/25.4 or word[2] > (279-13.5)*72/25.4 or word[3] > (432-13.5)*72/25.4:
-                    raise ValueError("PDF text outside safe area")
+                    errors.add("PDF text outside safe area")
             for font in page.get_fonts(full=True):
                 name, _, kind, data = pdf.extract_font(font[0])
                 if kind == 'Type3':
@@ -401,10 +406,13 @@ def validate_pdf(raw):
         for xref in range(1, pdf.xref_length()):
             if re.search(r'/(?:JavaScript|JS|OpenAction|AA|Launch|RichMedia|Movie|Sound|EmbeddedFiles)\b', pdf.xref_object(xref)):
                 raise ValueError("PDF digital features forbidden")
-    return {'pages': 2, 'paper_mm': [279, 432], 'safe_margin_mm': 14, 'fonts_embedded': True, 'digital_features': False}
+    if errors and not preview:
+        raise ValueError('; '.join(sorted(errors)))
+    return {'pages': pages, 'paper_mm': [279, 432], 'safe_margin_mm': 14, 'fonts_embedded': True,
+            'digital_features': False, 'fits': not errors, 'layout_errors': sorted(errors)}
 
 
-def render_document(markup):
+def render_document(markup, *, preview=False):
     """Worker entry: no network, page scripts, current templates, or current assets."""
     validate_html(markup)
     from playwright.sync_api import sync_playwright
@@ -436,7 +444,7 @@ def render_document(markup):
             except Exception:
                 raise ValueError("Embedded font/image failed to load") from None
             report = page.evaluate(GEOMETRY)
-            if report['errors']:
+            if report['errors'] and (not preview or set(report['errors']) - LAYOUT_ERRORS):
                 raise ValueError('; '.join(report['errors'])[:240])
             # Verify the fonts actually shaping text, not merely loaded font faces.
             cdp = context.new_cdp_session(page)
@@ -453,19 +461,20 @@ def render_document(markup):
                            scale=1, tagged=False, outline=False)
             if blocked:
                 raise ValueError("Network resources forbidden")
-            checks = validate_pdf(raw)
-            checks.update(template_version=VERSION, images=report['images'])
+            checks = validate_pdf(raw, preview=preview)
+            errors = sorted(set(checks['layout_errors']) | set(report['errors']))
+            checks.update(template_version=VERSION, images=report['images'], fits=not errors, layout_errors=errors)
             return raw, checks
         finally:
             browser.close()
 
 
-def render(markup):
+def render(markup, *, preview=False):
     """Hard wall-clock deadline includes browser startup, checks and PDF export."""
     if not isinstance(markup, str) or not markup or len(markup.encode('utf-8')) > MAX_REQUEST:
         raise ValueError("Invalid or oversized HTML")
     env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'PYTHONPATH', 'CHROME_BIN', 'SYSTEMROOT')}
-    with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--render-worker'],
+    with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--render-worker', *(['--preview'] if preview else [])],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           start_new_session=True, env=env) as child:
         try:
@@ -547,8 +556,11 @@ class Handler(BaseHTTPRequestHandler):
                 object_fields(payload, ('composition', 'images'))
                 self.reply(200, {'html': compose(payload['composition'], payload['images']), 'template_version': VERSION})
             else:
-                object_fields(payload, ('html',))
-                pdf, checks = render(payload['html'])
+                object_fields(payload, ('html', 'preview') if isinstance(payload, dict) and 'preview' in payload else ('html',))
+                preview = payload.get('preview', False)
+                if type(preview) is not bool:
+                    raise ValueError("Preview must be a Boolean")
+                pdf, checks = render(payload['html'], preview=preview)
                 self.reply(200, pdf, 'application/pdf', checks)
         except ValueError as exc:
             self.reply(422, {'error': str(exc)[:240]})
@@ -609,10 +621,10 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--render-worker']:
+    if sys.argv[1:] in (['--render-worker'], ['--render-worker', '--preview']):
         try:
             markup = sys.stdin.buffer.read(MAX_REQUEST + 1).decode('utf-8')
-            pdf, checks = render_document(markup)
+            pdf, checks = render_document(markup, preview='--preview' in sys.argv[1:])
             result = {'pdf': base64.b64encode(pdf).decode('ascii'), 'checks': checks}
         except ValueError as exc:
             result = {'error': str(exc)[:240]}
