@@ -10,7 +10,7 @@ COPY --from=dependencies /install /usr/local
 RUN useradd --uid 10001 --create-home epinews \
     && mkdir -p /data/editorial-memory /var/lib/epinews-monitor /var/log/epinews-monitor \
     && chown epinews:epinews /data/editorial-memory /var/lib/epinews-monitor /var/log/epinews-monitor
-COPY backend/newsletter/ ./newsletter/
+COPY --chmod=644 backend/newsletter/ ./newsletter/
 USER epinews
 EXPOSE 8000
 CMD ["uvicorn", "newsletter.app:app", "--host", "0.0.0.0", "--port", "8000"]
