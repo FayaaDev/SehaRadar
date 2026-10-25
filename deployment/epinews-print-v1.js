@@ -234,6 +234,28 @@
         articles.append(node('p', 'لا يُدرج أي خبر أو صورة تلقائيًا. ترتيب الأخبار المختارة محفوظ؛ اختر موضع كل خبر.'));
         const byId = new Map(state.data.candidates.map(item => [item.id, item]));
         for (const item of draft.articles) if (!byId.has(item.id)) byId.set(item.id, {...item, images: []});
+        const imageArticles = draft.articles.map(article => ({article,
+            first: byId.get(article.id).images.find(item => safeImage(item.url))
+        })).filter(item => item.article.image_url || item.first);
+        const imageLabel = node('label', undefined, 'epinews-print-choice');
+        const allImages = node('input');
+        allImages.type = 'checkbox';
+        allImages.name = 'select-all-images';
+        allImages.dataset.focus = 'select-all-images';
+        const selectedImages = imageArticles.filter(item => item.article.image_url).length;
+        allImages.disabled = !imageArticles.length;
+        allImages.checked = imageArticles.length > 0 && selectedImages === imageArticles.length;
+        allImages.indeterminate = selectedImages > 0 && selectedImages < imageArticles.length;
+        allImages.addEventListener('change', () => {
+            for (const {article, first} of imageArticles) {
+                if (!allImages.checked) Object.assign(article, {image_url: '', image_alt: '', caption: ''});
+                else if (!article.image_url) Object.assign(article, {image_url: first.url, image_alt: first.alt, caption: first.caption});
+            }
+            markDirty(state);
+            editor(state, 'select-all-images');
+        });
+        imageLabel.append(allImages, node('span', 'تحديد جميع الصور'));
+        articles.append(imageLabel);
         const ordered = [...draft.articles.map(item => byId.get(item.id)), ...state.data.candidates.filter(item => !draft.articles.some(article => article.id === item.id))];
         if (!ordered.length) articles.append(node('p', 'لا توجد أخبار مرشحة في هذا العدد. يمكنك تحرير الافتتاحية والأقسام المساندة.'));
         ordered.forEach(candidate => candidateCard(state, articles, candidate));

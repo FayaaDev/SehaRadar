@@ -300,16 +300,21 @@ async function checkEditor() {
     context.fetch = async () => new Response(JSON.stringify(unselected));
     await context.api.request(state, null, false, true);
     assert.equal(state.draft.articles.length, 0, 'No article selection on prepare/load');
+    const allImages = () => descendants(state.editor).find(element => element.name === 'select-all-images');
+    assert.equal(allImages().disabled, true, 'Bulk images disabled without included articles');
     let checkbox = descendants(state.editor).find(element => element.name === 'include-12');
     assert.equal(checkbox.checked, false);
     checkbox.checked = true; checkbox.handlers.change();
     assert.equal(state.draft.articles.length, 1); assert.equal(state.draft.articles[0].image_url, '');
+    assert.equal(allImages().disabled, false);
+    assert.equal(allImages().checked, false);
     assert.equal(state.draft.articles[0].slot, '', 'No implicit image or placement');
     const placement = descendants(state.editor).find(element => element.name === 'slot-12');
     placement.value = 'back-main'; placement.handlers.change();
     const images = descendants(state.editor).find(element => element.name === 'image-12');
     images.value = original.candidates[0].images[0].url; images.handlers.change();
     assert.equal(state.draft.articles[0].image_url, images.value);
+    assert.equal(allImages().checked, true, 'Individual selection updates bulk checkbox');
     const headline = descendants(state.editor).find(element => element.name === 'headline' && element.value === 'عنوان');
     headline.value = 'عنوان محرّر'; headline.handlers.input();
     let sent;
@@ -358,6 +363,43 @@ async function checkEditor() {
         context.api.controls(state); assert.equal(add.disabled, true, 'Other input/control refreshes retain the list limit');
         find(`remove-${key}-0`).handlers.click(); assert.equal(find(`add-${key}`).disabled, false);
     }
+    const bulkComposition = structuredClone(composition);
+    bulkComposition.articles = [12, 13, 14, 15].map(articleId => ({...composition.articles[0], id: articleId,
+        image_url: articleId === 12 ? '/custom.jpg' : '', image_alt: articleId === 12 ? 'وصف محرّر' : '', caption: articleId === 12 ? 'تعليق محرّر' : ''}));
+    const bulkCandidates = [12, 13, 14, 16].map(articleId => ({...original.candidates[0], id: articleId,
+        images: articleId === 14 ? [] : [{url: 'javascript:alert(1)'},
+            {url: `/first-${articleId}.jpg`, alt: 'وصف أول', caption: 'تعليق أول'}, {url: '/second.jpg', alt: 'ثانٍ', caption: 'ثانٍ'}]}));
+    const bulkState = {...original, composition: bulkComposition, candidates: bulkCandidates};
+    context.fetch = async () => new Response(JSON.stringify(bulkState));
+    await context.api.request(state, null, false, true);
+    assert.equal(allImages().indeterminate, true);
+    state.previewUrl = 'blob:bulk-preview';
+    allImages().checked = true; allImages().handlers.change();
+    assert.equal(state.dirty, true);
+    assert(revoked.includes('blob:bulk-preview'), 'Bulk changes invalidate the previous preview');
+    assert.equal(allImages().checked, true); assert.equal(allImages().indeterminate, false);
+    assert.equal(state.draft.articles[0].image_url, '/custom.jpg');
+    assert.equal(state.draft.articles[0].image_alt, 'وصف محرّر');
+    assert.equal(state.draft.articles[0].caption, 'تعليق محرّر');
+    assert.equal(state.draft.articles[1].image_url, '/first-13.jpg', 'First safe available image selected');
+    assert.equal(state.draft.articles[1].image_alt, 'وصف أول');
+    assert.equal(state.draft.articles[1].caption, 'تعليق أول');
+    assert.equal(state.draft.articles[2].image_url, '', 'No-image candidates skipped');
+    assert.equal(state.draft.articles[3].image_url, '', 'Missing candidates skipped');
+    assert.equal(state.draft.articles.length, 4, 'Excluded articles stay excluded');
+    const bulkBefore = JSON.stringify(state.draft);
+    allImages().handlers.change();
+    assert.equal(JSON.stringify(state.draft), bulkBefore, 'Repeated bulk selection preserves choices');
+    context.fetch = async (url, options) => new Response(JSON.stringify({...bulkState, version: 2, composition: JSON.parse(options.body).composition}));
+    await context.api.request(state, {action: 'save', version: 1, composition: state.draft});
+    assert.equal(state.dirty, false); assert.equal(allImages().checked, true);
+    assert.equal(JSON.stringify(state.draft), bulkBefore, 'Bulk selection survives save and response reload');
+    const bulkIndividual = descendants(state.editor).find(element => element.name === 'image-13');
+    bulkIndividual.value = ''; bulkIndividual.handlers.change();
+    assert.equal(allImages().checked, false); assert.equal(allImages().indeterminate, true);
+    allImages().checked = false; allImages().handlers.change();
+    assert(state.draft.articles.every(article => !article.image_url && !article.image_alt && !article.caption), 'Unchecking clears included image fields');
+    assert.equal(allImages().checked, false); assert.equal(allImages().indeterminate, false);
     // Exercise the actual prepare button, including initial version zero and destructive refresh confirmation.
     let prepareCalls = [], confirmations = 0, confirm = true;
     context.window.confirm = () => { confirmations++; return confirm; };
