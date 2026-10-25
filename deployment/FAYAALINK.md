@@ -1,5 +1,55 @@
 # EpiNews on FayaaLink
 
+## Weekly print image picker — deployed 2026-10-25 (SehaRadar-cnxh)
+
+User authorized commit/push, production reconciliation/build and affected-only
+recreation, then waived stop-on-Git-failure. `7f90f26` (`imagepicker`) adds
+«تحديد جميع الصور»: select the first safe available image for each included
+article without replacing existing choices; uncheck clears included images.
+Empty/mixed states and individual selection changes update the native checkbox.
+
+Remaining local Telegram PDF changes were separately committed/pushed as
+`6b66bca`. They remain **source/staging only**: the native Hermes plugin and its
+PDF dependency were not installed or reloaded. Review identified an unresolved
+128-KiB proxy request boundary for large supplied-text payloads; this build is not
+PDF production acceptance. The focused offline Docker plugin/PDF suite passed
+110 tests; the image-picker bridge/DOM/installer checks passed with Bun 1.3.14.
+
+The server's existing `prodchanges` commit was already mid-rebase onto `6b66bca`.
+Conflict review retained upstream feature/dictionary/monitoring implementations
+over stale server copies, preserving the genuine incident report `502.md` in
+rebased/pushed `fc444d1493c1db2335e3847db46bf296af566211`. Both checkouts aligned
+with `origin/main`, clean. This supersedes the historical dirty `ed1f25d` Git
+metadata statements below, not the earlier runtime/deployment evidence.
+
+Production Compose build passed with **all five deployed files** below; backend,
+browser, ChangeDetection, Ghost, physical-renderer and UI images were built.
+Worker/monitor profiles were not built or recreated. The surgical Ghost recipe
+`/srv/docker/epinews/print-fix-338a0fb/Dockerfile.ghost` initially copied only the
+weekly-post template; it now also copies `deployment/epinews-print-v1.js` to
+`/opt/epinews-print-v1.js`. Ghost-only rebuild and `up -d --no-deps --no-build
+--force-recreate --wait ghost` passed using the same five Compose files.
+
+Only **Ghost** was recreated: image
+`sha256:f602a80a6467d2bf39596dfde1a561756a9bae1976fa5505e0f0208e12efaa88`,
+healthy/zero restarts. Environment values, command, entrypoint, healthcheck and
+mounts matched; 52 other running container IDs/images/start/restart markers were
+preserved. Ten origin/apex HTTP checks passed: health, news, latest weekly, Ghost
+Admin and the versioned asset. Both Admin pages reference `5dc339112f84`; both
+served assets and the installed asset match SHA-256
+`30cfb8a65cc21d51933849a8f853ca42c23a23841e92e7e0d7bf299d076d3c09`.
+No live editorial selection/save, PDF export, plugin reload or model/Telegram
+submission was performed. Monitoring freshness was not reassessed; these checks
+do not establish entire-system health.
+
+Protected evidence/rollback: `/srv/backups/epinews-reconcile-20261025T124448Z/`
+contains the pre-rebase repository bundle/conflict state, original Ghost build
+recipe/Compose files, build logs/results and final route/runtime verification.
+Prior Ghost image is retained as `epinews-build-backup:ghost-20261025-124448`.
+Rollback restores `Dockerfile.ghost.before` to the surgical recipe, retags that
+saved image to `epinews-ghost:print-fix-338a0fb`, then recreates **only Ghost** with
+all five overlays. Retain live databases, content, monitoring spool and receipts.
+
 ## Physical Weekly — deployed 2026-10-24, monitoring degraded (SehaRadar-0tp.11)
 
 User authorized commit, push and production deployment, explicitly skipping
