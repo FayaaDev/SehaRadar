@@ -1,0 +1,148 @@
+# Standalone: SMOKE_VOLUME_PREFIX=epinews-smoke-pdf-20261025 docker compose
+# -p epinews-smoke -f tests/newsletter/compose.telegram-pdf.yml ...
+# Start only database ghost-db ghost backend fixture ui; keep worker Created.
+name: epinews-smoke
+x-app: &app
+  image: epinews-smoke-telegram-pdf:local
+  build:
+    context: ../..
+    dockerfile_inline: |
+      FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS dependencies
+      COPY deployment/hermes-seha-voting/requirements.txt /requirements.txt
+      RUN uv pip install --target /pdf-python --no-cache -r /requirements.txt pypdf==6.21.2
+      FROM epinews-smoke-backend:local
+      COPY --from=dependencies /pdf-python /pdf-python
+  environment:
+    SMOKE_VOLUME_PREFIX: ${SMOKE_VOLUME_PREFIX:?Set a fresh smoke evidence prefix}
+    DATABASE_URL: postgresql://epinews:smoke-postgres@database:5432/epinews
+    APP_TOKEN: smoke-token
+    CHANGEDETECTION_API_KEY: smoke-cd-key
+    EPINEWS_REQUIRE_AUTH: "true"
+    EPINEWS_TELEGRAM_FEEDBACK_TOKEN: smoke-telegram-token
+    EPINEWS_TELEGRAM_CHAT_ID: "-123456"
+    GHOST_API_URL: http://ghost:2368
+    GHOST_PUBLIC_URL: http://localhost:19080
+    GHOST_ADMIN_API_KEY: ""
+    GHOST_PUBLISHING_ENABLED: "false"
+    EPINEWS_GHOST_ONLY: "true"
+    EPINEWS_REQUIRE_APPROVAL: "true"
+    LLM_BASE_URL: http://fixture:8090/v1
+    LLM_API_KEY: smoke-model-key
+    LLM_MODEL: synthetic-smoke
+    IMAGE_API_KEY: ""
+    BUFFER_PUBLISHING_ENABLED: "false"
+    TYPESAFE_ENABLED: "false"
+    ASSESSMENT_ENABLED: "false"
+    NEWSLETTER_WEEKDAY: ""
+    PYTHONPATH: /app:/workspace/tests/newsletter:/pdf-python
+    PYTHONDONTWRITEBYTECODE: "1"
+  volumes:
+    - ../../backend/newsletter:/app/newsletter:ro
+    - ../../deployment:/workspace/deployment:ro
+    - .:/workspace/tests/newsletter:ro
+    - smoke_state:/home/epinews
+  restart: "no"
+services:
+  database:
+    image: postgres:16.10-alpine
+    environment:
+      POSTGRES_USER: epinews
+      POSTGRES_DB: epinews
+      POSTGRES_PASSWORD: smoke-postgres
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U epinews -d epinews"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  ghost-db:
+    image: mysql:8.4.8
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: smoke-mysql
+      MYSQL_ROOT_PASSWORD: smoke-mysql-root
+    volumes: [ghost_mysql:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u ghost ghost -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  ghost:
+    image: epinews-smoke-ghost:local
+    entrypoint: [/bin/sh, /opt/smoke-branding/entrypoint.sh]
+    command: [node, current/index.js]
+    environment:
+      NODE_ENV: production
+      url: http://localhost:19080
+      database__client: mysql
+      database__connection__host: ghost-db
+      database__connection__user: ghost
+      database__connection__password: smoke-mysql
+      database__connection__database: ghost
+      security__staffDeviceVerification: "false"
+      logging__level: warn
+      mail__transport: SMTP
+      mail__options__host: 127.0.0.1
+      APP_TOKEN: smoke-token
+    volumes:
+      - ghost_content:/var/lib/ghost/content
+      - ../../deployment/smoke-branding:/opt/smoke-branding:ro
+      - ../../docs/brand:/opt/smoke-brand-assets:ro
+      - ../../deployment/weekly-access-v1.cjs:/opt/weekly-access-v1.cjs:ro
+      - ../../deployment/feedback-bridge-v1.cjs:/opt/epinews-feedback-bridge-v1.cjs:ro
+      - ../../deployment/epinews-feedback-v1.js:/opt/epinews-feedback-v1.js:ro
+      - ../../deployment/epinews-feedback-v1.css:/opt/epinews-feedback-v1.css:ro
+    depends_on:
+      ghost-db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "require('http').get('http://localhost:2368/ghost/api/admin/site/',{headers:{Host:'localhost:19080'}},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  backend:
+    <<: *app
+    command: [python, -m, uvicorn, newsletter.app:app, --host, 0.0.0.0, --port, "8000"]
+    depends_on:
+      database: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=5)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  worker:
+    <<: *app
+    command: [python, -m, newsletter.worker]
+  fixture:
+    <<: *app
+    command: [python, /workspace/tests/newsletter/check_telegram_pdf_real.py, fixture]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8090/health',timeout=5)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  ui:
+    image: epinews-smoke-ui:latest
+    environment:
+      GHOST_PUBLIC_URL: http://localhost:19080
+    ports: ["127.0.0.1:19080:8080"]
+    depends_on:
+      backend: {condition: service_healthy}
+      ghost: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/health]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+networks:
+  default:
+    internal: true
+volumes:
+  database:
+    name: ${SMOKE_VOLUME_PREFIX}_database
+  ghost_mysql:
+    name: ${SMOKE_VOLUME_PREFIX}_ghost_mysql
+  ghost_content:
+    name: ${SMOKE_VOLUME_PREFIX}_ghost_content
+  smoke_state:
+    name: ${SMOKE_VOLUME_PREFIX}_smoke_state

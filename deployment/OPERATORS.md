@@ -498,6 +498,17 @@ jobs. Plugin protocol details live in `deployment/hermes-seha-voting/README.md`.
 
 ### Intake and authority
 
+**PDF addition — source/staging verified 2026-10-25, not deployed:** `.pdf` joins
+the existing Markdown/text attachment lane. Send a new selectable-text PDF with
+caption `#source https://original-source-url` (exactly one URL); at most 10 MiB
+and 100000 extracted characters, with readable text on every page. PDFium preserves
+printed Arabic reading order. Scanned/empty/encrypted files are rejected; no OCR.
+Extraction uses the existing supplied-text API and publishing policy, including
+the generator's existing 40000-character input ceiling. Reply images also recognize
+the original PDF message. Install the plugin's pinned `requirements.txt` into the
+Hermes interpreter before rollout. Protocol, dependency command, Docker acceptance
+and persistence evidence: `deployment/hermes-seha-voting/README.md`.
+
 Send a **new** group message or media caption, for example:
 
 ```text

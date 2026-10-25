@@ -2,7 +2,7 @@
 import asyncio
 import base64
 import hashlib
-from contextlib import suppress
+from contextlib import closing, suppress
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.client import IncompleteRead
@@ -17,6 +17,7 @@ from runpy import run_path
 import secrets
 import sqlite3
 import subprocess
+from threading import Lock
 import time
 import unicodedata
 from urllib.error import HTTPError, URLError
@@ -44,9 +45,12 @@ ANNOUNCEMENT_WARNING = "Seha draft announcement deferred; delivery state preserv
 SOURCE_PATTERN = r"(?<![\w#])#source(?!\w)"
 SOURCE_WARNING = "Seha source intake/results deferred; durable state preserved."
 SOURCE_FILE_BYTES = 400000
+PDF_FILE_BYTES = 10 * 1024 * 1024
+PDF_LOCK = Lock()
 IMAGE_FILE_BYTES = 10 * 1024 * 1024
 IMAGE_FILE_ERROR = "تعذّر قبول الصورة: أرسل JPEG أو PNG أو WebP بحد أقصى 10 ميبيبايت رداً على ملف المصدر الأصلي."
 SOURCE_FILE_ERROR = "تعذّر قبول الملف: أرسل ملف .md أو .txt بترميز UTF-8، بحد أقصى 400000 بايت و100000 حرف، مع Source: ورابط HTTP(S) ونص مقال غير فارغ."
+PDF_FILE_ERROR = "تعذّر قبول PDF: أرسل ملفاً غير مشفّر بنص قابل للاستخراج في جميع الصفحات، بحد أقصى 10 ميبيبايت و100000 حرف، مع #source ورابط المصدر الوحيد في تعليق الملف. الملفات الممسوحة ضوئياً غير مدعومة."
 SOURCE_PHASES = ("acquisition", "acquisition_retry", "acquisition_failed", "generation", "publishing", "published")
 SOURCE_FAILURES = {
     "access_restricted": "الموقع يقيّد الوصول إلى المقال.",
@@ -208,6 +212,10 @@ class ImageFile(SourceFile):
     limit = IMAGE_FILE_BYTES
 
 
+class PDFFile(SourceFile):
+    limit = PDF_FILE_BYTES
+
+
 def image_type(data):
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -227,7 +235,7 @@ def image_reply(message):
         or Path(getattr(image, "file_name", None) or "").suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")))
     return (reply is not None and positive(reply.message_id) and document is not None
             and isinstance(document.file_name, str)
-            and Path(document.file_name).suffix.lower() in (".md", ".txt")
+            and Path(document.file_name).suffix.lower() in (".md", ".txt", ".pdf")
             and source_urls(reply) is not None
             and bool(media))
 
@@ -253,6 +261,33 @@ def source_document(raw):
     if title is not None and (len(title) > 500 or not any(c.isalnum() for c in title)):
         raise ValueError("Invalid source title")
     return urls[0], text, title
+
+
+def pdf_document(raw, url):
+    import pypdfium2 as pdfium
+
+    source_url(url)
+    if not raw.startswith(b"%PDF-") or len(raw) > PDF_FILE_BYTES:
+        raise ValueError("Invalid PDF")
+    try:
+        # PDFium is not thread-safe. ponytail: serialize extraction; use processes if throughput requires it.
+        with PDF_LOCK, pdfium.PdfDocument(raw) as document:
+            if pdfium.raw.FPDF_GetSecurityHandlerRevision(document) != -1 or not len(document):
+                raise ValueError("Encrypted or empty PDF")
+            pages, length = [], 0
+            # ponytail: text-only pages; add OCR if scanned documents become required.
+            for index in range(len(document)):
+                with closing(document[index]) as page, closing(page.get_textpage()) as textpage:
+                    if textpage.count_chars() > 100000:
+                        raise ValueError("Oversized PDF text")
+                    text = textpage.get_text_range(errors="strict").replace("\r\n", "\n").strip()
+                length += len(text) + (2 if pages else 0)
+                if length > 100000 or "\0" in text or not any(c.isalnum() for c in text):
+                    raise ValueError("Unreadable or oversized PDF text")
+                pages.append(text)
+    except pdfium.PdfiumError as exc:
+        raise ValueError("Invalid PDF") from exc
+    return url, "\n\n".join(pages), None
 
 
 def source_result(item):
@@ -538,7 +573,7 @@ class Voting:
                        "url TEXT, phase TEXT, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', "
                         "retry_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (bot,chat,message,url,phase))")
             columns = {row[1] for row in db.execute("PRAGMA table_info(source_intake)")}
-            for column in ("file_id", "source_text", "source_title"):
+            for column in ("file_id", "source_text", "source_title", "file_type"):
                 if column not in columns:
                     db.execute("ALTER TABLE source_intake ADD COLUMN " + column + " TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS image_intake (bot INTEGER, chat INTEGER, message INTEGER, "
@@ -567,18 +602,27 @@ class Voting:
                 return
             document = getattr(message, "document", None)
             if document is not None:
+                suffix = Path(document.file_name).suffix.lower() if isinstance(document.file_name, str) else ""
+                pdf = suffix == ".pdf"
+                url = urls[0] if pdf and len(urls) == 1 else ""
                 valid = (isinstance(document.file_name, str)
-                         and Path(document.file_name).suffix.lower() in (".md", ".txt")
-                         and type(document.file_size) is int and 0 < document.file_size <= SOURCE_FILE_BYTES
+                         and suffix in (".md", ".txt", ".pdf")
+                         and type(document.file_size) is int
+                         and 0 < document.file_size <= (PDF_FILE_BYTES if pdf else SOURCE_FILE_BYTES)
                          and isinstance(document.file_id, str) and bool(document.file_id))
-                row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": ""}
-                db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state,file_id) "
-                           "VALUES (?,?,?,?,?,?,?)", (context.bot.id, CHAT_ID, message.message_id, "",
-                           update.effective_user.id, "downloading" if valid else "rejected",
-                           document.file_id if valid else None))
+                if pdf:
+                    try:
+                        source_url(url)
+                    except ValueError:
+                        valid = False
+                row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": url}
+                db.execute("INSERT INTO source_intake (bot,chat,message,url,actor,state,file_id,file_type) "
+                           "VALUES (?,?,?,?,?,?,?,?)", (context.bot.id, CHAT_ID, message.message_id, url,
+                            update.effective_user.id, "downloading" if valid else "rejected",
+                            document.file_id if valid else None, "pdf" if pdf else None))
                 if not valid:
                     observe("source_input", "expected", row)
-                    self.source_reply(db, row, "invalid", SOURCE_FILE_ERROR)
+                    self.source_reply(db, row, "invalid", PDF_FILE_ERROR if pdf else SOURCE_FILE_ERROR)
                 return
             for url in urls or [""]:
                 row = {"bot": context.bot.id, "chat": CHAT_ID, "message": message.message_id, "url": url}
@@ -710,19 +754,24 @@ class Voting:
             identity = (bot.id, CHAT_ID, row["message"], row["url"])
             try:
                 if row["state"] == "downloading":
+                    pdf = row["file_type"] == "pdf"
                     try:
                         file = await bot.get_file(row["file_id"], read_timeout=20, connect_timeout=10)
-                        if type(file.file_size) is not int or not 0 < file.file_size <= SOURCE_FILE_BYTES:
+                        if (type(file.file_size) is not int
+                                or not 0 < file.file_size <= (PDF_FILE_BYTES if pdf else SOURCE_FILE_BYTES)):
                             raise ValueError("Invalid source file size")
-                        with SourceFile() as output:
+                        with (PDFFile() if pdf else SourceFile()) as output:
                             await file.download_to_memory(output, read_timeout=20, connect_timeout=10)
-                            url, text, title = source_document(output.getvalue())
+                            if pdf:
+                                url, text, title = await asyncio.to_thread(pdf_document, output.getvalue(), row["url"])
+                            else:
+                                url, text, title = source_document(output.getvalue())
                     except Exception:
                         observe("source_download", "failure", row)
                         with sqlite3.connect(self.database) as db:
                             db.execute("UPDATE source_intake SET state='rejected' "
                                        "WHERE bot=? AND chat=? AND message=? AND url=?", identity)
-                            self.source_reply(db, row, "invalid", SOURCE_FILE_ERROR)
+                            self.source_reply(db, row, "invalid", PDF_FILE_ERROR if pdf else SOURCE_FILE_ERROR)
                         continue
                     with sqlite3.connect(self.database) as db:
                         db.execute("UPDATE source_intake SET url=?,source_text=?,source_title=?,state='pending' "

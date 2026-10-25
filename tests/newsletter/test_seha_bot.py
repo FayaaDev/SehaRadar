@@ -156,7 +156,7 @@ class ReplyImagePluginTests(unittest.IsolatedAsyncioTestCase):
         await self.prepare()
         for obj, name, invalid in ((self.actor, "is_bot", True), (self.message.chat, "id", -1),
                 (self.message, "edit_date", 1), (self.source, "caption", "ordinary"),
-                (self.source.document, "file_name", "other.pdf"), (self.source, "message_id", 999)):
+                (self.source.document, "file_name", "other.docx"), (self.source, "message_id", 999)):
             original = getattr(obj, name)
             setattr(obj, name, invalid)
             await self.voting.image(self.update, self.context)

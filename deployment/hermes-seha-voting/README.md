@@ -283,9 +283,89 @@ with different text or a URL-only capture returns 409: the plugin visibly report
 that the original request is unchanged, stops retrying, and preserves its saved
 payload. It never resets the original backend job.
 
+### Supplied PDF attachments
+
+Attach a **new `.pdf` document** with exactly one original article/report URL in
+its caption:
+
+```text
+#source https://example.org/original-report
+```
+
+PDFs must be unencrypted, at most **10 MiB (10485760 bytes)**, and have selectable
+text on every page. Scanned/image-only or empty pages, malformed files, NUL text
+and extracted text over **100000 characters** are rejected rather than partially
+submitted. No OCR, embedded-image extraction or source-URL guessing is performed.
+Page text is joined in page order; complex columns and unusual font encodings may
+affect extraction order. The caption URL is the citation and duplicate identity;
+links inside the PDF are not additional submissions.
+
+The plugin saves the file identity, PDF type and original caption URL before
+download. Extraction runs off the Telegram event loop. Saved extracted text uses
+the existing supplied-text API, direct publishing, retry and replay behavior;
+there is no new backend route or publication policy. The existing generator's
+**40000-character model input limit** still applies, as for Markdown/text files.
+One PDF produces one short Arabic brief, not a full report publication.
+
+Install the PDF dependency into the **same Python environment as Hermes** before
+enabling this plugin version (replace the example interpreter path):
+
+```sh
+uv pip install --python /path/to/hermes/.venv/bin/python -r deployment/hermes-seha-voting/requirements.txt
+```
+
+`pypdfium2` supplies PDFium and preserves logical Arabic reading order in printed
+PDFs; Markdown/text and URL intake do not import it. Include
+`requirements.txt` alongside the plugin files when packaging an installation.
+This source implementation does not update the production plugin automatically.
+
+**Source/staging verified 2026-10-25 (`SehaRadar-h32o`), not deployed.** PDFium
+replaced the initial `pypdf` extractor after real Chrome-printed Arabic exposed
+reversed word order. `pypdf` remains a test-fixture dependency only. Final checks:
+132 focused plugin/PDF/monitoring tests (126 passed, six renderer-only skips),
+20 fast-track tests including real PostgreSQL (zero skips), and real Chrome
+Arabic/English/mixed-number extraction passed. Real API/scoped worker/Ghost
+publication, image association, invalid/scanned/encrypted rejection and unchanged
+completed replays passed with synthetic Telegram/model transport. Exact 39 PG
+tables, 99 MySQL tables, seven Ghost posts, two uploaded images and both seven-table
+plugin SQLite stores survived recreation. SQL checks appended 36 monitoring-ledger
+observations; prior rows matched and the additions are retained in the final
+baseline. Native Hermes/PTB, live Telegram and provider-quality acceptance were
+not exercised. Full application suite was not run.
+
+Staging uses standalone `tests/newsletter/compose.telegram-pdf.yml`, existing smoke
+base images and read-only current source mounts. Its two-stage disposable build
+installs PDF runtime and fixture dependencies with UV. The retained prefix is
+`epinews-smoke-pdf-20261025`; inspect attachments before reusing the smoke project.
+All services are stopped and the matching worker is Created. Final image:
+`sha256:a7d82f44e8f049dc6285859665a225d8c40bf72fd8937d4f1bd58e4b6b254379`.
+Evidence: `smoke_state:/home/epinews/telegram-pdf-pdfium2-real.json`, alongside
+the earlier parser checkpoint and plugin SQLite stores. The real check fixes its
+evidence prefix and synthetic identities; do not point it at other retained data.
+
+```sh
+export SMOKE_VOLUME_PREFIX=epinews-smoke-pdf-20261025
+pdfsmoke() { docker compose -p epinews-smoke -f tests/newsletter/compose.telegram-pdf.yml "$@"; }
+pdfsmoke config --quiet
+pdfsmoke build backend
+pdfsmoke up -d --no-deps --no-build --wait database ghost-db ghost backend fixture ui
+pdfsmoke exec -T backend python /workspace/tests/newsletter/check_telegram_pdf_real.py verify
+pdfsmoke exec -T backend python /workspace/tests/newsletter/check_telegram_pdf_real.py persistence-save
+pdfsmoke stop ui backend ghost fixture ghost-db database
+pdfsmoke up --no-start --no-deps --no-build --force-recreate database ghost-db ghost backend fixture ui worker
+pdfsmoke start --wait database ghost-db ghost backend fixture ui
+pdfsmoke exec -T backend python /workspace/tests/newsletter/check_telegram_pdf_real.py persistence-check
+pdfsmoke stop ui backend ghost fixture ghost-db database
+```
+
+`tests/newsletter/check_telegram_pdf_printed.py` documents the separate real-Chrome
+print regression; both generation and verification also passed in network-isolated
+Docker containers. Optional PDF unit tests skip when their plugin/fixture packages
+are unavailable in a backend-only environment.
+
 ### Reply with an article image
 
-Reply to the **original `#source` Markdown/text document message** with a new
+Reply to the **original `#source` Markdown/text/PDF document message** with a new
 photo or image document. No hashtag is needed on the image. The source must
 already have a durable document intake record for this bot and group; unrelated
 replies stay with Hermes' ordinary handlers. The same current-human membership,
@@ -343,6 +423,7 @@ Focused offline checks (UV; no Docker or Telegram/network connection):
 ```sh
 uv run --no-project python -m unittest discover -s tests/newsletter -p test_hermes_voting.py -q
 uv run --no-project python -m unittest discover -s tests/newsletter -p test_seha_bot.py -q
+uv run --no-project --with pypdf==6.21.2 --with pypdfium2==5.14.0 python -m unittest discover -s tests/newsletter -p test_telegram_pdf.py -q
 PYTHONPATH=/path/to/hermes-agent uv run --no-project --with pyyaml --with python-dotenv --with rich --with requests --with 'python-telegram-bot==22.8' python tests/newsletter/check_fast_track_native.py
 ```
 
