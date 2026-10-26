@@ -452,15 +452,20 @@ class RenderTests(unittest.TestCase):
                         page.evaluate('async () => { await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode())); }')
                         bounds = page.evaluate('''() => {
                           const mm=96/25.4, box=s=>document.querySelector(s).getBoundingClientRect();
-                          const lead=box('.lead'), news=box('.headlines'), main=box('.back-main'), support=box('.back-support'), knowledge=box('.knowledge');
+                          const lead=box('.lead'), news=box('.headlines'), main=box('.back-main'), support=box('.back-support'), knowledge=box('.knowledge'), footer=box('.back .footer');
                           return {lead_mm:lead.height/mm, reports_mm:Math.max(main.bottom,support.bottom)/mm-Math.min(main.top,support.top)/mm,
                             lead_news_gap_mm:(news.top-lead.bottom)/mm,
                             reports_knowledge_gap_mm:(knowledge.top-Math.max(main.bottom,support.bottom))/mm,
+                            knowledge_footer_gap_mm:(footer.top-knowledge.bottom)/mm,
+                            report_photo_cap:getComputedStyle(document.querySelector('.back-main .photo')).maxHeight,
                             brief_image_mm:[...document.querySelectorAll('.brief .photo,.study .photo')].map(e=>{const r=e.getBoundingClientRect();return [r.width/mm,r.height/mm];})};
                         }''')
                         measurements[sample] = bounds
                         self.assertAlmostEqual(bounds['lead_news_gap_mm'], 3, delta=.15)
                         self.assertAlmostEqual(bounds['reports_knowledge_gap_mm'], 6, delta=.15)
+                        self.assertGreater(bounds['knowledge_footer_gap_mm'], 0)
+                        self.assertAlmostEqual(float(bounds['report_photo_cap'].removesuffix('px')) * 25.4 / 96,
+                                               75 if sample == 'mixed' else 50, delta=.1)
                         self.assertLess(bounds['lead_mm'], 96)
                         if sample == 'short':
                             self.assertLess(bounds['reports_mm'], 162)
@@ -488,7 +493,9 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(checks['fits'])
         self.assertEqual(checks['layout_errors'], [])
         self.assertEqual(checks['pages'], 2)
-        self.assertEqual(len(checks['images']), 10)
+        composition = fixture['composition']
+        selected = [*composition['articles'], *composition['highlights'], composition['knowledge']['study']]
+        self.assertEqual(len(checks['images']), 1 + sum(bool(item.get('image_url')) for item in selected))
 
     def test_v1_frozen_geometry_retry_retains_version_and_image_limit(self):
         # Freeze the deployed v1 rules over the same full legacy 3/2-field copy.

@@ -18,7 +18,7 @@ bdi { unicode-bidi: isolate; }
 .sheet { position: relative; width: 279mm; height: 432mm; padding: 14mm; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 5mm; row-gap: 6mm; background: white; break-after: page; overflow: visible; }
 .sheet:last-child { break-after: auto; }
 .front { grid-template-rows: 44mm auto auto auto auto; row-gap: 3mm; align-content: start; }
-.back { grid-template-rows: 18mm auto auto; align-content: start; align-items: start; }
+.back { grid-template-rows: 18mm max-content max-content; align-content: start; align-items: start; }
 [data-slot] { min-width: 0; min-height: 0; break-inside: avoid; }
 .masthead, .summary-title, .opening, .lead, .headlines, .back-head, .knowledge, .footer { grid-column: 1 / -1; }
 .masthead { display: grid; grid-template-columns: 1fr 30mm 1fr; grid-template-rows: 1fr auto; align-items: center; background: var(--night); color: white; padding: 3mm 6mm; gap: 1mm 5mm; border-bottom: 2mm solid var(--radar); }
@@ -62,6 +62,7 @@ th, td { padding: 1.1mm 1mm; vertical-align: top; border-bottom: .15mm solid var
 .back-main h2 { font-size: 24pt; line-height: 1.4; margin-bottom: 4mm; }
 .back-main figure, .back-support figure { width: 100%; margin: 0 0 3mm; }
 .back-main .photo, .back-support .photo { max-height: 75mm; }
+.back:has(.study figure) .back-main .photo, .back:has(.study figure) .back-support .photo { max-height: 50mm; }
 .back-main .copy p { break-inside: avoid; }
 .back-support h2 { font-size: 19pt; line-height: 1.4; margin-bottom: 3mm; }
 .knowledge { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto; column-gap: 5mm; row-gap: 3mm; align-items: start; border-top: .65mm solid var(--sweep); padding-top: 3mm; }
