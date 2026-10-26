@@ -213,7 +213,8 @@ SehaRadar — Arabic name «رادار صحة» (<https://x.com/SehaRadar>) — 
 `docs/brand/Logov2/` supersedes the PDF's radar artwork for current app branding.
 Use its transparent square mark beside the existing live app name (Arabic in public
 headers/footers, English in the monitoring sidebar); preserve the image's proportions and
-orientation. Header/footer mark slots remain 40px desktop and 34px mobile. Browser
+orientation. Header mark slots remain 40px desktop and 34px mobile; the footer
+mark uses a 96px square at both sizes, beside the unchanged app-name text. Browser
 and touch icons use the kit's navy-backed icon exports. The packaged theme's
 image-less article fallback contains the square mark; actual editorial images
 retain precedence. Print places the transparent mark beside the publication name

@@ -70,6 +70,7 @@ a:hover { color: var(--seharadar-pulse); }
 .gh-foot .gh-foot-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 24px; padding-block: 30px; }
 .smoke-branding-footer { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; container-type: inline-size; width: 100%; }
 .smoke-branding-footer-logo { display: block; max-width: 100%; }
+.smoke-branding-footer .smoke-branding-wordmark img { width: 96px; height: 96px; }
 .gh-foot .smoke-branding-upload { display: block; width: 144px; height: auto; max-width: 100%; }
 .smoke-branding-footer .gh-copyright { margin: 7px 0 12px; color: var(--seharadar-muted); font-size: 1.4rem; line-height: 1.5; }
 .smoke-branding-social { display: flex; justify-content: center; gap: 4px; }
