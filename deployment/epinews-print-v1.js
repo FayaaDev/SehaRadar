@@ -85,6 +85,7 @@
         items.forEach((item, index) => {
             const row = group(section, `${title} — ${index + 1}`);
             for (const [name, label] of Object.entries(labels)) field(state, row, label, item, name, name === 'body');
+            if (key === 'highlights') association(state, row, item, `highlight-${index}`);
             const remove = button('حذف هذا البند', `remove-${key}-${index}`);
             remove.addEventListener('click', () => { items.splice(index, 1); markDirty(state); editor(state, `add-${key}`); });
             row.append(remove);
@@ -101,6 +102,78 @@
         });
         section.append(add);
     }
+    function setImage(item, image) {
+        if (!image?.url) image = null;
+        Object.assign(item, {image_url: image?.url || '', image_alt: image?.alt || '', caption: image?.caption || ''});
+    }
+    function imageControls(state, parent, item, candidate, key) {
+        const thumb = node('img');
+        thumb.width = 160; thumb.height = 100; thumb.loading = 'lazy'; thumb.referrerPolicy = 'no-referrer';
+        const safe = safeImage(item.image_url);
+        thumb.hidden = !safe;
+        if (safe) thumb.src = safe;
+        thumb.alt = item.image_alt || '';
+        thumb.addEventListener('error', () => { thumb.hidden = true; });
+        parent.append(thumb);
+        const label = node('label', undefined, 'epinews-print-field');
+        label.append(node('span', 'الصورة الموجودة'));
+        const select = node('select', undefined, 'gh-select');
+        select.name = `image-${key}`; select.dataset.focus = select.name;
+        const options = [{url: '', caption: 'بدون صورة', alt: ''}, ...(candidate?.images || [])];
+        if (item.image_url && !options.some(image => image.url === item.image_url)) {
+            options.push({url: item.image_url, alt: item.image_alt || '', caption: item.caption || 'الصورة المحفوظة'});
+        }
+        options.forEach((image, index) => {
+            const option = node('option', image.caption || image.alt || `صورة ${index}`);
+            option.value = image.url || '';
+            option.disabled = !!image.url && !safeImage(image.url);
+            select.append(option);
+        });
+        select.value = item.image_url || '';
+        select.addEventListener('change', () => {
+            const chosen = options.find(image => image.url === select.value);
+            if (!chosen || (chosen.url && !safeImage(chosen.url))) return;
+            setImage(item, chosen); markDirty(state); editor(state, select.name);
+        });
+        label.append(select); parent.append(label);
+        field(state, parent, 'وصف الصورة البديل', item, 'image_alt');
+        field(state, parent, 'التعليق المصاحب للصورة', item, 'caption');
+        if (!item.image_url) parent.append(node('p', 'سيظهر هذا البند من دون صورة.'));
+    }
+    function studyIds(state) {
+        const study = state.draft.knowledge.study;
+        if (!study.body.trim()) return [];
+        return study.article_id != null ? [study.article_id] : (state.data.study_article_ids || []);
+    }
+    function association(state, parent, item, key) {
+        const label = node('label', undefined, 'epinews-print-field');
+        label.append(node('span', 'ربط بخبر محفوظ — دون تغيير النص أو المصدر'));
+        const select = node('select', undefined, 'gh-select');
+        select.name = `association-${key}`; select.dataset.focus = select.name;
+        const none = node('option', 'بدون ربط'); none.value = ''; select.append(none);
+        const candidates = [...state.data.candidates];
+        if (item.article_id && !candidates.some(candidate => candidate.id === item.article_id)) {
+            candidates.push({id: item.article_id, headline: `خبر محفوظ ${item.article_id}`, images: []});
+        }
+        for (const candidate of candidates) {
+            const option = node('option', `${candidate.id} — ${candidate.headline}`);
+            option.value = String(candidate.id);
+            if (key !== 'study') option.dataset.studyCandidate = String(candidate.id);
+            select.append(option);
+        }
+        select.value = item.article_id == null ? '' : String(item.article_id);
+        select.addEventListener('change', () => {
+            const id = select.value ? Number(select.value) : null;
+            if (id === (item.article_id ?? null)) return;
+            const candidate = state.data.candidates.find(candidate => candidate.id === id);
+            if (id !== null && (!candidate || (key !== 'study' && studyIds(state).includes(id)))) return;
+            item.article_id = id;
+            setImage(item, candidate?.images.find(image => safeImage(image.url)));
+            markDirty(state); editor(state, select.name);
+        });
+        label.append(select); parent.append(label);
+        imageControls(state, parent, item, candidates.find(candidate => candidate.id === item.article_id), key);
+    }
     function candidateCard(state, parent, candidate) {
         const article = state.draft.articles.find(item => item.id === candidate.id);
         const card = node('fieldset', undefined, 'epinews-print-candidate');
@@ -110,6 +183,7 @@
         include.type = 'checkbox';
         include.name = `include-${candidate.id}`;
         include.checked = !!article;
+        include.dataset.studyCandidate = String(candidate.id);
         include.dataset.focus = `include-${candidate.id}`;
         label.append(include, node('span', candidate.headline || `خبر ${candidate.id}`));
         legend.append(label);
@@ -125,12 +199,15 @@
         }
         image(article ? article.image_url : candidate.images[0]?.url, article ? article.image_alt : candidate.images[0]?.alt);
         thumb.addEventListener('error', () => { thumb.hidden = true; });
-        card.append(thumb, node('p', candidate.source));
+        if (!article) card.append(thumb);
+        card.append(node('p', candidate.source));
         include.addEventListener('change', () => {
             if (include.checked) {
+                if (state.draft.articles.length >= 3 || studyIds(state).includes(candidate.id)) { include.checked = false; return; }
                 const saved = state.removed.get(candidate.id);
+                const first = candidate.images.find(item => safeImage(item.url));
                 state.draft.articles.push(saved || {id: candidate.id, slot: '', headline: candidate.headline, body: candidate.body,
-                    source: candidate.source, image_url: '', image_alt: '', caption: ''});
+                    source: candidate.source, image_url: first?.url || '', image_alt: first?.alt || '', caption: first?.caption || ''});
             } else {
                 state.removed.set(candidate.id, article);
                 state.draft.articles = state.draft.articles.filter(item => item.id !== candidate.id);
@@ -165,32 +242,7 @@
             field(state, card, 'عنوان الطباعة', article, 'headline');
             field(state, card, 'الموجز', article, 'body', true);
             field(state, card, 'المصدر — نص مطبوع', article, 'source');
-            const images = node('label', undefined, 'epinews-print-field');
-            images.append(node('span', 'الصورة الموجودة'));
-            const choices = node('select', undefined, 'gh-select');
-            choices.name = `image-${candidate.id}`;
-            const options = [{url: '', caption: 'اختر صورة موجودة…', alt: ''}, ...candidate.images];
-            if (article.image_url && !options.some(item => item.url === article.image_url)) {
-                options.push({url: article.image_url, alt: article.image_alt, caption: 'الصورة المحفوظة'});
-            }
-            options.forEach((item, i) => {
-                const option = node('option', item.caption || item.alt || `صورة ${i}`);
-                option.value = item.url || '';
-                option.disabled = !!item.url && !safeImage(item.url);
-                choices.append(option);
-            });
-            choices.value = article.image_url || '';
-            choices.addEventListener('change', () => {
-                const chosen = options.find(item => item.url === choices.value);
-                Object.assign(article, {image_url: chosen.url, image_alt: chosen.alt, caption: chosen.url ? chosen.caption : ''});
-                image(article.image_url, article.image_alt);
-                markDirty(state);
-                editor(state, `include-${candidate.id}`);
-            });
-            images.append(choices); card.append(images);
-            field(state, card, 'وصف الصورة البديل', article, 'image_alt');
-            field(state, card, 'التعليق المصاحب للصورة', article, 'caption');
-            if (!article.image_url) card.append(node('p', 'لم تُختر صورة لهذا الخبر. اختر صورة موجودة قبل المعاينة والتصدير.'));
+            imageControls(state, card, article, candidate, candidate.id);
             const suggest = button('اقتراح صياغة من المحتوى المحفوظ', `suggest-${candidate.id}`);
             suggest.dataset.requiresSaved = 'true';
             suggest.addEventListener('click', () => request(state, {action: 'suggest', version: state.baseVersion, article_id: candidate.id}));
@@ -234,11 +286,11 @@
         }
         updateList(state, state.editor, 'أبرز الأخبار', 'highlights', {headline: 'العنوان', body: 'الموجز', source: 'المصدر'});
         const articles = group(state.editor, 'اختيار الأخبار وصورها ومواضعها');
-        articles.append(node('p', 'لا يُدرج أي خبر أو صورة تلقائيًا. ترتيب الأخبار المختارة محفوظ؛ اختر موضع كل خبر.'));
+        articles.append(node('p', 'اختر الأخبار ومواضعها. تُختار أول صورة متاحة عند إضافة خبر؛ يمكنك اختيار «بدون صورة». تبقى اختياراتك المحفوظة كما هي.'));
         const byId = new Map(state.data.candidates.map(item => [item.id, item]));
         for (const item of draft.articles) if (!byId.has(item.id)) byId.set(item.id, {...item, images: []});
-        const imageArticles = draft.articles.map(article => ({article,
-            first: byId.get(article.id).images.find(item => safeImage(item.url))
+        const imageArticles = [...draft.articles, ...draft.highlights, draft.knowledge.study].map(article => ({article,
+            first: byId.get(article.id ?? article.article_id)?.images.find(item => safeImage(item.url))
         })).filter(item => item.article.image_url || item.first);
         const imageLabel = node('label', undefined, 'epinews-print-choice');
         const allImages = node('input');
@@ -252,7 +304,7 @@
         allImages.addEventListener('change', () => {
             for (const {article, first} of imageArticles) {
                 if (!allImages.checked) Object.assign(article, {image_url: '', image_alt: '', caption: ''});
-                else if (!article.image_url) Object.assign(article, {image_url: first.url, image_alt: first.alt, caption: first.caption});
+                else if (!article.image_url && first) setImage(article, first);
             }
             markDirty(state);
             editor(state, 'select-all-images');
@@ -268,6 +320,7 @@
             const section = group(facts, title);
             field(state, section, 'النص', draft.knowledge[key], 'body', true);
             field(state, section, 'المصدر', draft.knowledge[key], 'source');
+            if (key === 'study') association(state, section, draft.knowledge[key], 'study');
         }
         controls(state);
         if (focus) state.panel.querySelector(`[data-focus="${focus}"], [data-action="${focus}"]`)?.focus({preventScroll: true});
@@ -275,6 +328,13 @@
     function controls(state) {
         state.panel.setAttribute('aria-busy', String(state.busy));
         state.editor.disabled = state.busy;
+        if (state.draft) {
+            const restricted = studyIds(state);
+            for (const element of state.editor.querySelectorAll('[data-study-candidate]')) {
+                const study = restricted.includes(Number(element.dataset.studyCandidate));
+                element.disabled = element.type === 'checkbox' ? !element.checked && (study || state.draft.articles.length >= 3) : study;
+            }
+        }
         const data = state.data;
         const processing = data?.export.status === 'rendering' || (data?.export.status === 'queued' && data?.published);
         const saved = !!data?.composition && !state.dirty && !state.conflict;

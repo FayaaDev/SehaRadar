@@ -38,7 +38,7 @@ The website download control is outside the printable composition.
 
 ### Articles and images
 
-The editor manually chooses which issue articles to include, their order, front/back placement, lead treatment and existing image. Inclusion is never automatic merely because an article belongs to the digital issue.
+The editor manually chooses which issue articles to include, their order, front/back placement and lead treatment. A newly included article defaults to its first available existing image; the editor may choose no image. Saved image choices and deliberate omissions are preserved. Inclusion is never automatic merely because an article belongs to the digital issue.
 
 Prepare candidate headlines and briefs from saved digital content using the existing generation capability where configured. Treat these as editable suggestions requiring editorial approval. Do not introduce facts, remove essential qualifications or modify the original digital articles. Missing generation configuration must still permit manual copy entry.
 
@@ -86,8 +86,12 @@ The panel provides:
 1. **Issue articles:** image thumbnail, headline and inclusion checkbox for each article belonging to the digital issue.
 2. **Arrangement:** use Classic by default; choose front/back slots, order and lead article within its fixed geometry.
 3. **Print copy:** edit the opening, selected headlines and brief descriptions independently of digital content.
-4. **Images:** choose an existing image for each article block.
-5. **Preview:** inspect the two actual tabloid sides, with text-overflow, missing-image and image-resolution feedback.
+4. **Images:** review the default existing image for each article block, select another, or choose no image.
+   The three reports, five briefs and study each support one existing image.
+   Brief/study photos are linked to a saved issue article without replacing the
+   edited print text. Section heights follow their content so short copy does
+   not leave fixed empty article boxes; the edition still occupies two sides.
+5. **Preview:** inspect the two actual tabloid sides, with text-overflow, selected-image loading and image-resolution feedback.
 6. **Save and approve:** persist composition, explicitly approve the current print version and request final export.
 7. **Export status:** show preparing, ready and failure/retry states, plus an explicit replacement-export action.
 

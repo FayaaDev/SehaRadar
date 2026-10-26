@@ -19,6 +19,19 @@ commit or push is authorized.
 
 ## Fixed Classic geometry
 
+**Runtime revision approved 2026-10-25 (`SehaRadar-7386`), source-only:** the user
+requested fewer empty areas and images on briefs/study. New v2 compositions use
+content-sized lead, brief, paired-report and knowledge rows, with three report
+photos, up to five brief photos and one study photo. Back-report photos use the
+full lane; photos preserve intrinsic proportions and can be omitted individually.
+The paper, margins, six-column basis, palette, fonts and minimum body size remain.
+The exact current week-42 copy and nine existing photos passed actual two-page
+rendering and visual review. This does not authorize automatic rewriting of
+frozen v1 editions or establish deployment/physical duplex acceptance.
+
+The table below retains the original fixed v1 reference geometry. It is also the
+contract for previously frozen v1 HTML, not the new v2 section-height policy.
+
 | Element | Approved geometry |
 | --- | --- |
 | Paper | Two portrait 279 × 432 mm sides; 14 mm safe margins; 251 × 404 mm content area; no bleed |

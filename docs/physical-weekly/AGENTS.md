@@ -2,6 +2,15 @@
 
 ## Status
 
+**Illustrated Classic v2 — source-only, 2026-10-25 (`SehaRadar-7386`):** the user
+approved removing large empty allocations and adding optional images to all five
+briefs and the study, alongside the three reports. Content-sized sections and
+larger proportional back-report photos replace the fixed v1 heights for new
+compositions. Exact current week-42 copy with nine existing editorial photos
+passed two-page rendering/visual review; no copy was removed. V1 frozen editions
+remain compatible and unchanged. Staging waived; no deployment implied. See
+`deployment/print-weekly/README.md` for focused checks and rollout compatibility.
+
 **Classic Newspaper is the approved standard for all future new physical issues.**
 On **2026-10-24**, the user explicitly selected
 `layouts/classic-newspaper-front.png`; after the matching back was announced,

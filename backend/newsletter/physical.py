@@ -27,7 +27,7 @@ from newsletter.services import ServiceError, llm_configured
 
 
 LAYOUT = "classic-newspaper"
-TEMPLATE_VERSION = "classic-newspaper-v1"
+TEMPLATE_VERSION = "classic-newspaper-v2"
 MAX_BYTES = 32 * 1024 * 1024
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 staff_router = APIRouter(prefix="/ghost/posts")
@@ -45,16 +45,24 @@ class Copy(Input):
     source: Text = ""
 
 
-class Highlight(Copy):
-    headline: Text = ""
-
-
-class Article(Highlight):
-    id: Annotated[StrictInt, Field(gt=0)]
-    slot: Literal["front-lead", "back-main", "back-support"]
+class ImageCopy(Copy):
     image_url: Annotated[str, StringConstraints(strict=True, max_length=2048)] = ""
     image_alt: Text = ""
     caption: Text = ""
+
+
+class LinkedCopy(ImageCopy):
+    article_id: Annotated[StrictInt, Field(gt=0)] | None = None
+
+
+class Highlight(LinkedCopy):
+    headline: Text = ""
+
+
+class Article(ImageCopy):
+    headline: Text = ""
+    id: Annotated[StrictInt, Field(gt=0)]
+    slot: Literal["front-lead", "back-main", "back-support"]
 
 
 class Surveillance(Input):
@@ -65,7 +73,7 @@ class Surveillance(Input):
 
 class Knowledge(Input):
     number: Copy = Field(default_factory=Copy)
-    study: Copy = Field(default_factory=Copy)
+    study: LinkedCopy = Field(default_factory=LinkedCopy)
     medical: Copy = Field(default_factory=Copy)
     seasonal: Copy = Field(default_factory=Copy)
     history: Copy = Field(default_factory=Copy)
@@ -177,6 +185,24 @@ def source_credit(markup, stories):
     return "، ".join(dict.fromkeys(s["source"] for s in stories if s["source_url"] in urls))
 
 
+def source_association(markup, stories):
+    urls = Links(markup).urls
+    matches = [s for s in stories if s["source_url"] in urls]
+    if len(matches) != 1:
+        return {}
+    candidate = matches[0]
+    result = {"article_id": candidate["id"]}
+    for image in candidate["images"]:
+        try:
+            validate_image_url(image["url"])
+        except ServiceError:
+            continue
+        result.update(image_url=image["url"], image_alt=image.get("alt", ""),
+                      caption="" if image.get("caption", "").strip() == ILLUSTRATION_LABEL else image.get("caption", ""))
+        break
+    return result
+
+
 def prepare_inputs(db, row, post):
     """Use this issue's saved membership and current Ghost copy, never a new discovery."""
     markup = post.get("html")
@@ -222,13 +248,15 @@ def prepare_inputs(db, row, post):
             body = ""
         knowledge[key] = {"body": body, "source": source_credit(value, stories) if body else ""}
     highlights = []
+    highlight_associations = []
     for item in re.findall(r"<li\b[^>]*>(.*?)</li>", sections.get("أبرز أخبار الأسبوع", ""), re.I | re.S):
         if any(s["id"] in study_ids and s["source_url"] in Links(item).urls for s in stories):
             continue
         heading = re.search(r"<strong\b[^>]*>(.*?)</strong>", item, re.I | re.S)
         highlights.append({"headline": plain(heading[1]) if heading else "",
                            "body": plain(item.replace(heading[0], "", 1) if heading else item),
-                           "source": source_credit(item, stories)})
+                            "source": source_credit(item, stories)})
+        highlight_associations.append(source_association(item, stories))
     surveillance = []
     for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", sections.get("رصد الأوبئة", ""), re.I | re.S):
         cells = re.findall(r"<td\b[^>]*>(.*?)</td>", tr, re.I | re.S)
@@ -250,6 +278,10 @@ def prepare_inputs(db, row, post):
             return {key: (item if key == "layout" else standardize(item)) for key, item in value.items()}
         return value
     composition = standardize(composition)
+    for highlight, association in zip(composition["highlights"], highlight_associations):
+        highlight.update(association)
+    if composition["knowledge"]["study"]["body"]:
+        composition["knowledge"]["study"].update(source_association(study, stories))
     return composition, {"candidates": stories, "study_article_ids": study_ids,
                          "weekly_updated_at": post.get("updated_at"), "weekly_html": markup}, dictionaries
 
@@ -278,6 +310,7 @@ def state(db, row, post, *, suggestions=None):
               "approved_version": saved["version"] if saved and saved["approved_at"] else None,
               "composition": saved["composition"] if saved else None,
               "candidates": (saved["sources"]["candidates"] if saved else []), "published": is_public(post),
+              "study_article_ids": (saved["sources"].get("study_article_ids", []) if saved else []),
               "export": {"status": current["status"] if current else "idle", "error": current["error"] if current else None,
                          "artifact_version": current["artifact_version"] if current else None}}
     if suggestions is not None:
@@ -299,21 +332,27 @@ def save_version(db, row, current, composition, sources, dictionaries):
 
 def validate_selection(composition, sources, *, final=False):
     candidates = {item["id"]: item for item in sources["candidates"]}
-    for article in composition["articles"]:
-        candidate = candidates.get(article["id"])
-        if candidate is None:
+    study = composition["knowledge"]["study"]
+    study_ids = set()
+    if study["body"].strip():
+        study_ids = ({study["article_id"]} if study.get("article_id") is not None
+                     else set(sources.get("study_article_ids", [])))
+    for article in [*composition["articles"], *composition["highlights"], study]:
+        article_id = article.get("id", article.get("article_id"))
+        candidate = candidates.get(article_id)
+        if article_id is not None and (type(article_id) is not int or article_id <= 0 or candidate is None):
             fail(422, "Selected article does not belong to this issue")
-        if article["image_url"] and article["image_url"] not in {image["url"] for image in candidate["images"]}:
+        image_url = article.get("image_url", "")
+        if image_url and (candidate is None or image_url not in {image["url"] for image in candidate["images"]}):
             fail(422, "Choose an existing image offered for this article")
-        if not article["image_url"] and (article["image_alt"] or article["caption"]):
+        if not image_url and (article.get("image_alt") or article.get("caption")):
             fail(422, "Image metadata requires a selected image")
-        if final and (not article["image_url"] or not article["headline"].strip() or not article["body"].strip()
-                      or not article["source"].strip()):
-            fail(422, "Selected articles need an existing image, headline, brief and source before preview")
-        study = composition["knowledge"]["study"]
-        if study["body"].strip() and article["id"] in sources["study_article_ids"]:
+        if final and article_id is not None and (not article["body"].strip() or not article["source"].strip()
+                      or ("headline" in article and not article["headline"].strip())):
+            fail(422, "Selected articles need a headline, brief and source before preview")
+        if article is not study and article_id in study_ids:
             fail(422, "The study must appear only in the knowledge section")
-        if article["caption"].strip() == ILLUSTRATION_LABEL:
+        if article.get("caption", "").strip() == ILLUSTRATION_LABEL:
             fail(422, "Omit the excluded illustration caption in print; preserve other image metadata")
     if final:
         if len(composition["highlights"]) > 5 or len(composition["surveillance"]) > 6:
@@ -381,7 +420,10 @@ def frozen_preview(saved):
     images = {}
     base, _, origin = configuration()
     with httpx.Client(timeout=15, follow_redirects=False) as client:
-        for article in saved["composition"]["articles"]:
+        composition = saved["composition"]
+        for article in [*composition["articles"], *composition["highlights"], composition["knowledge"]["study"]]:
+            if not article.get("image_url"):
+                continue
             image_url = validate_image_url(article["image_url"])
             if image_url in images:
                 continue

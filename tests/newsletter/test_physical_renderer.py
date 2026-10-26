@@ -16,6 +16,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 import unittest
@@ -56,7 +57,84 @@ def representative():
     return c, images
 
 
+def illustrated_representative():
+    """30-word saved brief copy and explicit test-only photo associations.
+
+    The first complete saved brief is repeated to exercise current ~30-word lanes;
+    the longer historical 50–65-word briefs remain covered by representative().
+    This is not the parent's current-copy editorial proof.
+    """
+    c, images = representative()
+    brief_body = c['highlights'][0]['body']
+    for item in c['highlights']:
+        item['body'] = brief_body
+    issue = json.loads((ROOT / 'deployment/print-weekly/issue.json').read_text())
+    study = next(a for a in issue['selected_articles'] if a['id'] == 'article-04')
+    c['knowledge']['study']['body'] = study['body_paragraphs'][0]
+    photos = list(images.values())
+    for index, item in enumerate([*c['highlights'], c['knowledge']['study']]):
+        url = f'https://fixture.invalid/selected-{index}.png'
+        item.update(article_id=100 + index, image_url=url, image_alt='صورة الخبر', caption='')
+        images[url] = photos[index % len(photos)]
+    return c, images
+
+
 class CompositionTests(unittest.TestCase):
+    def test_optional_brief_study_contract_and_nine_unique_selected_urls(self):
+        c, images = illustrated_representative()
+        markup = renderer.compose(c, images)
+        self.assertEqual(renderer.validate_html(markup), 'classic-newspaper-v2')
+        self.assertEqual(markup.count('<figure>'), 9)
+        self.assertIn('<h3 data-article-id="105">دراسة على الماشي</h3>', markup)
+        c['highlights'][0]['headline'] = ''
+        renderer.validate_html(renderer.compose(c, images))
+        for item in (c['highlights'][0], c['knowledge']['study']):
+            for value in (True, 0, -1, '1', 1.5):
+                with self.subTest(identity=value):
+                    old = item['article_id']
+                    item['article_id'] = value
+                    with self.assertRaisesRegex(ValueError, 'identity'):
+                        renderer.compose(c, images)
+                    item['article_id'] = old
+            for key in ('image_alt', 'caption'):
+                invalid = deepcopy(c)
+                target = invalid['highlights'][0] if item is c['highlights'][0] else invalid['knowledge']['study']
+                target.update(image_url='', image_alt='', caption='')
+                target[key] = 'Orphan'
+                with self.assertRaisesRegex(ValueError, 'requires a selected image'):
+                    renderer.compose(invalid, images)
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            renderer.compose(c, dict(list(images.items())[:-1]))
+        with self.assertRaisesRegex(ValueError, 'images map'):
+            renderer.compose(c, {**images, 'unused': next(iter(images.values()))})
+        # Repeated URLs share frozen bytes, but each selected placement is printed.
+        c['highlights'][0]['image_url'] = c['articles'][0]['image_url']
+        images.pop('https://fixture.invalid/selected-0.png')
+        self.assertEqual(renderer.compose(c, images).count('<figure>'), 9)
+        c['knowledge']['medical']['image_url'] = 'unexpected'
+        with self.assertRaises(ValueError):
+            renderer.compose(c, images)
+
+    def test_version_and_figure_nesting_boundaries(self):
+        c, images = illustrated_representative()
+        markup = renderer.compose(c, images)
+        for invalid in (markup.replace('classic-newspaper-v2', 'classic-newspaper-v3'),
+                        markup.replace('classic-newspaper-v2', 'classic-newspaper-v1'),
+                        markup.replace('class="knowledge-item study" data-slot="B-study"',
+                                       'class="knowledge-item medical" data-slot="B-medical"'),
+                        markup.replace('class="brief" data-slot="F-brief-1"', 'class="opening" data-slot="F-opening"')):
+            with self.assertRaises(ValueError):
+                renderer.validate_html(invalid)
+
+    def test_legacy_copy_and_partial_optional_defaults(self):
+        c = empty_composition()
+        c['highlights'] = [{'headline': 'عنوان', 'body': 'نص', 'source': 'مصدر', 'article_id': None}]
+        c['knowledge']['study'] = {'body': 'نص', 'source': 'مصدر', 'article_id': 7}
+        markup = renderer.compose(c, {})
+        self.assertIn('<h3 data-article-id="7">دراسة على الماشي</h3>', markup)
+        self.assertNotIn('<figure>', markup)
+        self.assertEqual(renderer.validate_html(markup), renderer.VERSION)
+
     def test_empty_slots_and_embedded_identity(self):
         markup = renderer.compose(empty_composition(), {})
         renderer.validate_html(markup)
@@ -139,6 +217,32 @@ class CompositionTests(unittest.TestCase):
         for value in ['https://example.invalid', 'data:image/png;base64,eA==', 'data:image/svg+xml;base64,eA==']:
             with self.assertRaises(ValueError):
                 renderer.embedded(value)
+
+    def test_imageless_articles_omit_figures_and_still_validate_selected_images(self):
+        original, images = representative()
+        for omitted in ((0,), (1, 2), (0, 1, 2)):
+            with self.subTest(omitted=omitted):
+                c = deepcopy(original)
+                selected = dict(images)
+                for index in omitted:
+                    article = c['articles'][index]
+                    selected.pop(article['image_url'])
+                    article.update(image_url='', image_alt='', caption='')
+                markup = renderer.compose(c, selected)
+                renderer.validate_html(markup)
+                self.assertEqual(markup.count('<figure>'), 3 - len(omitted))
+                for article in c['articles']:
+                    self.assertIn(f'data-article-id="{article["id"]}"', markup)
+                for field in ('image_alt', 'caption'):
+                    invalid = deepcopy(c)
+                    invalid['articles'][omitted[0]][field] = 'Orphan metadata'
+                    with self.assertRaisesRegex(ValueError, 'requires a selected image'):
+                        renderer.compose(invalid, selected)
+                if selected:
+                    url = next(iter(selected))
+                    for invalid_image in ('https://external.test/image.png', renderer.data_url(b'corrupt image', 'image/png')):
+                        with self.assertRaises(ValueError):
+                            renderer.compose(c, {**selected, url: invalid_image})
 
 
 class HTTPTests(unittest.TestCase):
@@ -317,6 +421,164 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(pdf.startswith(b'%PDF'))
         self.assertEqual(checks['pages'], 2)
 
+    def test_nine_photos_mixed_and_short_content_sized_spacing(self):
+        from playwright.sync_api import sync_playwright
+        measurements = {}
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ['CHROME_BIN'])
+            try:
+                context = browser.new_context(java_script_enabled=False, service_workers='block')
+                context.route('**/*', lambda route: route.abort())
+                page = context.new_page()
+                page.emulate_media(media='print')
+                for sample in ('full-nine', 'mixed', 'short'):
+                    with self.subTest(sample=sample):
+                        c, images = illustrated_representative()
+                        if sample == 'mixed':
+                            for item in (c['articles'][0], c['highlights'][1], c['highlights'][4], c['knowledge']['study']):
+                                images.pop(item['image_url'])
+                                item.update(image_url='', image_alt='', caption='')
+                        if sample == 'short':
+                            # Deliberately tiny synthetic spacing regression, not editorial proof.
+                            for item in [*c['articles'], *c['highlights'], *c['knowledge'].values()]:
+                                item['body'] = 'نص قصير.'
+                            c['opening'] = 'نص قصير.'
+                        markup = renderer.compose(c, images)
+                        raw, checks = renderer.render(markup)
+                        self.assertEqual(checks['pages'], 2)
+                        self.assertTrue(checks['fits'])
+                        self.assertEqual(len(checks['images']), 6 if sample == 'mixed' else 10)
+                        page.set_content(markup)
+                        page.evaluate('async () => { await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode())); }')
+                        bounds = page.evaluate('''() => {
+                          const mm=96/25.4, box=s=>document.querySelector(s).getBoundingClientRect();
+                          const lead=box('.lead'), news=box('.headlines'), main=box('.back-main'), support=box('.back-support'), knowledge=box('.knowledge');
+                          return {lead_mm:lead.height/mm, reports_mm:Math.max(main.bottom,support.bottom)/mm-Math.min(main.top,support.top)/mm,
+                            lead_news_gap_mm:(news.top-lead.bottom)/mm,
+                            reports_knowledge_gap_mm:(knowledge.top-Math.max(main.bottom,support.bottom))/mm,
+                            brief_image_mm:[...document.querySelectorAll('.brief .photo,.study .photo')].map(e=>{const r=e.getBoundingClientRect();return [r.width/mm,r.height/mm];})};
+                        }''')
+                        measurements[sample] = bounds
+                        self.assertAlmostEqual(bounds['lead_news_gap_mm'], 3, delta=.15)
+                        self.assertAlmostEqual(bounds['reports_knowledge_gap_mm'], 6, delta=.15)
+                        self.assertLess(bounds['lead_mm'], 96)
+                        if sample == 'short':
+                            self.assertLess(bounds['reports_mm'], 162)
+                        for width, height in bounds['brief_image_mm']:
+                            self.assertGreater(width, 65)
+                            self.assertGreater(height, 30)
+                            self.assertLessEqual(height, 44.1)
+                        if os.environ.get('PRINT_CHECK_OUTPUT'):
+                            out = Path(os.environ['PRINT_CHECK_OUTPUT'])
+                            (out / f'{sample}.html').write_text(markup)
+                            (out / f'{sample}.pdf').write_bytes(raw)
+                if os.environ.get('PRINT_CHECK_OUTPUT'):
+                    (Path(os.environ['PRINT_CHECK_OUTPUT']) / 'spacing.json').write_text(json.dumps(measurements, indent=2))
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get('PRINT_CURRENT_FIXTURE'), 'Optional exact current-edition fixture')
+    def test_exact_current_edition_with_all_selected_images(self):
+        fixture = json.loads(Path(os.environ['PRINT_CURRENT_FIXTURE']).read_text())
+        original = deepcopy(fixture)
+        markup = renderer.compose(fixture['composition'], fixture['images'])
+        raw, checks = renderer.render(markup)
+        self.assertEqual(fixture, original)
+        self.assertTrue(raw.startswith(b'%PDF'))
+        self.assertTrue(checks['fits'])
+        self.assertEqual(checks['layout_errors'], [])
+        self.assertEqual(checks['pages'], 2)
+        self.assertEqual(len(checks['images']), 10)
+
+    def test_v1_frozen_geometry_retry_retains_version_and_image_limit(self):
+        # Freeze the deployed v1 rules over the same full legacy 3/2-field copy.
+        legacy = self.markup.replace('classic-newspaper-v2', 'classic-newspaper-v1')
+        legacy = legacy.replace('</style>', '''
+          .front { grid-template-rows:44mm 9mm 19mm 96mm 213mm 8mm; align-content:normal; }
+          .back { grid-template-rows:18mm 162mm 198mm 8mm; align-content:normal; align-items:normal; }
+          .lead { grid-template-rows:auto 1fr; row-gap:4mm; align-items:normal; }
+          .photo { width:100%; max-width:none; max-height:none; margin-inline:0; }
+          .lead .photo,.back-main .photo,.back-support .photo { max-height:none; }
+          .headlines { grid-template-rows:10mm 1.06fr 1fr; row-gap:3mm; align-items:normal; }
+          .back-main,.back-support { display:block; }
+          .back-main figure,.back-support figure { width:calc((100% - 5mm)/2); float:right; margin:0 0 3mm 5mm; }
+          .back-main figure { width:40%; }
+          .knowledge { grid-template-rows:10mm auto 1fr; align-items:normal; }
+          .knowledge-item.study,.knowledge-item.medical { grid-column:auto; grid-row:auto; }
+          .knowledge-item.seasonal { grid-column:1/3; grid-row:auto; column-count:2; column-gap:6mm; }
+          .knowledge-item.seasonal h3 { column-span:all; }
+          .knowledge-item.history { grid-column:3; grid-row:auto; }
+          .footer { position:static; grid-column:1/-1; inset-inline:auto; bottom:auto; height:auto; }
+        </style>''')
+        self.assertEqual(renderer.validate_html(legacy), 'classic-newspaper-v1')
+        with patch.object(renderer.Path, 'read_bytes', side_effect=AssertionError('live asset access')), \
+             patch.object(renderer.Path, 'read_text', side_effect=AssertionError('live template access')):
+            raw, checks = renderer.render_document(legacy)
+        self.assertEqual(checks['template_version'], 'classic-newspaper-v1')
+        self.assertEqual(checks['pages'], 2)
+        self.assertTrue(checks['fits'])
+        figure = re.search(r'<figure>.*?</figure>', legacy).group()
+        # v1 never acquires the v2 ten-image allowance.
+        extra = legacy.replace('</article>', figure + '</article>', 1)
+        with self.assertRaisesRegex(ValueError, 'Invalid print images'):
+            renderer.render(extra, preview=True)
+
+    def test_added_image_dpi_and_v2_placement_limit_remain_strict(self):
+        from PIL import Image
+        low = BytesIO()
+        Image.new('RGB', (16, 9), 'white').save(low, 'PNG')
+        for position in ('brief', 'study'):
+            with self.subTest(position=position):
+                c, images = illustrated_representative()
+                item = c['highlights'][0] if position == 'brief' else c['knowledge']['study']
+                images[item['image_url']] = renderer.data_url(low.getvalue(), 'image/png')
+                with self.assertRaisesRegex(ValueError, '150 DPI'):
+                    renderer.render(renderer.compose(c, images), preview=True)
+        c, images = illustrated_representative()
+        markup = renderer.compose(c, images)
+        figure = re.search(r'<figure>.*?</figure>', markup).group()
+        with self.assertRaisesRegex(ValueError, 'Invalid print images'):
+            renderer.render(markup.replace('</article>', figure + '</article>', 1), preview=True)
+
+    def test_mixed_and_fully_imageless_articles_fit_with_full_width_two_column_lead(self):
+        from playwright.sync_api import sync_playwright
+        import fitz
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ['CHROME_BIN'])
+            try:
+                context = browser.new_context(java_script_enabled=False, service_workers='block')
+                context.route('**/*', lambda route: route.abort())
+                page = context.new_page()
+                page.emulate_media(media='print')
+                for omitted in ((0,), (1, 2), (0, 1, 2)):
+                    with self.subTest(omitted=omitted):
+                        c, images = deepcopy(self.composition), dict(self.images)
+                        for index in omitted:
+                            article = c['articles'][index]
+                            images.pop(article['image_url'])
+                            article.update(image_url='', image_alt='', caption='')
+                        markup = renderer.compose(c, images)
+                        page.set_content(markup)
+                        page.evaluate('async () => { await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode())); }')
+                        copy = page.locator('.lead .copy')
+                        style = copy.evaluate('e => { const s = getComputedStyle(e); return [s.gridColumnStart, s.gridColumnEnd, s.columnCount]; }')
+                        self.assertEqual(style, ['1', '-1', '2'] if 0 in omitted else ['3', 'span 4', '2'])
+                        if 0 in omitted:
+                            self.assertAlmostEqual(copy.bounding_box()['width'], page.locator('.lead').bounding_box()['width'], delta=1)
+                        self.assertEqual(page.locator('article figure').count(), 3 - len(omitted))
+                        self.assertEqual(page.evaluate(renderer.GEOMETRY)['errors'], [])
+                        raw, checks = renderer.render(markup)
+                        self.assertTrue(checks['fits'])
+                        self.assertEqual(checks['layout_errors'], [])
+                        self.assertEqual(checks['pages'], 2)
+                        self.assertEqual(checks['paper_mm'], [279, 432])
+                        self.assertEqual(len(checks['images']), 4 - len(omitted))
+                        with fitz.open(stream=raw, filetype='pdf') as pdf:
+                            self.assertEqual(len(pdf), 2)
+                            self.assertTrue(all(side.get_text().strip() for side in pdf))
+            finally:
+                browser.close()
+
     def test_actual_http_pdf_roundtrip(self):
         server = renderer.Server(('127.0.0.1', 0), 'local-print-check')
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -337,7 +599,7 @@ class RenderTests(unittest.TestCase):
             thread.join()
 
     def test_overfull_opening_headline_body_and_table(self):
-        for section in ('opening', 'headline', 'body', 'table'):
+        for section in ('opening', 'headline', 'body', 'table', 'brief', 'study'):
             with self.subTest(section=section):
                 c = deepcopy(self.composition)
                 long = 'الصحة العامة WHO 2026 نص طويل يحتاج اختصارًا تحريريًا. ' * 100
@@ -345,6 +607,10 @@ class RenderTests(unittest.TestCase):
                     c['opening'] = long
                 elif section == 'table':
                     c['surveillance'][0]['figure'] = long
+                elif section == 'brief':
+                    c['highlights'][0]['body'] = long
+                elif section == 'study':
+                    c['knowledge']['study']['body'] = long
                 else:
                     c['articles'][0][section] = long
                 with self.assertRaisesRegex(ValueError, 'overflow|Overlapping|safe area'):

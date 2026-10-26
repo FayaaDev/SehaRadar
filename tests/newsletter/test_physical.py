@@ -58,8 +58,8 @@ class CompositionTests(unittest.TestCase):
         article = {"id": 1, "slot": "front-lead", "headline": "Brief", "body": "37 cases", "source": "WHO",
                    "image_url": candidate["images"][0]["url"]}
         for change in ({"id": 99}, {"image_url": "https://other.test/image.png"},
-                       {"image_url": "", "caption": "Credit"}, {"caption": physical.ILLUSTRATION_LABEL},
-                       {"image_url": ""}, {"headline": " "}, {"body": " "}, {"source": " "}):
+                       {"image_url": "", "caption": "Credit"}, {"image_url": "", "image_alt": "Alt"},
+                       {"caption": physical.ILLUSTRATION_LABEL}, {"headline": " "}, {"body": " "}, {"source": " "}):
             composition = physical.Composition.model_validate({**self.composition(), "articles": [{**article, **change}]}).model_dump()
             with self.subTest(change=change), self.assertRaises(HTTPException) as caught:
                 physical.validate_selection(composition, sources, final=True)
@@ -72,6 +72,81 @@ class CompositionTests(unittest.TestCase):
         composition["knowledge"]["study"]["source"] = ""
         with self.assertRaisesRegex(HTTPException, "source attribution"):
             physical.validate_selection(composition, sources, final=True)
+
+    def test_final_selection_accepts_mixed_and_fully_imageless_articles(self):
+        url = "https://news.test/content/images/one.png"
+        sources = {"candidates": [{"id": 1, "images": [{"url": url}]}, {"id": 2, "images": []}],
+                   "study_article_ids": []}
+        composition = physical.Composition.model_validate({**self.composition(), "articles": [
+            {"id": 1, "slot": "front-lead", "headline": "Lead", "body": "Saved brief", "source": "WHO", "image_url": url},
+            {"id": 2, "slot": "back-main", "headline": "Back", "body": "Saved brief", "source": "WHO"}]}).model_dump()
+        for image_url in (url, ""):
+            with self.subTest(image_url=image_url):
+                composition["articles"][0]["image_url"] = image_url
+                before = deepcopy(composition)
+                physical.validate_selection(composition, sources, final=True)
+                self.assertEqual(composition, before)
+                for field in ("headline", "body", "source"):
+                    invalid = deepcopy(composition)
+                    invalid["articles"][1][field] = " "
+                    with self.assertRaisesRegex(HTTPException, "headline, brief and source"):
+                        physical.validate_selection(invalid, sources, final=True)
+
+    def test_optional_links_are_strict_and_do_not_change_main_or_other_knowledge_shapes(self):
+        legacy = {**self.composition(), "highlights": [{"headline": "Old brief", "body": "Saved", "source": "WHO"}],
+                  "knowledge": {"study": {"body": "Old study", "source": "WHO"}}}
+        before = deepcopy(legacy)
+        physical.validate_selection({**legacy, "articles": [], "surveillance": []}, {"candidates": []}, final=True)
+        parsed = physical.Composition.model_validate(legacy).model_dump()
+        for item in (parsed["highlights"][0], parsed["knowledge"]["study"]):
+            self.assertIsNone(item["article_id"])
+            self.assertEqual((item["image_url"], item["image_alt"], item["caption"]), ("", "", ""))
+        self.assertEqual(legacy, before)
+        self.assertNotIn("article_id", physical.Article(id=1, slot="front-lead").model_dump())
+        for value in (True, 0, -1, "1", 1.0):
+            for model in (physical.Highlight, physical.LinkedCopy):
+                with self.subTest(model=model, value=value), self.assertRaises(ValueError):
+                    model(article_id=value)
+        with self.assertRaises(ValueError):
+            physical.Article(id=1, slot="front-lead", article_id=1)
+        for key in ("number", "medical", "seasonal", "history"):
+            self.assertEqual(parsed["knowledge"][key], {"body": "", "source": ""})
+            with self.assertRaises(ValueError):
+                physical.Knowledge.model_validate({key: {"article_id": 1}})
+
+    def test_linked_image_pairing_attribution_and_effective_custom_study_exclusivity(self):
+        sources = {"candidates": [{"id": i, "images": [{"url": f"https://news.test/content/images/{i}.png"}]}
+                                  for i in (792, 822)], "study_article_ids": [822]}
+        study = {"article_id": 792, "body": "Custom saved study", "source": "WHO",
+                 "image_url": sources["candidates"][0]["images"][0]["url"], "image_alt": "Saved alt", "caption": "Credit"}
+        composition = physical.Composition.model_validate({**self.composition(), "knowledge": {"study": study},
+            "articles": [{"id": 822, "slot": "front-lead", "headline": "Heat", "body": "Saved", "source": "WHO"}],
+            "highlights": [{"article_id": 822, "headline": "Heat brief", "body": "Saved", "source": "WHO"}]}).model_dump()
+        before = deepcopy(composition)
+        physical.validate_selection(composition, sources, final=True)
+        self.assertEqual(composition, before)
+        for where in ("study", "brief"):
+            for change in ({"article_id": 999}, {"article_id": None}, {"article_id": 822},
+                           {"image_url": "", "image_alt": "Saved alt"},
+                           {"image_url": "", "image_alt": "", "caption": "Credit"},
+                           {"source": " "}, {"body": " "}, {"caption": physical.ILLUSTRATION_LABEL}):
+                invalid = deepcopy(composition)
+                if where == "study":
+                    invalid["knowledge"]["study"].update(change)
+                else:
+                    invalid["highlights"] = [{"headline": "Brief", **study, **change}]
+                    invalid["knowledge"]["study"] = {"body": "", "source": ""}
+                with self.subTest(where=where, change=change), self.assertRaises(HTTPException):
+                    physical.validate_selection(invalid, sources, final=True)
+        for section in ("articles", "highlights"):
+            invalid = deepcopy(composition)
+            invalid[section][0]["id" if section == "articles" else "article_id"] = 792
+            with self.subTest(section=section), self.assertRaisesRegex(HTTPException, "knowledge section"):
+                physical.validate_selection(invalid, sources)
+        legacy = deepcopy(composition)
+        legacy["knowledge"]["study"] = {"body": "Legacy study", "source": "WHO"}
+        with self.assertRaisesRegex(HTTPException, "knowledge section"):
+            physical.validate_selection(legacy, sources)
 
     def test_editable_drafts_retain_overfull_lists_but_final_selection_enforces_limits(self):
         sources = {"candidates": [], "study_article_ids": []}
@@ -203,6 +278,164 @@ class PhysicalTransportTests(unittest.TestCase):
         self.assertEqual([request.url.path for request in requests], ["/html", "/render"])
         self.assertEqual([json.loads(request.content) for request in requests], [payload, {"html": prepared["html"]}])
 
+    def test_frozen_preview_downloads_only_selected_images_and_keeps_real_image_errors(self):
+        url = "https://news.test/content/images/one.png"
+        composition = physical.Composition(title="Weekly", year=2026, week=41, date_label="October", opening="Opening",
+            articles=[physical.Article(id=i, slot=slot, headline="Headline", body="Brief", source="WHO")
+                      for i, slot in ((1, "front-lead"), (2, "back-main"), (3, "back-support"))]).model_dump()
+        saved = {"composition": composition, "sources": {"study_article_ids": [],
+            "candidates": [{"id": i, "images": [{"url": url}]} for i in (1, 2, 3)]}}
+        requests = []
+        def respond(request):
+            requests.append(request)
+            self.assertEqual(str(request.url), "http://ghost:2368/content/images/one.png")
+            return httpx.Response(200, content=PNG)
+        with patch.dict(os.environ, {"GHOST_API_URL": "http://ghost:2368", "GHOST_ADMIN_API_KEY": KEY,
+                                    "GHOST_PUBLIC_URL": "https://news.test"}), \
+             patch.object(physical, "renderer", return_value={"html": "frozen"}) as render, self.transport(respond):
+            before = deepcopy(saved)
+            physical.frozen_preview(saved)
+            self.assertEqual(requests, [])
+            render.assert_called_with("/html", {"composition": composition, "images": {}})
+            self.assertEqual(saved, before)
+            for article in composition["articles"][1:]:
+                article.update(image_url=url, image_alt="Saved alt", caption="Saved credit")
+            physical.frozen_preview(saved)
+            self.assertEqual(len(requests), 1, "Shared selected bytes are loaded once; the imageless lead is skipped")
+            render.assert_called_with("/html", {"composition": composition,
+                "images": {url: "data:image/png;base64," + base64.b64encode(PNG).decode()}})
+            for response, error in ((httpx.Response(404), HTTPException), (httpx.Response(200, content=b"corrupt"), ServiceError)):
+                with self.subTest(status=response.status_code), self.transport(lambda request: response):
+                    render.reset_mock()
+                    with self.assertRaises(error):
+                        physical.frozen_preview(saved)
+                    render.assert_not_called()
+            composition["articles"][1]["image_url"] = "https://external.test/photo.png"
+            with self.assertRaisesRegex(HTTPException, "offered"):
+                physical.frozen_preview(saved)
+            saved["sources"]["candidates"][1]["images"].append({"url": "https://external.test/photo.png"})
+            with self.assertRaisesRegex(ServiceError, "invalid image URL"):
+                physical.frozen_preview(saved)
+
+    def test_prepare_links_only_unique_exact_sources_and_preserves_copy_and_image_metadata(self):
+        url = "https://news.test/content/images/one.png"
+        stories = [{"id": i, "source_url": f"https://source.test/{i}", "source_title": "Saved source"} for i in (1, 2)]
+        section = '<section>' + ''.join(f'<a href="{s["source_url"]}">member</a>' for s in stories) + '</section>'
+        post = {"title": "Weekly", "html": '<p>Saved opening</p><h2>أبرز أخبار الأسبوع</h2><ol>'
+            '<li><strong>Unique brief</strong>Saved qualification <a href="https://source.test/1">Source</a></li>'
+            '<li><strong>Unlinked brief</strong>Saved text <a href="https://source.test/1/">Source</a></li>'
+            '</ol><h2>دراسة الأسبوع مبسّطة</h2><p>Saved study <a href="https://source.test/2">Source</a></p>' + section}
+        db = MagicMock()
+        def article(client, publication):
+            return {"id": "a" * 24, "title": "Saved title", "html": "<p>Saved body</p>", "status": "published",
+                    "url": "https://news.test/saved-article/",
+                    "feature_image": url, "feature_image_alt": "WHO saved alt 1000",
+                    "feature_image_caption": "<b>Saved credit</b>"}
+        with patch.dict(os.environ, {"GHOST_PUBLIC_URL": "https://news.test", "GHOST_API_URL": "http://ghost:2368",
+                                     "GHOST_ADMIN_API_KEY": KEY}), \
+             patch.object(physical.digest, "managed_section", return_value=section), \
+             patch.object(physical, "lookup", side_effect=article):
+            composition, sources, _ = physical.prepare_inputs(db,
+                {"selection_inputs": {"stories": stories}, "week_start": date(2026, 10, 11), "epi_system": "mmwr"}, post)
+            brief, unlinked = composition["highlights"]
+            study = composition["knowledge"]["study"]
+            self.assertEqual((brief["article_id"], study["article_id"]), (1, 2))
+            self.assertEqual(brief["body"], "Saved qualification Source")
+            self.assertEqual(study["body"], "Saved study Source")
+            for item in (brief, study):
+                self.assertEqual((item["image_url"], item["image_alt"], item["caption"]),
+                                 (url, "WHO saved alt 1000", "Saved credit"))
+                self.assertEqual(item["source"], "Saved source")
+            self.assertIsNone(unlinked["article_id"])
+            self.assertEqual(unlinked["image_url"], "")
+            self.assertEqual(sources["study_article_ids"], [2])
+            self.assertEqual(sources["weekly_html"], post["html"])
+            candidates = sources["candidates"]
+            self.assertEqual(physical.source_association('<a href="https://source.test/1">one</a>',
+                             [candidates[0], {**candidates[0], "id": 3}]), {})
+            self.assertEqual(physical.source_association(section, candidates), {})
+            candidates[0]["images"] = [{"url": "https://outside.test/photo.png"},
+                {"url": url, "alt": "Saved alt", "caption": physical.ILLUSTRATION_LABEL}]
+            self.assertEqual(physical.source_association('<a href="https://source.test/1">one</a>', candidates),
+                {"article_id": 1, "image_url": url, "image_alt": "Saved alt", "caption": ""})
+            candidates[0]["images"] = []
+            self.assertEqual(physical.source_association('<a href="https://source.test/1">one</a>', candidates), {"article_id": 1})
+
+    def test_state_reads_legacy_text_only_blocks_without_association_or_backfill(self):
+        composition = {"highlights": [{"headline": "Saved brief", "body": "Saved", "source": "WHO"}],
+                       "knowledge": {"study": {"body": "Saved custom study", "source": "WHO"}}}
+        saved = {"composition": composition, "version": 5, "approved_at": None,
+                 "sources": {"candidates": [{"id": 792, "images": [{"url": "saved-url"}]}], "study_article_ids": [822]}}
+        current = {"current_version": 5, "status": "idle", "error": None, "artifact_version": None}
+        before = deepcopy(saved)
+        db = MagicMock()
+        with patch.object(physical, "edition", return_value=current), \
+             patch.object(physical, "version_row", return_value=saved), \
+             patch.object(physical, "source_association", side_effect=AssertionError("No read-time association")):
+            result = physical.state(db, {"id": 7}, {"status": "draft"})
+        self.assertEqual(result["composition"], composition)
+        self.assertEqual(result["candidates"], saved["sources"]["candidates"])
+        self.assertEqual(result["study_article_ids"], [822])
+        self.assertEqual(saved, before)
+        db.execute.assert_not_called()
+
+    def test_frozen_preview_collects_three_articles_five_briefs_and_study_once_per_selected_url(self):
+        urls = [f"https://news.test/content/images/{i}.png" for i in range(3)]
+        sources = {"study_article_ids": [9], "candidates": [
+            {"id": i, "images": [{"url": url} for url in urls]} for i in range(1, 10)]}
+        composition = physical.Composition(title="Weekly", year=2026, week=41, date_label="October", opening="Opening",
+            articles=[physical.Article(id=i, slot=slot, headline="Headline", body="Brief", source="WHO", image_url=urls[0])
+                      for i, slot in ((1, "front-lead"), (2, "back-main"), (3, "back-support"))],
+            highlights=[physical.Highlight(article_id=i, headline="Brief", body="Saved", source="WHO", image_url=urls[1])
+                        for i in range(4, 9)],
+            knowledge=physical.Knowledge(study=physical.LinkedCopy(article_id=9, body="Study", source="WHO", image_url=urls[1]))).model_dump()
+        composition["articles"][1]["image_url"] = ""
+        composition["highlights"][1]["image_url"] = ""
+        saved = {"composition": composition, "sources": sources}
+        before = deepcopy(saved)
+        requests = []
+        def respond(request):
+            requests.append(request.url.path)
+            return httpx.Response(200, content=PNG)
+        with patch.dict(os.environ, {"GHOST_PUBLIC_URL": "https://news.test", "GHOST_API_URL": "http://ghost:2368",
+                                     "GHOST_ADMIN_API_KEY": KEY}), \
+             patch.object(physical, "renderer", return_value={"html": "frozen"}) as render, self.transport(respond):
+            physical.frozen_preview(saved)
+        self.assertEqual(requests, ["/content/images/0.png", "/content/images/1.png"])
+        self.assertEqual(set(render.call_args.args[1]["images"]), set(urls[:2]))
+        self.assertEqual(saved, before)
+
+    def test_old_frozen_preview_and_export_retry_never_recompose_or_fetch(self):
+        db = MagicMock()
+        db.__enter__.return_value = db
+        html = '<html data-template-version="classic-newspaper-v1">Saved old copy</html>'
+        saved = {"version": 1, "approved_at": "saved", "frozen_html": html,
+                 "template_version": "classic-newspaper-v1", "html_sha256": sha256(html.encode()).hexdigest()}
+        current = {"current_version": 1, "digest_id": 7, "requested_version": 1}
+        with patch.object(physical, "connect", return_value=db), \
+             patch.object(physical, "issue", return_value={"id": 7}), \
+             patch.object(physical, "ghost_post", return_value={"status": "published"}), \
+             patch.object(physical, "edition", return_value=current), \
+             patch.object(physical, "version_row", return_value=saved), \
+             patch.object(physical, "frozen_preview", side_effect=AssertionError("Keep frozen HTML")), \
+             patch.object(physical.httpx, "Client", side_effect=AssertionError("No image fetch")), \
+             patch.object(physical, "renderer", return_value=(b"%PDF-old", CHECKS)) as render:
+            response = physical.preview("a" * 24, physical.Preview(version=1))
+            self.assertEqual(response.body, b"%PDF-old")
+            render.assert_called_once_with("/render", {"html": html, "preview": True})
+            def execute(query, params=None):
+                result = MagicMock()
+                result.fetchone.return_value = (saved if "SELECT * FROM newsletter_print_versions" in query else
+                    current if "SELECT e.*" in query else {"id": 7, "locked": True, "digest_id": 7})
+                return result
+            db.execute.side_effect = execute
+            render.reset_mock()
+            render.side_effect = [HTTPException(503, "Temporary failure"), (b"%PDF-old", CHECKS)]
+            self.assertTrue(physical.process_export())
+            self.assertTrue(physical.process_export())
+            self.assertEqual(render.call_args_list, [unittest.mock.call("/render", {"html": html})] * 2)
+            self.assertTrue(any("attempts=attempts+1" in call.args[0] for call in db.execute.call_args_list))
+
     def test_renderer_bounds_diagnostics_and_rejects_invalid_content_or_upstream_errors(self):
         for error, expected in (("Both sides overflow", "Both sides overflow"),
                                 ("x" * 500, "x" * 500), ("x" * 501, "Print validation failed"),
@@ -215,6 +448,7 @@ class PhysicalTransportTests(unittest.TestCase):
                 self.assertLessEqual(len(caught.exception.detail), 500)
                 self.assertIn("no-store", caught.exception.headers["Cache-Control"])
         invalid = [("/html", httpx.Response(200, json={"html": "copy", "template_version": "wrong-version"})),
+            ("/html", httpx.Response(200, json={"html": "old", "template_version": "classic-newspaper-v1"})),
             ("/html", httpx.Response(200, json={"html": 37, "template_version": physical.TEMPLATE_VERSION})),
             ("/html", httpx.Response(200, json=[])), ("/html", httpx.Response(200, content=b"not JSON: renderer-secret")),
             ("/render", httpx.Response(200, content=b"not PDF", headers={"X-Print-Checks": json.dumps(CHECKS)})),
@@ -472,6 +706,8 @@ class PhysicalSQLTests(unittest.TestCase):
         state = self.prepare()
         candidate = next(c for c in state["candidates"] if c["id"] == self.main["id"])
         composition = state["composition"]
+        for item in [*composition["highlights"], composition["knowledge"]["study"]]:
+            item.update(image_url="", image_alt="", caption="")
         composition["articles"] = [{"id": candidate["id"], "slot": "front-lead", "headline": "Manual short headline",
             "body": "Manual short copy preserving 37 cases.", "source": candidate["source"],
             "image_url": candidate["images"][0]["url"], "image_alt": "Manual alt", "caption": "WHO credit"}]
@@ -505,7 +741,9 @@ class PhysicalSQLTests(unittest.TestCase):
             + "</table>" + digest.article_section([self.main, self.study]))
         state = self.prepare()
         composition = state["composition"]
-        self.assertEqual(composition["highlights"], highlights)
+        self.assertEqual([{key: item[key] for key in ("headline", "body", "source")}
+                          for item in composition["highlights"]], highlights)
+        highlights = deepcopy(composition["highlights"])
         self.assertEqual(composition["surveillance"], rows)
         self.assertEqual(composition["articles"], [])
         self.assertEqual(self.version()["sources"]["weekly_html"], self.weekly["html"])
@@ -708,20 +946,26 @@ class PhysicalSQLTests(unittest.TestCase):
         self.assertEqual(len(self.image_requests), 1)
         self.assertEqual(sum(path == "/html" for path, _ in self.render_calls), 1)
 
-    def test_missing_invalid_or_unselected_images_cannot_freeze_or_approve(self):
+    def test_imageless_selection_can_freeze_and_approve_but_selected_image_failures_cannot(self):
         composition = self.selected_composition()
         composition["articles"][0].update(image_url="", image_alt="", caption="")
         self.save(composition)
-        self.preview(2, expected=422)
-        self.action("approve", 2, expected=422)
+        self.preview(2)
+        self.action("approve", 2)
+        imageless = self.version(2)
+        self.assertEqual(self.image_requests, [])
+        self.assertEqual(self.render_calls[0][1]["images"], {})
         composition["articles"][0]["image_url"] = self.posts[self.main["ghost_id"]]["feature_image"]
         self.save(composition, version=2)
         self.image_status = 404
         self.preview(3, expected=422)
         self.assertIsNone(self.version(3)["frozen_html"])
+        self.action("approve", 3, expected=422)
         self.image_status, self.image_bytes = 200, b"not an image"
         self.preview(3, expected=502)
         self.assertIsNone(self.version(3)["frozen_html"])
+        self.action("approve", 3, expected=422)
+        self.assertEqual(self.version(2), imageless)
 
     def test_approval_first_waits_for_publication_without_spending_attempts(self):
         self.prepare()

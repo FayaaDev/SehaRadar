@@ -16,6 +16,17 @@ function copy(value, fields) {
     if (!object(value)) throw new Error('Invalid object');
     return Object.fromEntries(fields.map(key => [key, text(value[key])]));
 }
+function linkedCopy(value, fields) {
+    const result = copy(value, fields);
+    if (Object.hasOwn(value, 'article_id')) {
+        if (value.article_id !== null && (!integer(value.article_id) || value.article_id === 0)) throw new Error('Invalid association');
+        result.article_id = value.article_id;
+    }
+    for (const key of ['image_url', 'image_alt', 'caption']) {
+        if (Object.hasOwn(value, key)) result[key] = text(value[key], key === 'image_url' ? 4096 : 50000);
+    }
+    return result;
+}
 function composition(value) {
     if (value === null) return null;
     const result = copy(value, ['title', 'date_label', 'opening']);
@@ -27,10 +38,10 @@ function composition(value) {
         return {...copy(article, ['headline', 'body', 'source', 'image_alt', 'caption']),
             id: article.id, slot: article.slot, image_url: article.image_url === null ? null : text(article.image_url, 4096)};
     });
-    result.highlights = value.highlights.map(item => copy(item, ['headline', 'body', 'source']));
+    result.highlights = value.highlights.map(item => linkedCopy(item, ['headline', 'body', 'source']));
     result.surveillance = value.surveillance.map(item => copy(item, ['disease', 'place', 'figure']));
     result.knowledge = Object.fromEntries(['number', 'study', 'medical', 'seasonal', 'history'].map(key =>
-        [key, copy(value.knowledge?.[key], ['body', 'source'])]));
+        [key, (key === 'study' ? linkedCopy : copy)(value.knowledge?.[key], ['body', 'source'])]));
     return result;
 }
 function state(value) {
@@ -38,6 +49,8 @@ function state(value) {
         typeof value.published !== 'boolean' || value.layout !== 'classic-newspaper' || !Array.isArray(value.candidates) ||
         !object(value.export) || !['idle', 'queued', 'rendering', 'failed', 'ready'].includes(value.export.status) ||
         !(value.export.artifact_version === null || integer(value.export.artifact_version))) throw new Error('Invalid state');
+    if (Object.hasOwn(value, 'study_article_ids') && (!Array.isArray(value.study_article_ids) ||
+        !value.study_article_ids.every(id => integer(id) && id > 0))) throw new Error('Invalid study IDs');
     return {version: value.version, approved_version: value.approved_version, composition: composition(value.composition),
         candidates: value.candidates.map(candidate => {
             if (!integer(candidate.id) || !Array.isArray(candidate.images)) throw new Error('Invalid candidate');
@@ -46,7 +59,8 @@ function state(value) {
         }), export: {status: value.export.status, artifact_version: value.export.artifact_version,
             error: value.export.error === null ? null : text(value.export.error, 4000)},
         published: value.published, layout: value.layout,
-        ...(Object.hasOwn(value, 'opening_suggestion') ? {opening_suggestion: text(value.opening_suggestion, 20000)} : {})};
+        ...(Object.hasOwn(value, 'opening_suggestion') ? {opening_suggestion: text(value.opening_suggestion, 20000)} : {}),
+        ...(Object.hasOwn(value, 'study_article_ids') ? {study_article_ids: value.study_article_ids.slice()} : {})};
 }
 async function boundedBody(response, limit) {
     const reader = response.body.getReader();

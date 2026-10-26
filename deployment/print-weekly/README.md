@@ -33,6 +33,31 @@ for current layout decisions; do not restore the baseline's 108 mm lead or
 
 ### Prepare → edit → save → preview → approve → publish → export
 
+**Illustrated Classic v2 — source-only (`SehaRadar-7386`, includes `SehaRadar-wd0w`):**
+the three reports, five briefs and study can each use one existing image (nine
+editorial photos plus the logo). Brief/study images are explicitly associated with
+a saved candidate; changing that association never replaces editorial text or its
+source. New preparation uses unique exact source links to initialize associations;
+legacy saved copy is not guessed or backfilled on reload. An editor can associate
+an existing custom study with any saved candidate, independently of the original
+digital-study selection. The selected study cannot also appear as a report/brief.
+
+V2 uses content-sized sections and larger back-report photographs instead of the
+fixed empty lead/report allocations. Images remain proportional and uncropped;
+the two tabloid sides, 14 mm safe margins and minimum 13 pt body stay unchanged.
+The exact saved week-42 copy with all nine offered images fits two pages with no
+layout errors; both PDF pages were visually inspected. Focused Docker checks:
+32 renderer tests, 17 backend tests, bridge/installer/DOM checks and real Chromium
+controls at 1440/390 px passed; 36 PostgreSQL integration tests were skipped.
+No staging stack was started. This revision is **not deployed**.
+
+New HTML uses `classic-newspaper-v2`; the renderer still accepts frozen v1 HTML
+without recomposition. API/renderer `/html` versions must cut over together, then
+the new bridge/UI can be activated. A saved frozen v1 edition stays v1 until an
+explicit changed composition is saved and previewed; do not re-prepare a curated
+edition merely to enable image associations. Keep current production images and
+all deployed overlays when planning rollout (including the renderer network).
+
 **PDF preview correction — deployed 2026-10-25 (`SehaRadar-rm9o`):** the panel now embeds
 the actual rendered PDF and retains a new-window link. Layout overflow, overlap,
 safe-area or pagination failures produce a diagnostic PDF with a visible warning;
@@ -48,6 +73,12 @@ in the [deployment record](../FAYAALINK.md#embedded-diagnostic-pdf-preview--depl
 Live browser POST-preview acceptance remains with the parent; monitoring remains
 stale/collection-failed. Deployment does not establish whole-system health.
 
+**Image defaults — source-only (`SehaRadar-wd0w`):** newly included articles select
+their first safe offered image by default. Editors can choose **بدون صورة**;
+intentional omission survives reload and remove/reinclude. Text-only articles are
+valid, and the imageless lead uses the full width with two text columns. Saved
+and frozen versions are not backfilled. This change has not been deployed.
+
 1. Open a saved **managed weekly issue** in native Ghost Admin and expand the
    print panel. The Ghost 6.67.0 overlay sits outside the editable document.
    `/ghost/epinews-print/{ghost_id}` verifies the native session and that staff
@@ -57,14 +88,19 @@ stale/collection-failed. Deployment does not establish whole-system health.
    then currently public managed Ghost articles still referenced by that issue.
    It saves the opening/supporting copy, candidate content, source weekly HTML
    and current editorial dictionaries as a new print version. It does not run
-   discovery or select articles/images automatically. Re-prepare is an explicit
+    discovery or select main articles automatically. Unambiguous linked briefs
+    and the study default to their first offered existing image. Re-prepare is an explicit
    fresh snapshot and requires another preview and approval.
 3. **Manually select and edit** independently of the digital issue. There are
-   **at most three article slots**, each independently selected:
+    **at most three main article slots**, each independently selected:
    `front-lead`, `back-main`, `back-support`. Each article and slot may occur only
-   once; unselected slots remain empty. Choose an offered existing image and
+    once; unselected slots remain empty. Review the default existing image or
+    choose **بدون صورة**, and
    edit its print headline, brief, plain-text source, alt text and caption.
-   Every selected article needs an image, headline, brief and source for preview.
+    Every selected article needs a headline, brief and source for preview.
+    Each of the five briefs and the study also has a saved-candidate association
+    and optional image controls. Select **بدون صورة** to omit a photo; bulk image
+    selection/clearing applies to all associated blocks without including articles.
    Edit the title/week/date, opening, highlights, surveillance and knowledge too.
    Optional grounded opening/article suggestions require configured generation
    and explicit application; manual editing works without it. The study belongs

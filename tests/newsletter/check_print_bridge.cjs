@@ -113,6 +113,38 @@ async function checkBridge() {
     value = {...original, opening_suggestion: 'افتتاحية مختصرة'};
     assert.deepEqual((await check(200, post({action: 'suggest', version: 1, article_id: 0}))).body, value);
     assert.equal(timeouts.at(-1), 180000, 'Opening suggestions retain the long generation timeout');
+    const extended = structuredClone(original);
+    extended.study_article_ids = [822];
+    Object.assign(extended.composition.highlights[0], {article_id: 12, image_url: '/brief.jpg', image_alt: 'بديل', caption: 'تعليق'});
+    Object.assign(extended.composition.knowledge.study, {article_id: 792, image_url: '', image_alt: '', caption: ''});
+    value = extended;
+    assert.deepEqual((await check(200)).body, extended, 'Extended highlight/study and legacy study IDs survive GET exactly');
+    const extendedSave = {action: 'save', version: 1, composition: extended.composition};
+    assert.deepEqual((await check(200, post(extendedSave))).body, extended);
+    assert.deepEqual(JSON.parse(calls.at(-1).options.body), extendedSave);
+    value = structuredClone(extended);
+    value.composition.highlights[0].article_id = null;
+    delete value.composition.highlights[0].caption;
+    assert.deepEqual((await check(200)).body, value, 'Nullable association and individually missing image fields stay missing');
+    for (const bad of [0, -1, 1.5, '12', true]) {
+        value = structuredClone(extended); value.composition.highlights[0].article_id = bad; await check(503);
+        value = structuredClone(extended); value.composition.knowledge.study.article_id = bad; await check(503);
+    }
+    for (const key of ['image_url', 'image_alt', 'caption']) {
+        value = structuredClone(extended); value.composition.highlights[0][key] = null; await check(503);
+        value = structuredClone(extended); value.composition.knowledge.study[key] = 42; await check(503);
+    }
+    for (const bad of [null, '822', [0], ['822'], [true]]) {
+        value = {...extended, study_article_ids: bad}; await check(503);
+    }
+    value = structuredClone(original);
+    Object.assign(value.composition.articles[0], {article_id: 99});
+    for (const key of ['number', 'medical', 'seasonal', 'history']) Object.assign(value.composition.knowledge[key], extended.composition.highlights[0]);
+    const stripped = structuredClone(original);
+    for (const key of ['number', 'medical', 'seasonal', 'history']) {
+        stripped.composition.knowledge[key] = {body: 'نص', source: 'مصدر'};
+    }
+    assert.deepEqual((await check(200)).body, stripped, 'Main keeps id/slot; other knowledge keeps only body/source');
     for (const exportStatus of ['idle', 'queued', 'rendering', 'failed', 'ready']) {
         value = {...original, export: {status: exportStatus, error: exportStatus === 'failed' ? '<b>fit error</b>' : null, artifact_version: exportStatus === 'ready' ? 1 : null}};
         assert.equal((await check(200)).body.export.status, exportStatus);
@@ -197,7 +229,7 @@ async function checkBridge() {
     await check(422, {...preview, body: {version: 1, replace: true}});
     await check(422, {...preview, body: {version: 0}});
     upstreamStatus = 422; await check(422, preview);
-    console.log('PASS: injected print bridge auth/proxy/PDF checks; versioned prepare, opening suggestions/180s timeout and bounded string-only 422 diagnostics');
+    console.log('PASS: injected print bridge auth/proxy/PDF checks; exact legacy/extended highlight/study round trips, optional study IDs and field allowlists');
 }
 function checkInstaller() {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'epinews-print-check-'));
@@ -248,7 +280,10 @@ async function checkEditor() {
         addEventListener(type, handler) { this.handlers[type] = handler; }
         focus() {}
         contains(element) { return descendants(this).includes(element); }
-        querySelectorAll() { return descendants(this).filter(element => element.tag === 'button'); }
+        querySelectorAll(selector) {
+            return descendants(this).filter(element => selector === '[data-study-candidate]' ?
+                element.dataset.studyCandidate !== undefined : element.tag === 'button');
+        }
         querySelector(selector) {
             if (selector === '[data-action=prepare]') return descendants(this).find(element => element.dataset.action === 'prepare');
             const key = /"([^"]+)"/.exec(selector)?.[1];
@@ -318,7 +353,10 @@ async function checkEditor() {
     assert.match(state.message.textContent, /Text overflow <img onerror=alert\(1\)>/);
     assert.equal(state.message.role, 'alert');
     state.data = null; state.draft = null; state.dirty = false;
-    const unselected = {...original, composition: {...composition, articles: []}};
+    const unselected = {...original, composition: {...composition, articles: []}, candidates: [
+        {...original.candidates[0], images: [{url: 'javascript:alert(1)'}, ...original.candidates[0].images]},
+        {...original.candidates[0], id: 13, images: []}
+    ]};
     context.fetch = async () => new Response(JSON.stringify(unselected));
     await context.api.request(state, null, false, true);
     assert.equal(state.draft.articles.length, 0, 'No article selection on prepare/load');
@@ -327,15 +365,35 @@ async function checkEditor() {
     let checkbox = descendants(state.editor).find(element => element.name === 'include-12');
     assert.equal(checkbox.checked, false);
     checkbox.checked = true; checkbox.handlers.change();
-    assert.equal(state.draft.articles.length, 1); assert.equal(state.draft.articles[0].image_url, '');
+    assert.equal(state.draft.articles.length, 1); assert.equal(state.draft.articles[0].image_url, original.candidates[0].images[0].url);
     assert.equal(allImages().disabled, false);
-    assert.equal(allImages().checked, false);
-    assert.equal(state.draft.articles[0].slot, '', 'No implicit image or placement');
+    assert.equal(allImages().checked, true);
+    assert.equal(state.draft.articles[0].slot, '', 'Default image does not imply placement');
+    let noImage = descendants(state.editor).find(element => element.name === 'include-13');
+    noImage.checked = true; noImage.handlers.change();
+    assert.equal(state.draft.articles[1].image_url, '', 'New articles without offered images remain text-only');
+    noImage = descendants(state.editor).find(element => element.name === 'include-13');
+    noImage.checked = false; noImage.handlers.change();
     const placement = descendants(state.editor).find(element => element.name === 'slot-12');
     placement.value = 'back-main'; placement.handlers.change();
     const images = descendants(state.editor).find(element => element.name === 'image-12');
-    images.value = original.candidates[0].images[0].url; images.handlers.change();
-    assert.equal(state.draft.articles[0].image_url, images.value);
+    images.value = ''; images.handlers.change();
+    assert.equal(state.draft.articles[0].image_url, '');
+    assert.equal(state.draft.articles[0].image_alt, '');
+    assert.equal(state.draft.articles[0].caption, '');
+    checkbox = descendants(state.editor).find(element => element.name === 'include-12');
+    checkbox.checked = false; checkbox.handlers.change();
+    checkbox = descendants(state.editor).find(element => element.name === 'include-12');
+    checkbox.checked = true; checkbox.handlers.change();
+    assert.equal(state.draft.articles[0].image_url, '', 'Remove/reinclude preserves deliberate image omission');
+    const restoredWithoutImage = {...original, composition: structuredClone(state.draft)};
+    context.fetch = async () => new Response(JSON.stringify(restoredWithoutImage));
+    await context.api.request(state, null, false, true);
+    assert.equal(state.draft.articles[0].image_url, '', 'Reload never reselects a manually omitted image');
+    const restoredImages = descendants(state.editor).find(element => element.name === 'image-12');
+    restoredImages.value = original.candidates[0].images[0].url; restoredImages.handlers.change();
+    images.value = restoredImages.value;
+    assert.equal(state.draft.articles[0].image_url, restoredImages.value);
     assert.equal(allImages().checked, true, 'Individual selection updates bulk checkbox');
     const headline = descendants(state.editor).find(element => element.name === 'headline' && element.value === 'عنوان');
     headline.value = 'عنوان محرّر'; headline.handlers.input();
@@ -422,6 +480,137 @@ async function checkEditor() {
     allImages().checked = false; allImages().handlers.change();
     assert(state.draft.articles.every(article => !article.image_url && !article.image_alt && !article.caption), 'Unchecking clears included image fields');
     assert.equal(allImages().checked, false); assert.equal(allImages().indeterminate, false);
+    // Legacy GET/render must not infer associations from source text or add optional fields.
+    const legacy = structuredClone(original);
+    legacy.study_article_ids = [822];
+    legacy.composition.knowledge.study = {body: 'دراسة محررة', source: 'https://source.test/792'};
+    legacy.composition.highlights[0].source = 'https://source.test/792';
+    const safeImages = [{url: 'javascript:alert(1)', alt: 'unsafe', caption: 'unsafe'},
+        {url: '/safe.jpg', alt: 'وصف أول', caption: 'تعليق أول'}, {url: '/alternate.jpg', alt: 'بديل', caption: 'تعليق بديل'}];
+    legacy.candidates = [12, 13, 14, 15, 792, 822, 900].map(articleId => ({id: articleId,
+        headline: `خبر ${articleId}`, body: 'نص مرشح لا يستبدل التحرير', source: `https://source.test/${articleId}`,
+        images: articleId === 900 ? [] : safeImages}));
+    const load = async data => {
+        context.fetch = async () => new Response(JSON.stringify(data));
+        await context.api.request(state, null, false, true);
+    };
+    const named = name => descendants(state.editor).find(element => element.name === name);
+    const change = (name, value) => { const control = named(name); control.value = value; control.handlers.change(); };
+    await load(legacy);
+    assert.equal(JSON.stringify(state.draft), JSON.stringify(legacy.composition), 'Rendering legacy controls adds no fields or guessed associations');
+    assert.equal(named('association-study').value, '');
+    assert.equal(named('include-822').disabled, true, 'Legacy study IDs apply until an explicit study selection');
+    const briefText = {...state.draft.highlights[0]};
+    const studyText = {...state.draft.knowledge.study};
+    change('association-study', '792');
+    assert.equal(state.draft.knowledge.study.article_id, 792, 'Study accepts any saved candidate, not just legacy study 822');
+    assert.equal(named('include-822').disabled, false, 'Explicit study overrides legacy exclusivity');
+    assert.equal(named('include-792').disabled, true);
+    assert.equal(named('association-highlight-0').children.find(option => option.value === '792').disabled, true);
+    const studyBodyControl = () => {
+        const label = descendants(state.editor).find(element => element.children.includes(named('association-study')));
+        const section = descendants(state.editor).find(element => element.children.includes(label));
+        return descendants(section).find(element => element.name === 'body');
+    };
+    const studyBody = studyBodyControl();
+    const study792 = () => named('association-highlight-0').children.find(option => option.value === '792');
+    studyBody.value = '  '; studyBody.handlers.input();
+    assert.equal(named('include-792').disabled, false, 'Clearing study text immediately releases main inclusion');
+    assert.equal(study792().disabled, false, 'Clearing study text immediately releases brief associations');
+    assert(descendants(state.editor).includes(studyBody), 'Typing does not rebuild the editor or replace the focused textarea');
+    change('association-highlight-0', '792');
+    const selectedStudyBody = studyBodyControl();
+    const selectedBrief = named('association-highlight-0');
+    const copyBeforeTyping = JSON.stringify(state.draft.highlights[0]);
+    selectedStudyBody.value = studyText.body; selectedStudyBody.handlers.input();
+    assert.equal(named('include-792').disabled, true, 'Retyping study text immediately reapplies main restriction');
+    assert.equal(study792().disabled, true, 'Retyping study text immediately reapplies brief restriction');
+    assert.equal(selectedBrief.value, '792', 'An existing selected association remains selected even when restricted');
+    assert.equal(JSON.stringify(state.draft.highlights[0]), copyBeforeTyping, 'Eligibility refresh never rewrites selected copy/images');
+    assert.equal(named('association-highlight-0'), selectedBrief);
+    assert(descendants(state.editor).includes(selectedStudyBody));
+    selectedStudyBody.value = ''; selectedStudyBody.handlers.input();
+    const studyInclude = named('include-792'); studyInclude.checked = true; studyInclude.handlers.change();
+    const includedStudyBody = studyBodyControl();
+    includedStudyBody.value = studyText.body; includedStudyBody.handlers.input();
+    assert.equal(named('include-792').checked, true, 'Existing main selection is preserved on retyping');
+    assert.equal(named('include-792').disabled, false, 'Existing main selection remains removable');
+    const removeStudy = named('include-792'); removeStudy.checked = false; removeStudy.handlers.change();
+    change('association-highlight-0', '13');
+    for (const [item, before] of [[state.draft.highlights[0], briefText], [state.draft.knowledge.study, studyText]]) {
+        assert.equal(item.body, before.body); assert.equal(item.source, before.source);
+        assert.equal(item.image_url, '/safe.jpg'); assert.equal(item.image_alt, 'وصف أول'); assert.equal(item.caption, 'تعليق أول');
+    }
+    assert.equal(state.draft.highlights[0].headline, briefText.headline);
+    assert.equal(named('image-highlight-0').children.find(option => option.value === 'javascript:alert(1)').disabled, true);
+    assert.equal(named('image-highlight-0').children[0].textContent, 'بدون صورة');
+    assert.equal(named('image-study').children[0].textContent, 'بدون صورة');
+    assert(descendants(state.editor).some(element => element.tag === 'img' && element.src === origin + '/safe.jpg' && element.alt === 'وصف أول'), 'Shipped controls show a safe thumbnail');
+    change('image-highlight-0', '/alternate.jpg');
+    // Metadata inputs are native fields in the same labeled group as the image selector.
+    const imageLabel = descendants(state.editor).find(element => element.children.includes(named('image-highlight-0')));
+    const row = descendants(state.editor).find(element => element.children.includes(imageLabel));
+    const alt = descendants(row).find(element => element.name === 'image_alt');
+    const caption = descendants(row).find(element => element.name === 'caption');
+    alt.value = 'وصف محرر'; alt.handlers.input(); caption.value = 'تعليق محرر'; caption.handlers.input();
+    change('image-study', '');
+    assert.equal(state.draft.knowledge.study.image_alt, ''); assert.equal(state.draft.knowledge.study.caption, '');
+    const extendedSaved = structuredClone(state.draft);
+    let savedPayload;
+    context.fetch = async (url, options) => {
+        savedPayload = JSON.parse(options.body);
+        return new Response(JSON.stringify({...legacy, version: 2, composition: savedPayload.composition}));
+    };
+    await context.api.request(state, {action: 'save', version: state.baseVersion, composition: state.draft});
+    assert.equal(JSON.stringify(savedPayload.composition), JSON.stringify(extendedSaved));
+    await load({...legacy, version: 2, composition: extendedSaved});
+    assert.equal(named('image-highlight-0').value, '/alternate.jpg');
+    assert.equal(state.draft.highlights[0].image_alt, 'وصف محرر');
+    assert.equal(named('image-study').value, '', 'Explicit study omission survives save and GET');
+    assert.equal(state.draft.knowledge.study.article_id, 792);
+    change('association-highlight-0', '');
+    assert.equal(state.draft.highlights[0].article_id, null);
+    for (const key of ['image_url', 'image_alt', 'caption']) assert.equal(state.draft.highlights[0][key], '');
+    assert.equal(state.draft.highlights[0].source, briefText.source);
+    change('association-highlight-0', '900');
+    assert.equal(state.draft.highlights[0].image_url, '', 'Imageless association stays text-only');
+    change('association-study', '');
+    for (const key of ['image_url', 'image_alt', 'caption']) assert.equal(state.draft.knowledge.study[key], '');
+    assert.equal(state.draft.knowledge.study.body, studyText.body);
+    assert.equal(state.draft.knowledge.study.source, studyText.source);
+    // One explicit bulk action covers exactly three main, five briefs and one study.
+    const nine = structuredClone(legacy);
+    nine.composition.articles = [12, 13, 14].map((articleId, index) => ({...composition.articles[0], id: articleId,
+        slot: ['front-lead', 'back-main', 'back-support'][index], image_url: '', image_alt: '', caption: ''}));
+    nine.composition.highlights = [15, 12, 13, 14, 822].map(articleId => ({headline: 'موجز محرر', body: 'نص محفوظ', source: 'مصدر محفوظ',
+        article_id: articleId, image_url: '', image_alt: '', caption: ''}));
+    Object.assign(nine.composition.highlights[0], {image_url: '/alternate.jpg', image_alt: 'بديل محرر', caption: 'تعليق محرر'});
+    nine.composition.knowledge.study = {...studyText, article_id: 792, image_url: '', image_alt: '', caption: ''};
+    await load(nine);
+    assert.equal(named('include-15').disabled, true, 'Manual main inclusion stops at three');
+    const includeFourth = named('include-15'); includeFourth.checked = true; includeFourth.handlers.change();
+    assert.equal(state.draft.articles.length, 3, 'Even a dispatched disabled inclusion cannot exceed three');
+    const textBeforeBulk = JSON.stringify(state.draft, (key, value) => ['image_url', 'image_alt', 'caption'].includes(key) ? undefined : value);
+    allImages().checked = true; allImages().handlers.change();
+    const imageBlocks = () => [...state.draft.articles, ...state.draft.highlights, state.draft.knowledge.study];
+    assert.equal(imageBlocks().length, 9); assert(imageBlocks().every(item => item.image_url));
+    assert.equal(state.draft.highlights[0].image_url, '/alternate.jpg');
+    assert.equal(state.draft.highlights[0].image_alt, 'بديل محرر');
+    assert.equal(state.draft.highlights[0].caption, 'تعليق محرر');
+    assert.equal(JSON.stringify(state.draft, (key, value) => ['image_url', 'image_alt', 'caption'].includes(key) ? undefined : value), textBeforeBulk);
+    change('image-highlight-1', ''); change('image-study', '');
+    assert.equal(allImages().indeterminate, true);
+    const omitted = structuredClone(state.draft);
+    await load({...nine, composition: omitted});
+    assert.equal(state.draft.highlights[1].image_url, ''); assert.equal(state.draft.knowledge.study.image_url, '');
+    allImages().checked = true; allImages().handlers.change();
+    assert.equal(state.draft.highlights[1].image_url, '/safe.jpg', 'Only explicit bulk select restores omitted images');
+    assert.equal(state.draft.knowledge.study.image_url, '/safe.jpg');
+    allImages().checked = false; allImages().handlers.change();
+    assert(imageBlocks().every(item => !item.image_url && !item.image_alt && !item.caption), 'Bulk clear clears all nine image/metadata sets');
+    const cleared = structuredClone(state.draft);
+    await load({...nine, composition: cleared});
+    assert.equal(JSON.stringify(state.draft), JSON.stringify(cleared), 'Bulk omission also survives reload');
     // Exercise the actual prepare button, including initial version zero and destructive refresh confirmation.
     let prepareCalls = [], confirmations = 0, confirm = true;
     context.window.confirm = () => { confirmations++; return confirm; };
@@ -453,6 +642,6 @@ async function checkEditor() {
     assert.equal(context.api.safeImage('/content/images/a.jpg'), origin + '/content/images/a.jpg');
     assert(!read('epinews-print-v1.js').includes('innerHTML'));
     assert(!read('epinews-print-v1.js').includes('APP_TOKEN'));
-    console.log('PASS: injected native-DOM selection/save/restore/conflicts/PDF/polling; prepare confirmation/version, preview-first approval, diagnostic text, explicit suggestions and 5/6 list limits');
+    console.log('PASS: shipped native-DOM associations, first-safe defaults, thumbnails, metadata/text preservation, omissions/save/reload, study override, max-three main and nine-block bulk; existing PDF/conflict/suggestion/list controls');
 }
 (async () => { await checkBridge(); checkInstaller(); await checkEditor(); })().catch(error => { console.error(error); process.exitCode = 1; });

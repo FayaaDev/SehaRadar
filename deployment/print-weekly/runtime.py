@@ -24,7 +24,8 @@ import sys
 import threading
 
 
-VERSION = "classic-newspaper-v1"
+VERSION = "classic-newspaper-v2"
+VERSIONS = {"classic-newspaper-v1", VERSION}
 ROOT = Path(__file__).resolve().parents[2]
 MAX_REQUEST = 32 * 1024 * 1024
 RENDER_TIMEOUT = 60
@@ -102,6 +103,34 @@ def embedded(value, font=False):
         raise ValueError("Embedded image cannot be decoded") from None
 
 
+def illustrated_copy(item, fields):
+    """Legacy brief/study JSON remains valid; only their added fields default."""
+    optional = {'article_id': None, 'image_url': '', 'image_alt': '', 'caption': ''}
+    if not isinstance(item, dict) or not set(fields) <= set(item) or set(item) - set(fields) - set(optional):
+        raise ValueError("Missing or unknown fields")
+    item = {**optional, **item}
+    if item['article_id'] is not None and (type(item['article_id']) is not int or item['article_id'] < 1):
+        raise ValueError("Invalid article identity")
+    for key, value in item.items():
+        if key != 'article_id':
+            string(value)
+    return item
+
+
+def selected_figure(item, images, used_images):
+    if not item['image_url']:
+        if item['caption'] or item['image_alt']:
+            raise ValueError("Image caption/alt requires a selected image")
+        return ''
+    if item['image_url'] not in images:
+        raise ValueError("Selected image missing from images map")
+    used_images.add(item['image_url'])
+    width, height = embedded(images[item['image_url']])
+    return (f'<figure><img class="photo" src="{images[item["image_url"]]}" width="{width}" height="{height}" '
+            f'alt="{escape(item["image_alt"], quote=True)}">'
+            + ('<figcaption>' + text(item['caption']) + '</figcaption>' if item['caption'] else '') + '</figure>')
+
+
 def compose(composition, images):
     object_fields(composition, ('layout', 'title', 'year', 'week', 'date_label', 'opening',
                                 'articles', 'highlights', 'surveillance', 'knowledge'))
@@ -112,7 +141,7 @@ def compose(composition, images):
         raise ValueError("Invalid year or week")
     for field in ('title', 'date_label', 'opening'):
         string(c[field])
-    if not isinstance(images, dict) or len(images) > 3:
+    if not isinstance(images, dict) or len(images) > 9:
         raise ValueError("Invalid images map")
     for key, value in images.items():
         string(key)
@@ -130,31 +159,18 @@ def compose(composition, images):
             raise ValueError("Invalid or repeated article identity/slot")
         used_slots.add(a['slot'])
         used_ids.add(a['id'])
-        figure = ''
-        if a['image_url']:
-            if a['image_url'] not in images:
-                raise ValueError("Selected image missing from images map")
-            used_images.add(a['image_url'])
-            width, height = embedded(images[a['image_url']])
-            figure = (f'<figure><img class="photo" src="{images[a["image_url"]]}" width="{width}" height="{height}" '
-                      f'alt="{escape(a["image_alt"], quote=True)}">'
-                      + ('<figcaption>' + text(a['caption']) + '</figcaption>' if a['caption'] else '') + '</figure>')
-        elif a['caption'] or a['image_alt']:
-            raise ValueError("Image caption/alt requires a selected image")
+        figure = selected_figure(a, images, used_images)
         values[SLOTS[a['slot']]] = (f'<h2 data-article-id="{a["id"]}">{text(a["headline"])}</h2>' + figure
                                    + '<div class="copy">' + paragraph(a['body']) + credit(a['source']) + '</div>')
-    if used_images != set(images):
-        raise ValueError("Unselected images in images map")
     highlights = []
     for i in range(5):
         content = ''
         if i < len(c['highlights']):
-            h = c['highlights'][i]
-            object_fields(h, ('headline', 'body', 'source'))
-            for value in h.values():
-                string(value)
+            h = illustrated_copy(c['highlights'][i], ('headline', 'body', 'source'))
+            figure = selected_figure(h, images, used_images)
             if any(h.values()):
-                content = '<h3>' + text(h['headline']) + '</h3>' + paragraph(h['body']) + credit(h['source'])
+                identity = f' data-article-id="{h["article_id"]}"' if h['article_id'] is not None else ''
+                content = '<h3' + identity + '>' + text(h['headline']) + '</h3>' + figure + paragraph(h['body']) + credit(h['source'])
         highlights.append(f'<section class="brief" data-slot="F-brief-{i+1}">{content}</section>')
     rows = []
     for row in c['surveillance']:
@@ -163,21 +179,31 @@ def compose(composition, images):
     surveillance = ('<h3>رصد الاسبوع</h3><table><thead><tr><th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th>'
                     '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table>') if rows else ''
     object_fields(c['knowledge'], KNOWLEDGE)
-    knowledge = []
+    knowledge = {}
     for kind, label in KNOWLEDGE.items():
         item = c['knowledge'][kind]
-        object_fields(item, ('body', 'source'))
-        for value in item.values():
-            string(value)
-        content = '<h3>' + label + '</h3>' + paragraph(item['body']) + credit(item['source']) if any(item.values()) else ''
-        knowledge.append(f'<section class="knowledge-item {kind}" data-slot="B-{kind}">{content}</section>')
+        figure, identity = '', ''
+        if kind == 'study':
+            item = illustrated_copy(item, ('body', 'source'))
+            figure = selected_figure(item, images, used_images)
+            identity = f' data-article-id="{item["article_id"]}"' if item['article_id'] is not None else ''
+        else:
+            object_fields(item, ('body', 'source'))
+            for value in item.values():
+                string(value)
+        content = '<h3' + identity + '>' + label + '</h3>' + figure + paragraph(item['body']) + credit(item['source']) if any(item.values()) else ''
+        knowledge[kind] = f'<section class="knowledge-item {kind}" data-slot="B-{kind}">{content}</section>'
+    if used_images != set(images):
+        raise ValueError("Unselected images in images map")
     assets = {'logo': ('docs/brand/seharadar-logo-horizontal-dark.png', 'image/png'),
               'text': ('deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf', 'font/ttf'),
               'digits': ('deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2', 'font/woff2')}
     values.update({key: data_url((ROOT / path).read_bytes(), mime) for key, (path, mime) in assets.items()})
     values.update(title=escape(c['title']), masthead_title=text(c['title']),
                   week=str(c['week']), year=str(c['year']), date=text(c['date_label']),
-                  opening=paragraph(c['opening']), highlights=''.join(highlights), knowledge=''.join(knowledge),
+                  opening=paragraph(c['opening']), highlights=''.join(highlights),
+                  knowledge=('<section class="knowledge-column">' + knowledge['number'] + knowledge['seasonal'] + '</section>'
+                             + knowledge['study'] + knowledge['medical'] + knowledge['history']),
                   surveillance='<section class="surveillance" data-slot="F-surveillance">' + surveillance + '</section>')
     template = Path(__file__).with_name('runtime-template.html').read_text(encoding='utf-8')
     # Single pass: editor strings containing {{...}} remain literal editorial text.
@@ -207,8 +233,10 @@ class FrozenHTML(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.stack, self.styles, self.counts = [], [], {}
+        self.attributes = []
         self.nodes = 0
         self.doctype = False
+        self.version = None
 
     def handle_decl(self, decl):
         if decl.lower() != 'doctype html' or self.doctype or self.stack:
@@ -219,11 +247,21 @@ class FrozenHTML(HTMLParser):
         self.nodes += 1
         if tag not in self.TAGS or self.nodes > 2000 or len(self.stack) > 30:
             raise ValueError("Invalid HTML element or document size")
-        if (self.stack[-1] if self.stack else None) not in self.PARENTS[tag]:
+        parent = self.stack[-1] if self.stack else None
+        section = self.attributes[-1] if self.attributes else {}
+        illustrated_section = (section.get('data-slot') in {f'F-brief-{i}' for i in range(1, 6)}
+                               and 'brief' in section.get('class', '').split()) or (
+                                   section.get('data-slot') == 'B-study' and
+                                   {'knowledge-item', 'study'} <= set(section.get('class', '').split()))
+        if parent not in self.PARENTS[tag] and not (tag == 'figure' and parent == 'section' and self.version == VERSION and illustrated_section):
             raise ValueError("Invalid HTML nesting")
         if len(dict(attrs)) != len(attrs) or any(k not in self.ATTRS or v is None for k, v in attrs):
             raise ValueError("Invalid HTML attributes")
         attributes = dict(attrs)
+        if 'data-template-version' in attributes:
+            if tag != 'main' or attributes['data-template-version'] not in VERSIONS:
+                raise ValueError("Unknown frozen template")
+            self.version = attributes['data-template-version']
         if 'src' in attributes:
             if tag != 'img':
                 raise ValueError("Unembedded resource")
@@ -238,6 +276,7 @@ class FrozenHTML(HTMLParser):
                 raise ValueError("Invalid HTML document structure")
         if tag not in self.VOID:
             self.stack.append(tag)
+            self.attributes.append(attributes)
 
     def handle_startendtag(self, tag, attrs):
         if tag not in self.VOID:
@@ -247,6 +286,7 @@ class FrozenHTML(HTMLParser):
     def handle_endtag(self, tag):
         if not self.stack or self.stack.pop() != tag:
             raise ValueError("Unbalanced HTML")
+        self.attributes.pop()
 
     def handle_data(self, value):
         if self.stack and self.stack[-1] == 'style':
@@ -272,6 +312,8 @@ def validate_html(markup):
         raise ValueError("Invalid HTML") from None
     if parser.stack or not parser.doctype or any(parser.counts.get(k) != 1 for k in ('html', 'head', 'body', 'title', 'style', 'main')):
         raise ValueError("Incomplete HTML document")
+    if parser.version not in VERSIONS:
+        raise ValueError("Unknown frozen template")
     css = ''.join(parser.styles)
     urls = re.findall(r'url\(\s*"([^"]+)"\s*\)', css, re.I)
     if len(urls) != 2:
@@ -282,6 +324,7 @@ def validate_html(markup):
     if ('\\' in stripped or '/*' in stripped or '<' in stripped or
         re.search(r'url|local\s*\(|@import|image-set|expression|@namespace|@supports|@keyframes|animation|transition', stripped, re.I)):
         raise ValueError("Unembedded or active CSS resource")
+    return parser.version
 
 
 # Text ranges detect overflow even when a fixed-height parent box still fits.
@@ -309,7 +352,8 @@ GEOMETRY = r"""() => {
   if(slots.length!==expected.length || expected.some(n=>slots.filter(e=>e.dataset.slot===n).length!==1)) fail('Missing or repeated editorial slots');
   const sheets=[...document.querySelectorAll('.sheet')];
   if(sheets.length!==2 || !sheets[0]?.matches('.front') || !sheets[1]?.matches('.back')) fail('Exactly front and back sheets required');
-  if(document.querySelector('main')?.dataset.templateVersion!=='classic-newspaper-v1') fail('Unknown frozen template');
+  const version=document.querySelector('main')?.dataset.templateVersion;
+  if(!['classic-newspaper-v1','classic-newspaper-v2'].includes(version)) fail('Unknown frozen template');
   if(JSON.stringify([...document.querySelectorAll('.page-number')].map(e=>e.textContent))!==JSON.stringify(['1','2'])) fail('Page numbers 1/2 required');
   if(document.body.textContent!==document.querySelector('main')?.textContent && document.body.textContent.trim()!==document.querySelector('main')?.textContent.trim()) fail('Content outside print sheets');
   for(const sheet of sheets) {
@@ -355,7 +399,7 @@ GEOMETRY = r"""() => {
     if(Math.abs(r.width/r.height-i.naturalWidth/i.naturalHeight)>.005 || (i.classList.contains('photo') && getComputedStyle(i).objectFit!=='contain')) fail('Image cropping or stretching forbidden');
     return {dpi:Math.round(dpi*10)/10,width:i.naturalWidth,height:i.naturalHeight};
   });
-  if(!document.querySelector('.logo') || images.length>4) fail('Invalid print images');
+  if(!document.querySelector('.logo') || images.length>(version==='classic-newspaper-v2'?10:4)) fail('Invalid print images');
   return {errors:[...errors],images};
 }"""
 
@@ -414,7 +458,7 @@ def validate_pdf(raw, *, preview=False):
 
 def render_document(markup, *, preview=False):
     """Worker entry: no network, page scripts, current templates, or current assets."""
-    validate_html(markup)
+    version = validate_html(markup)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get('CHROME_BIN', '/opt/google/chrome/chrome'),
@@ -463,7 +507,7 @@ def render_document(markup, *, preview=False):
                 raise ValueError("Network resources forbidden")
             checks = validate_pdf(raw, preview=preview)
             errors = sorted(set(checks['layout_errors']) | set(report['errors']))
-            checks.update(template_version=VERSION, images=report['images'], fits=not errors, layout_errors=errors)
+            checks.update(template_version=version, images=report['images'], fits=not errors, layout_errors=errors)
             return raw, checks
         finally:
             browser.close()
