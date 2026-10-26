@@ -10,6 +10,8 @@
 !docs/tham/*.woff2
 !docs/brand/
 !docs/brand/seharadar-logo-horizontal-dark.png
+!docs/brand/Logov2/
+!docs/brand/Logov2/**
 !Dockerfile
 !monitoring-web/
 !monitoring-web/**

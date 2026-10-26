@@ -195,7 +195,7 @@ def compose(composition, images):
         knowledge[kind] = f'<section class="knowledge-item {kind}" data-slot="B-{kind}">{content}</section>'
     if used_images != set(images):
         raise ValueError("Unselected images in images map")
-    assets = {'logo': ('docs/brand/seharadar-logo-horizontal-dark.png', 'image/png'),
+    assets = {'logo': ('docs/brand/Logov2/nobg/logos/logo-512-512x512.png', 'image/png'),
               'text': ('deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf', 'font/ttf'),
               'digits': ('deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2', 'font/woff2')}
     values.update({key: data_url((ROOT / path).read_bytes(), mime) for key, (path, mime) in assets.items()})

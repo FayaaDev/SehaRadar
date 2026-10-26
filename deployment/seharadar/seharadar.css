@@ -93,7 +93,7 @@ input::placeholder, textarea::placeholder { color: var(--sr-muted); opacity: 1; 
 #gh-head .gh-head-inner { max-width: 1240px; margin-inline: auto; }
 .gh-head-logo { display: block; }
 .seharadar-wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--sr-brand); font-size: 2.2rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
-.seharadar-wordmark-mark { display: block; width: 40px; height: 40px; flex: none; border-radius: 50%; }
+.seharadar-wordmark-mark { display: block; width: 40px; height: 40px; flex: none; }
 .gh-foot .seharadar-wordmark { flex-direction: column; gap: 8px; font-size: 2rem; }
 .gh-foot .seharadar-wordmark-mark { width: 48px; height: 48px; }
 .seharadar-brand-logo { border-radius: 0; }

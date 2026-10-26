@@ -27,6 +27,7 @@ editorial = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(editorial)
 DICTIONARIES = editorial.load_dictionaries()
 DISCLAIMER = 'هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.'
+LOGO = ROOT / 'docs/brand/Logov2/nobg/logos/logo-512-512x512.png'
 OMITTED_PRINT_CAPTION = 'رسم توضيحي مولّد بالذكاء الاصطناعي'
 
 # Range boxes catch overflowing text even when its parent has a fixed height.
@@ -121,6 +122,15 @@ PRINT_GEOMETRY = r"""() => {
   const y=rules.map((e,i)=>e.getBoundingClientRect().top-[front,back][i].getBoundingClientRect().top);
   if(Math.abs(y[0]-y[1])>1) errors.push('main separators must share y coordinate');
   const banner=document.querySelector('.week-banner'), strip=document.querySelector('.masthead');
+  const logo=document.querySelector('.logo');
+  if(!strip || !logo) errors.push('missing print branding');
+  else {
+    const b=strip.getBoundingClientRect(), r=logo.getBoundingClientRect(), mm=96/25.4;
+    if(Math.abs(b.height/mm-44)>.1) errors.push('44mm masthead required');
+    if(Math.abs(r.width/mm-22)>.1 || Math.abs(r.height/mm-22)>.1 ||
+       logo.naturalWidth!==512 || logo.naturalHeight!==512 || getComputedStyle(logo).objectFit!=='contain')
+      errors.push('bounded square Logov2 mark required');
+  }
   if(!banner || !strip) errors.push('missing centered week banner');
   else {
     const a=banner.getBoundingClientRect(), b=strip.getBoundingClientRect();
@@ -238,7 +248,7 @@ def article_credit(article):
 def compose(template=None, captured=None):
     issue = print_issue(issue_data() if captured is None else captured)
     assets = {
-        'logo': (ROOT / 'docs/brand/seharadar-logo-horizontal-dark.png', 'image/png'),
+        'logo': (LOGO, 'image/png'),
         'text': (ROOT / 'deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf', 'font/ttf'),
         'digits': (ROOT / 'deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2', 'font/woff2'),
     }
@@ -368,6 +378,9 @@ async def content_errors(page, captured=None):
     await matches('.back-support .copy .source', ['المصدر: BBC News'])
     await matches('.lead .copy .source', ['المصدر: The Guardian'])
     await matches('.masthead p', ['41', '2026', '11 إلى 17 أكتوبر'])
+    await matches('.brand-name', ['رادار صحة'])
+    if await page.locator('.logo').get_attribute('src') != data_url(LOGO.read_bytes(), 'image/png'):
+        errors.append('Logov2 bytes mismatch')
     await matches('.week-number', ['41'])
     await matches('.week-year', ['2026'])
     await matches('.summary-title', ['ملخص الاسبوع'])
@@ -622,8 +635,7 @@ async def diagnose():
         report['used_fonts_custom'] = used_fonts
         report['source_sha256'] = hashes
         report['final_layout_ids'] = LAYOUT
-        logo = ROOT / 'docs/brand/seharadar-logo-horizontal-dark.png'
-        report['logo_dark_bytes_verified'] = await page.locator('.logo').get_attribute('src') == data_url(logo.read_bytes(), 'image/png')
+        report['logov2_bytes_verified'] = await page.locator('.logo').get_attribute('src') == data_url(LOGO.read_bytes(), 'image/png')
         for side in ('front', 'back'):
             await page.locator('.sheet.' + side).screenshot(path=str(OUT / f'diagnostic-{side}.png'))
         await page.pdf(path=str(OUT / 'diagnostic.pdf'), prefer_css_page_size=True,
@@ -631,14 +643,14 @@ async def diagnose():
         await browser.close()
     (OUT / 'diagnostic.json').write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + '\n')
     summary = {'validation_errors': report['validation_errors'], 'images': report['images'],
-        'logo_dark_bytes_verified': report['logo_dark_bytes_verified'],
+        'logov2_bytes_verified': report['logov2_bytes_verified'],
         'used_fonts_custom': report['used_fonts_custom'], 'sheets': []}
     for sheet in report['sheets']:
         summary['sheets'].append({'side': sheet['side'], 'safe_bottom_mm': sheet['safe_bottom_mm'],
             'grids': [{k: v for k, v in g.items() if k != 'children'} for g in sheet['grids']],
             'slots': [{k: v for k, v in slot.items() if k not in ('children', 'leaves')} for slot in sheet['slots']]})
     (OUT / 'diagnostic-summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n')
-    print('Logo dark bytes verified:', report['logo_dark_bytes_verified'], '| Custom fonts:', used_fonts)
+    print('Logov2 bytes verified:', report['logov2_bytes_verified'], '| Custom fonts:', used_fonts)
     for sheet in report['sheets']:
         print(sheet['side'], '| grid rows mm:', sheet['grids'][0]['rows_mm'])
         for slot in sheet['slots']:
@@ -725,6 +737,9 @@ async def run():
             assert await page.evaluate(GEOMETRY), label + ' not detected'
             negative.append(label)
         for selector, code, label, expected in [
+            ('.logo', "e.style.height='99mm'", 'square mark overflow', 'bounded square Logov2'),
+            ('.masthead', "e.style.height='50mm'", 'masthead height changed', '44mm masthead'),
+            ('.brand-name', 'e.remove()', 'missing app name', 'content incomplete'),
             ('.brief', "const a=e.getBoundingClientRect(),b=e.nextElementSibling.getBoundingClientRect();e.style.position='relative';e.style.left=(b.left-a.left)+'px';e.style.top=(b.top-a.top)+'px'", 'overlapping module', 'overlapping modules'),
             ('.brief', "e.style.marginInlineStart='3mm'", 'misaligned grid child', 'misaligned child'),
             ('.lead .copy', "e.style.height='5mm';e.style.overflow='hidden'", 'clipped copy', 'clipping/shrinking'),

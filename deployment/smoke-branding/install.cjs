@@ -10,11 +10,12 @@ function install(theme, brandAssets) {
         throw new Error('Expected edition-epinews-ea97608');
     }
     const root = path.join(theme, 'default.hbs');
-    let text = read(root);
+    let text = read(root).replaceAll('smoke-branding/seharadar-favicon-32.png', 'smoke-branding/logov2-favicon-32.png')
+        .replaceAll('smoke-branding/seharadar-apple-touch-icon.png', 'smoke-branding/logov2-apple-touch-icon.png');
     const css = '    <link rel="stylesheet" href="{{asset "css/newsroom-rtl.css"}}">';
     const brandedCss = css + '\n    <link rel="stylesheet" href="{{asset "smoke-branding/branding.css"}}">' +
-        '\n    <link rel="icon" type="image/png" sizes="32x32" href="{{asset "smoke-branding/seharadar-favicon-32.png"}}">' +
-        '\n    <link rel="apple-touch-icon" href="{{asset "smoke-branding/seharadar-apple-touch-icon.png"}}">';
+        '\n    <link rel="icon" type="image/png" sizes="32x32" href="{{asset "smoke-branding/logov2-favicon-32.png"}}">' +
+        '\n    <link rel="apple-touch-icon" href="{{asset "smoke-branding/logov2-apple-touch-icon.png"}}">';
     const header = `                    <a class="gh-head-logo" href="{{@site.url}}">
                         {{#if @site.logo}}
                             <img src="{{@site.logo}}" alt="{{@site.title}}">
@@ -40,9 +41,13 @@ function install(theme, brandAssets) {
 
     // Read every input before creating directories or changing the theme.
     const files = new Map();
-    for (const name of ['seharadar-icon.png', 'seharadar-logo-horizontal-dark.png',
-        'seharadar-favicon-32.png', 'seharadar-apple-touch-icon.png', 'palette.css']) {
-        files.set(`assets/smoke-branding/${name}`, fs.readFileSync(path.join(brandAssets, name)));
+    for (const [name, source] of Object.entries({
+        'logov2-icon.png': 'Logov2/nobg/logos/logo-128-128x128.png',
+        'logov2-favicon-32.png': 'Logov2/icons/favicon-32-32x32.png',
+        'logov2-apple-touch-icon.png': 'Logov2/icons/apple-touch-180x180.png',
+        'palette.css': 'palette.css',
+    })) {
+        files.set(`assets/smoke-branding/${name}`, fs.readFileSync(path.join(brandAssets, source)));
     }
     for (const name of ['branding.css', 'fonts/Arsenica-Arabic-Antiqua-Demibold.ttf', 'fonts/thmanyahsans-Bold.woff2']) {
         files.set(`assets/smoke-branding/${name}`, fs.readFileSync(path.join(__dirname, name)));

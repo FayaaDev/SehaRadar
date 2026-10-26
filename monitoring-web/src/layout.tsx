@@ -3,7 +3,7 @@
 import { useSyncExternalStore, type CSSProperties } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
-import { Activity, AlertTriangle, ArrowUpRight, Database, ListChecks, LockKeyhole, Radar, Radio, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpRight, Database, ListChecks, LockKeyhole, Radio, X } from 'lucide-react';
 import { telemetry } from './telemetry';
 import { Badge, Button } from './ui';
 import { Separator } from './components/ui/separator';
@@ -27,7 +27,7 @@ function MonitoringSidebar() {
   const {setOpenMobile} = useSidebar();
   return <Sidebar variant="inset" collapsible="icon" className="monitoring-sidebar **:data-[slot=sidebar-inner]:bg-background **:data-[slot=sidebar-inner]:border **:data-[slot=sidebar-inner]:border-border">
     <SidebarHeader className="flex-row items-center justify-between border-b border-border p-3">
-      <Link to="/" className="brand" aria-label="SehaRadar operations overview" onClick={() => setOpenMobile(false)}><Radar className="size-7 shrink-0" aria-hidden="true" /><span className="group-data-[collapsible=icon]:hidden">SehaRadar<small>Operations workspace</small></span></Link>
+      <Link to="/" className="brand" aria-label="SehaRadar operations overview" onClick={() => setOpenMobile(false)}><img src="/monitoring/logov2-logo-128-128x128.png" width="28" height="28" className="size-7 shrink-0 object-contain" alt="" /><span className="group-data-[collapsible=icon]:hidden">SehaRadar<small>Operations workspace</small></span></Link>
       <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close navigation" onClick={() => setOpenMobile(false)}><X aria-hidden="true" /></Button>
     </SidebarHeader>
     <SidebarContent><SidebarGroup className="px-3 py-4 group-data-[collapsible=icon]:px-2">

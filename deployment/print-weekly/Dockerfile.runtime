@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=dependencies /opt/print-libs /opt/print-libs
 COPY deployment/print-weekly/runtime.py deployment/print-weekly/runtime-template.html /app/deployment/print-weekly/
 COPY deployment/smoke-branding/fonts/Arsenica-Arabic-Antiqua-Demibold.ttf deployment/smoke-branding/fonts/thmanyahsans-Bold.woff2 /app/deployment/smoke-branding/fonts/
-COPY docs/brand/seharadar-logo-horizontal-dark.png /app/docs/brand/seharadar-logo-horizontal-dark.png
+COPY docs/brand/Logov2/nobg/logos/logo-512-512x512.png /app/docs/brand/Logov2/nobg/logos/logo-512-512x512.png
 USER 1000:1000
 EXPOSE 8010
 HEALTHCHECK --interval=30s --timeout=3s CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=2).read()"]

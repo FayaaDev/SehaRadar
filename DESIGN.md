@@ -208,7 +208,27 @@ Theme contract is embedded in the installed root template. Operator setup, theme
 
 SehaRadar — Arabic name «رادار صحة» (<https://x.com/SehaRadar>) — is the public-health brand theme, `seharadar-newsroom`, derived from the pinned Arabic Edition adaptation and rebranded from the earlier Manfath theme. Implementation and provenance live in `deployment/seharadar/`. Native Ghost Admin is separate from the public brand; Edition remains available. Installing or updating either theme does not choose the active theme: operators explicitly activate it in Ghost Design, with the selection persisted in MySQL.
 
-### Brand authority — PDF, adopted 2026-10-15
+### Logo authority — Logov2, adopted 2026-10-26
+
+`docs/brand/Logov2/` supersedes the PDF's radar artwork for current app branding.
+Use its transparent square mark beside the existing live app name (Arabic in public
+headers/footers, English in the monitoring sidebar); preserve the image's proportions and
+orientation. Header/footer mark slots remain 40px desktop and 34px mobile. Browser
+and touch icons use the kit's navy-backed icon exports. The packaged theme's
+image-less article fallback contains the square mark; actual editorial images
+retain precedence. Print places the transparent mark beside the publication name
+in a bounded 22mm square within the existing 44mm masthead. Keep the palette,
+typography, navigation, and content layout below. No new wordmark is supplied in
+this kit, so use live text rather than the retired PDF horizontal lockup.
+Status: source-only; no production rollout established. Reported checks passed:
+actual reader `RootLayout` desktop/mobile screenshots (branding shell, not populated
+reader acceptance), monitoring in Docker Chromium, and print prototype geometry tests.
+Final substitute review returned **SHIP** for the narrow source/diff and reader
+screenshots; monitoring/print screenshots were unavailable to that reviewer. The
+final renderer image passed 31 checks, including synthetic PDF rendering, with one
+optional exact-current-edition fixture skipped. Physical-print acceptance remains pending.
+
+### Historical artwork authority — PDF, adopted 2026-10-15
 
 [`docs/brand/brand.pdf`](docs/brand/brand.pdf) (14 pages) supersedes the earlier logo-derived palette, Noto typography and logo fallback guidance in this section. Brand name: **رادار صحة**; descriptor: **رصد يومي لأخبار الصحة العامة**. This is the design and asset contract; adoption here does not establish that the running theme has been updated. Preserve explicit Ghost theme activation and uploaded-logo precedence.
 

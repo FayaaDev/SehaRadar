@@ -35,6 +35,19 @@ try {
     fs.writeFileSync(root, original);
     install(copy, kit);
     const after = snapshot(copy);
+    for (const [name, source] of Object.entries({
+        'logov2-icon.png': 'Logov2/nobg/logos/logo-128-128x128.png',
+        'logov2-favicon-32.png': 'Logov2/icons/favicon-32-32x32.png',
+        'logov2-apple-touch-icon.png': 'Logov2/icons/apple-touch-180x180.png',
+    })) {
+        assert(fs.readFileSync(path.join(copy, 'assets/smoke-branding', name))
+            .equals(fs.readFileSync(path.join(kit, source))), `Logov2 bytes: ${name}`);
+    }
+    fs.writeFileSync(root, fs.readFileSync(root, 'utf8')
+        .replaceAll('smoke-branding/logov2-favicon-32.png', 'smoke-branding/seharadar-favicon-32.png')
+        .replaceAll('smoke-branding/logov2-apple-touch-icon.png', 'smoke-branding/seharadar-apple-touch-icon.png'));
+    install(copy, kit);
+    assert.deepEqual(snapshot(copy), after, 'Upgrade from previous favicon links must be byte-identical');
     install(copy, kit);
     assert.deepEqual(snapshot(copy), after, 'Second install must be byte-identical');
     for (const [name, bytes] of Object.entries(before)) {
@@ -71,10 +84,10 @@ try {
     const renderHeader = handlebars.compile(fs.readFileSync(path.join(copy, 'partials/smoke-branding-header.hbs'), 'utf8'));
     for (const logo of ['', '/content/images/uploaded-badge.png']) {
         const header = renderHeader({}, {data: {site: {logo, title: 'رادار صحة | Seha Radar'}}});
-        assert(header.includes('smoke-branding/seharadar-icon.png') && header.includes('<span>رادار صحة</span>'), 'Header must show the radar icon and Arabic wordmark regardless of uploaded logo');
+        assert(header.includes('smoke-branding/logov2-icon.png') && header.includes('<span>رادار صحة</span>'), 'Header must show the Logov2 icon and Arabic wordmark regardless of uploaded logo');
         assert(!header.includes('uploaded-badge.png'), 'Uploaded badge must not replace the header wordmark');
         const html = renderFooter({}, {data: {site: {logo, title: 'رادار صحة', url: 'https://example.test', secondary_navigation: []}}});
-        assert(html.includes('smoke-branding/seharadar-logo-horizontal-dark.png'), 'Footer must retain the branded wordmark with an uploaded logo');
+        assert(html.includes('smoke-branding/logov2-icon.png') && html.includes('<span>رادار صحة</span>'), 'Footer must retain the Logov2 mark and name with an uploaded logo');
         assert(!html.includes('uploaded-badge.png'), 'Uploaded badge must not replace the footer wordmark');
         assert(html.includes('class="gh-foot-menu"') && !html.includes('no-menu'), 'Footer navigation must not depend on secondary navigation settings');
     }

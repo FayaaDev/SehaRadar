@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://seharadar.com"),
   title: { default: "رادار صحة", template: "%s — رادار صحة" },
   description: "رصد يومي لأخبار الصحة العامة",
-  icons: { icon: "/reader/brand/seharadar-favicon-32.png", apple: "/reader/brand/seharadar-apple-touch-icon.png" },
+  icons: { icon: "/reader/brand/logov2-favicon-32.png", apple: "/reader/brand/logov2-apple-touch-icon.png" },
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="gh-head-inner">
             <div className="gh-head-brand"><div className="gh-head-brand-wrapper">
               <a className="gh-head-logo" href="/news/" aria-label="رادار صحة — الأخبار">
-                <span className="smoke-branding-wordmark"><img src="/reader/brand/seharadar-icon.png" alt="" width="40" height="40" /><span>رادار صحة</span></span>
+                <span className="smoke-branding-wordmark"><img src="/reader/brand/logov2-icon.png" alt="" width="40" height="40" /><span>رادار صحة</span></span>
               </a>
             </div></div>
             <nav className="gh-head-menu" aria-label="التنقل الرئيسي">
@@ -42,8 +42,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="gh-foot-inner gh-inner">
             <div className="smoke-branding-footer">
               <a className="smoke-branding-footer-logo" href="/news/">
-                <img className="smoke-branding-lockup" src="/reader/brand/seharadar-logo-horizontal-dark.png" alt="رادار صحة" width="240" />
-                <span className="smoke-branding-wordmark smoke-branding-compact"><img src="/reader/brand/seharadar-icon.png" alt="" width="40" height="40" /><span>رادار صحة</span></span>
+                <span className="smoke-branding-wordmark"><img src="/reader/brand/logov2-icon.png" alt="" width="40" height="40" /><span>رادار صحة</span></span>
               </a>
               <div className="gh-copyright">© {new Date().getFullYear()}</div>
               <div className="smoke-branding-social">

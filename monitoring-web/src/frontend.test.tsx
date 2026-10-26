@@ -203,6 +203,8 @@ describe('semantic presentation against current projections', () => {
     expect(html).toContain('href="#main"'); expect(html).toContain('id="main"');
     expect(html).toContain('Saved job evidence'); expect(html).toContain('href="/ghost/"');
     expect(html).toContain('Owner workspace · read-only');
+    expect(html).toContain('src="/monitoring/logov2-logo-128-128x128.png"');
+    expect(html).toContain('width="28" height="28"');
   });
   test('focused overflow regions handle both arrows without taking child-control or non-scroll keys', () => {
     const moves: number[] = []; let prevented = 0;

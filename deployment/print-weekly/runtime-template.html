@@ -22,7 +22,8 @@ bdi { unicode-bidi: isolate; }
 [data-slot] { min-width: 0; min-height: 0; break-inside: avoid; }
 .masthead, .summary-title, .opening, .lead, .headlines, .back-head, .knowledge, .footer { grid-column: 1 / -1; }
 .masthead { display: grid; grid-template-columns: 1fr 30mm 1fr; grid-template-rows: 1fr auto; align-items: center; background: var(--night); color: white; padding: 3mm 6mm; gap: 1mm 5mm; border-bottom: 2mm solid var(--radar); }
-.logo { width: 99mm; height: auto; display: block; }
+.logo { grid-column: 1; grid-row: 1; width: 22mm; height: 22mm; max-width: 100%; object-fit: contain; display: block; }
+.brand-name { grid-column: 1; grid-row: 1; margin-inline-start: 26mm; font-size: 27pt; line-height: 1.4; }
 .masthead h1 { grid-column: 3; grid-row: 1; font-size: 27pt; line-height: 1.4; }
 .week-banner { grid-column: 2; grid-row: 1; text-align: center; color: var(--pulse); }
 .week-number { font-size: 38pt; line-height: 1.4; }
@@ -81,7 +82,7 @@ th, td { padding: 1.1mm 1mm; vertical-align: top; border-bottom: .15mm solid var
 <body>
 <main class="preview" data-template-version="classic-newspaper-v2">
 <section class="sheet front" aria-label="الوجه الأمامي">
-<header class="masthead" data-slot="F-masthead"><img class="logo" src="{{logo}}" width="1200" height="300" alt="رادار صحة"><h1>{{masthead_title}}</h1><div class="week-banner" aria-label="الأسبوع الوبائي"><p class="week-number">{{week}}</p><p class="week-year">{{year}}</p></div><p class="date-range">{{date}}</p></header>
+<header class="masthead" data-slot="F-masthead"><img class="logo" src="{{logo}}" width="512" height="512" alt=""><h2 class="brand-name">رادار صحة</h2><h1>{{masthead_title}}</h1><div class="week-banner" aria-label="الأسبوع الوبائي"><p class="week-number">{{week}}</p><p class="week-year">{{year}}</p></div><p class="date-range">{{date}}</p></header>
 <h2 class="summary-title" data-slot="F-summary">ملخص الاسبوع</h2>
 <section class="opening" data-slot="F-opening" aria-label="افتتاحية العدد">{{opening}}</section>
 <article class="lead" data-slot="F-lead">{{lead}}</article>
