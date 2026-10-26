@@ -1,5 +1,39 @@
 # EpiNews on FayaaLink
 
+## Print renderer connectivity — runtime correction 2026-10-25 (SehaRadar-y15j.1)
+
+User authorized the smallest reversible runtime repair; completed **20:39:55 UTC**.
+Print-v4 preview for Ghost `6add1c884b1af1000177ced4` returned503 at20:36:29Z:
+backend DNS resolution of `physical-renderer` failed before rendering. Backend's
+18:52:42Z recreation used only root/fayaalink Compose files and omitted the
+physical network; renderer remained healthy on `epinews_physical`.
+
+Immediately reverified exact backend identity/image, renderer/Ghost images,
+network membership and the unchanged deployed `print.compose.yml` SHA-256
+`42bda1a74b3f950aa3ea8a8f80319facd98a945a5b84631b5120793317208842`,
+which specifies backend networks `[default, physical]`. Ran only:
+
+```sh
+docker network connect epinews_physical 973530a4fc5752e9f06183001119a3413334720e7068b9d41e491db9e042d260
+```
+
+Backend gained `192.168.48.3`; its existing default endpoint was preserved.
+From that container, `physical-renderer` resolves to `192.168.48.2`, renderer
+`/health` returns200 / `classic-newspaper-v1`, and backend `/health` returns200.
+Eight origin/apex GETs (`/health`, `/news/`, `/weekly-newsletter/`, `/ghost/`)
+returned200. All53 running-container IDs/images/start times/PIDs/restart counts,
+Config and HostConfig matched before/after; other network endpoints matched.
+Ten EpiNews services running, eight health-checked healthy, zero restarts.
+Preserved newer backend image `sha256:3c52ca89811365938c05ae8a609d15bf1e36ab57a3cb23bb3f0683a2aa47966b`
+and Ghost image `sha256:14f1856630fa31998c5adf0fb81d21132cf0f02c2a5e654a5ae4e7d0de5d493d`.
+
+No recreate/restart, image/env/source/server-config change or editorial operation;
+parent owns actual preview. Layout fit remains unverified. Monitoring freshness
+was not reassessed. **Runtime-only:** a later recreation can lose this connection;
+reconcile the complete overlay chain with newer images before durable deployment,
+rather than blindly restoring the older print image pins. Exact rollback is
+`docker network disconnect epinews_physical 973530a4fc5752e9f06183001119a3413334720e7068b9d41e491db9e042d260`.
+
 ## Embedded diagnostic PDF preview — deployed 2026-10-25 (SehaRadar-rm9o)
 
 User explicitly authorized surgical production deployment and waived staging.
