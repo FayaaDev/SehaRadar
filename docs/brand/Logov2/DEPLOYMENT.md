@@ -1,5 +1,47 @@
 # Logov2 — deployed 2026-10-26
 
+## Larger footer mark — deployed 2026-10-26 (`SehaRadar-mdgk`)
+
+User authorized commit/push/deploy; source `d732c1b` was pushed to `origin/main`
+along with the two previously local Logov2 commits. Footer marks now measure
+96×96px at 1440/390px; header marks stay 40/34px, name text 22/19px and copyright
+14px. Only one CSS rule changed in each branding stylesheet; the design contract
+was aligned. Local preview remains available separately.
+
+Ghost alone was recreated on the same `28ee4b82…` image with all six overlays.
+Its persistent/export/served CSS matches SHA-256
+`5432888d552210b5e42aa319bb7d465dac1f5d02ccb01b68505ba57717f37eeb`;
+117 other theme files and 52 unaffected container markers/configurations/networks
+were unchanged. The stylesheet fingerprint changed to `VDKIjVUiELXkKqMZ`.
+Seven origin route/CSS checks passed; ten services running, eight healthy where
+checked, zero restarts. Monitoring remains stale/`collection_unavailable`, with
+115,873.45s reported lag. Server source/dirty state and service images preserved.
+
+Reader version `2a778086-b5fb-4458-a324-1457acbccda1` serves 100% of traffic via
+deployment `594b9a0f-713a-4270-8368-4f790afeecff`, at
+`2026-10-26T15:37:50.070421Z`. Its current apex route ID is
+`feec1c4e20824bd2893b479144a473e7`; Kanban exclusions, bindings, secret, origin and
+observability settings remain unchanged. Docker production build/dry-run and
+Ghost installer checks passed. Live public QA passed six route checks and exact
+CSS hashing, with desktop/mobile geometry verified and no overflow/browser errors.
+Reader CSS uses `public, max-age=0, must-revalidate` and served the current bytes.
+
+Scoped CSS/config backup:
+`/srv/backups/epinews-footer-logo-mdgk-20261026/`. Its read-only rollback check
+passed; rollback was not executed:
+
+```sh
+ssh fayaalink 'sudo -n python3 /srv/backups/epinews-footer-logo-mdgk-20261026/deploy.py rollback_check'
+ssh fayaalink 'sudo -n python3 /srv/backups/epinews-footer-logo-mdgk-20261026/deploy.py rollback'
+```
+
+This restores only the old Ghost CSS through Ghost-only recreation. Separately
+roll back the reader to `2a9ded64-cfb6-49bf-979b-f8406735fea3` if required.
+The earlier whole-rebrand rollback below must be reviewed against this newer CSS.
+No database/content/editorial/provider mutation or Mac stack startup occurred.
+
+## Original Logov2 rollout
+
 User authorized commit/deploy after waiving staging. Application source commit:
 `472b2bb` (`feat: apply Logov2 branding across SehaRadar`). No Git push was requested
 or performed. The server source checkout and its dirty state were preserved;
