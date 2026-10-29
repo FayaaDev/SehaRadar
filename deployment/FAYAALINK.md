@@ -1,5 +1,26 @@
 # EpiNews on FayaaLink
 
+## Statement button label — deployed 2026-10-29 (SehaRadar-1vda)
+
+User authorized commit/deployment and skipped staging. Source `ccdc82d` changes
+the Telegram button to **«يستحق مع تقييم مخاطر»**, preserving its callback/action.
+Both keyboard assertions were updated; all **80 plugin tests passed** in the
+existing native Python runtime with synthetic Telegram transport. The server
+checkout fast-forwarded through a local Git bundle; no remote push was requested.
+Only the installed plugin file changed. Profile-only reload/reconnect preserved
+the shared gateway PID/served-profile roster and every running container's
+ID/start time/restart count. Four fresh announcement polls returned 200 during
+12 seconds after deployment; public `/health` and `/news/` returned 200.
+Existing Telegram cards were not manually rewritten; newly rendered keyboards
+use the new label. No live message/action was sent as a test.
+
+Backup/evidence: `/srv/backups/epinews-statement-label-1vda-20261029/`.
+Scoped plugin rollback (retains all current database/configuration state):
+
+```sh
+ssh fayaalink 'sudo -n python3 -B /srv/backups/epinews-statement-label-1vda-20261029/deploy.py rollback'
+```
+
 ## Expert statements — deployed/pushed 2026-10-29 (SehaRadar-5jgz)
 
 User explicitly authorized **commit, push, deploy** after isolated staging
