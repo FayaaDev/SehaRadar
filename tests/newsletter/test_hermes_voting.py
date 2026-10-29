@@ -78,6 +78,7 @@ class RetryAfter(Exception):
 def telegram_modules():
     telegram = ModuleType("telegram")
     telegram.InlineKeyboardButton, telegram.InlineKeyboardMarkup = Button, Markup
+    telegram.ForceReply = lambda **kwargs: NS(force_reply=True, **kwargs)
     ext = ModuleType("telegram.ext")
     ext.CommandHandler = ext.CallbackQueryHandler = ext.MessageHandler = Handler
     ext.filters = NS(UpdateType=NS(MESSAGE=Filter("new-message")), MessageFilter=Filter,
@@ -113,7 +114,8 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         self.request = AsyncMock(side_effect=request)
         self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
         self.actor = NS(id=321, is_bot=False)
-        self.bot = NS(id=987, get_chat_member=AsyncMock(return_value=NS(status="member")))
+        self.bot = NS(id=987, get_chat_member=AsyncMock(return_value=NS(status="member")),
+                      edit_message_text=AsyncMock())
         self.context = NS(bot=self.bot, args=[])
         self.sent = NS(message_id=11, edit_reply_markup=AsyncMock())
         self.message = NS(chat=NS(id=plugin.CHAT_ID), message_id=11, sender_chat=None,
@@ -138,9 +140,9 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         markup = await self.issue()
         # Commands and card edits explicitly neutralize global PTB parse-mode defaults.
         self.assertEqual([b.text for row in markup.inline_keyboard for b in row],
-                         ["👍 يستحق", "👎 لا يستحق"])
+                         ["👍 يستحق", "👎 لا يستحق", "Approved, Statement"])
         self.assertEqual([b.callback_data.rsplit(":", 1)[1] for row in markup.inline_keyboard for b in row],
-                         ["like", "ignore"])
+                         ["like", "ignore", "statement"])
         self.assertLessEqual(len(self.query.data.encode()), 64)
         with sqlite3.connect(self.voting.database) as db:
             self.assertEqual(db.execute("SELECT chat,message,bot,post FROM cards").fetchone(),
@@ -151,6 +153,279 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         for hidden in ("secret script", "hidden", "javascript:", "<p>", "<a"):
             self.assertNotIn(hidden, text)
         self.assertIn(f"https://seharadar.com/ghost/#/editor/post/{POST}", text)
+
+    async def statement_prompt(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[0][2].callback_data
+        self.sent.message_id = 50
+
+        async def prompt(*args, **kwargs):
+            self.query.answer.assert_awaited()
+            self.assertTrue(kwargs["reply_markup"].force_reply)
+            self.request.assert_not_awaited()
+            return self.sent
+
+        self.message.reply_text.side_effect = prompt
+        with patch.dict(sys.modules, telegram_modules()):
+            await self.voting.callback(self.update, self.context)
+            await self.voting.callback(self.update, self.context)
+        self.message.reply_text.assert_awaited_once()
+        self.message.reply_text.side_effect = None
+        self.request.assert_not_awaited()
+        self.reply = NS(chat=NS(id=plugin.CHAT_ID), message_id=60, from_user=self.actor,
+                        sender_chat=None, text="  بيان الخبراء  ", edit_date=None,
+                        reply_text=AsyncMock(), reply_to_message=NS(message_id=50,
+                            chat=NS(id=plugin.CHAT_ID), from_user=NS(id=self.bot.id, is_bot=True)))
+        self.update = NS(message=self.reply, effective_message=self.reply, effective_user=self.actor,
+                         callback_query=None)
+
+    def restart_statement(self):
+        self.voting = plugin.Voting(self.temp.name, "https://seharadar.com", self.request, Button, Markup)
+
+    def statement_row(self):
+        with sqlite3.connect(self.voting.database) as db:
+            db.row_factory = sqlite3.Row
+            return dict(db.execute("SELECT * FROM statement_prompts").fetchone())
+
+    async def test_statement_restart_freezes_text_and_original_click_card_reply(self):
+        await self.statement_prompt()
+        self.restart_statement()
+        await self.voting.statement(self.update, self.context)
+        self.assertEqual(self.statement_row()["state"], "pending")
+        self.reply.text, self.reply.message_id = "replacement", 61
+        await self.voting.statement(self.update, self.context)
+        self.restart_statement()
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.calls, [("POST", f"/api/telegram/posts/{POST}/feedback", {
+            "telegram_user_id": 321, "telegram_chat_id": plugin.CHAT_ID, "callback_id": "callback-1",
+            "message_id": 11, "label": "like", "statement": "بيان الخبراء", "statement_message_id": 60})])
+        self.assertEqual(self.statement_row()["state"], "done")
+        self.restart_statement()
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_statement_success_acknowledges_original_card_once(self):
+        await self.statement_prompt()
+        await self.voting.statement(self.update, self.context)
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.bot.edit_message_text.assert_awaited_once_with(
+            chat_id=plugin.CHAT_ID, message_id=11, text=plugin.action_text(PUBLISHED),
+            reply_markup=None, parse_mode=None, disable_web_page_preview=True)
+        self.assertIsNone(self.statement_row()["card_text"])
+        self.restart_statement()
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.bot.edit_message_text.await_count, 1)
+
+    async def test_statement_card_edit_lost_response_restarts_without_republishing(self):
+        await self.statement_prompt()
+        await self.voting.statement(self.update, self.context)
+
+        async def lost_edit(**kwargs):
+            self.assertEqual(self.statement_row()["state"], "done")
+            self.assertEqual(self.statement_row()["card_text"], plugin.action_text(PUBLISHED))
+            raise TimeoutError("Telegram applied the edit but response was lost")
+
+        self.bot.edit_message_text.side_effect = lost_edit
+        await self.voting.statement_tick(self.bot, lambda: True)
+        original_edit = self.bot.edit_message_text.call_args
+        self.assertEqual(self.statement_row()["state"], "done")
+        self.assertGreater(self.statement_row()["card_retry_at"], plugin.time.time())
+        self.restart_statement()
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.bot.edit_message_text.await_count, 1)
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE statement_prompts SET card_retry_at=0")
+        with patch.dict(sys.modules, telegram_modules()):
+            self.bot.edit_message_text.side_effect = BadRequest("Message is not modified")
+            await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.bot.edit_message_text.call_args, original_edit)
+        self.assertIsNone(self.statement_row()["card_text"])
+        self.assertEqual(len(self.calls), 1)
+        self.restart_statement()
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.bot.edit_message_text.await_count, 2)
+
+    async def test_statement_terminal_cards_do_not_claim_publication(self):
+        await self.statement_prompt()
+        await self.voting.statement(self.update, self.context)
+        for status in ("failed", "uncertain"):
+            with sqlite3.connect(self.voting.database) as db:
+                db.execute("UPDATE statement_prompts SET state='pending',retry_at=0")
+            action = {"ghost_post_id": POST, "status": status}
+            self.request.side_effect = None
+            self.request.return_value = {"feedback": {"label": "like", "event_id": 9},
+                "event_id": 9, "replayed": False, "action": action}
+            await self.voting.statement_tick(self.bot, lambda: True)
+            kwargs = self.bot.edit_message_text.call_args.kwargs
+            self.assertEqual(kwargs["text"], plugin.action_text(action))
+            self.assertIsNone(kwargs["reply_markup"])
+            self.assertNotIn(PUBLISHED["url"], kwargs["text"])
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE statement_prompts SET state='pending',retry_at=0")
+        self.request.side_effect = plugin.BackendRejected(409, "post_not_draft")
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertIn("لم تعد الموافقة متاحة", self.bot.edit_message_text.call_args.kwargs["text"])
+        self.assertEqual(self.bot.edit_message_text.await_count, 3)
+
+    async def test_statement_exact_prompt_human_bot_chat_and_new_message_only(self):
+        await self.statement_prompt()
+        original = copy.deepcopy(self.reply)
+        for target, key, value in ((self.reply.from_user, "id", 999),
+                (self.reply.from_user, "is_bot", True), (self.reply.chat, "id", -1),
+                (self.reply.reply_to_message, "message_id", 51),
+                (self.reply.reply_to_message.from_user, "id", 111),
+                (self.reply.reply_to_message.from_user, "is_bot", False),
+                (self.reply.reply_to_message.chat, "id", -1),
+                (self.reply, "edit_date", "edited"), (self.reply, "sender_chat", NS(id=1))):
+            old = getattr(target, key)
+            setattr(target, key, value)
+            self.assertIsNone(self.voting.statement_prompt(self.reply, self.bot.id))
+            await self.voting.statement(self.update, self.context)
+            self.assertEqual(self.statement_row()["state"], "open")
+            setattr(target, key, old)
+        self.reply.reply_to_message = None
+        self.reply.text = "#source https://example.org/new"
+        self.assertIsNone(self.voting.statement_prompt(self.reply, self.bot.id))
+        self.assertEqual(plugin.source_urls(self.reply), ["https://example.org/new"])
+        self.reply.reply_to_message = original.reply_to_message
+        self.bot.get_chat_member.return_value = NS(status="left")
+        await self.voting.statement(self.update, self.context)
+        self.assertEqual(self.statement_row()["state"], "open")
+
+    async def test_statement_validation_cancel_and_closed_prompt(self):
+        await self.statement_prompt()
+        for text in (None, "  \n ", "x" * 501):
+            self.reply.text = text
+            await self.voting.statement(self.update, self.context)
+            self.assertEqual(self.statement_row()["state"], "open")
+        self.reply.text = " /cancel "
+        await self.voting.statement(self.update, self.context)
+        self.restart_statement()
+        self.reply.text = "valid later"
+        await self.voting.statement(self.update, self.context)
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.statement_row()["state"], "cancelled")
+        self.request.assert_not_awaited()
+
+    async def test_statement_prompt_send_uncertainty_never_submits_or_duplicates(self):
+        markup = await self.issue()
+        self.query.data = markup.inline_keyboard[0][2].callback_data
+        self.message.reply_text.side_effect = [TimeoutError("lost prompt"), self.sent]
+        with patch.dict(sys.modules, telegram_modules()):
+            await self.voting.callback(self.update, self.context)
+            self.assertEqual(self.statement_row()["state"], "opening")
+            self.assertIsNone(self.statement_row()["prompt"])
+            self.restart_statement()
+            self.message.reply_text.reset_mock()
+            await self.voting.callback(self.update, self.context)
+            self.message.reply_text.assert_not_awaited()
+            await self.voting.statement_tick(self.bot, lambda: True)
+        self.request.assert_not_awaited()
+
+    async def test_statement_transport_retry_restart_preserves_frozen_request(self):
+        await self.statement_prompt()
+        self.reply.text = " " + "س" * 500 + " "
+        await self.voting.statement(self.update, self.context)
+        original_request = self.request.side_effect
+        self.request.side_effect = ConnectionError("lost response")
+        await self.voting.statement_tick(self.bot, lambda: True)
+        first_payload = copy.deepcopy(self.request.call_args.args[2])
+        self.assertEqual(len(first_payload["statement"]), 500)
+        self.reply.text = "/cancel"
+        await self.voting.statement(self.update, self.context)
+        self.assertEqual(self.statement_row()["state"], "pending")
+        self.reply.text, self.reply.message_id = "changed", 70
+        await self.voting.statement(self.update, self.context)
+        self.restart_statement()
+        self.request.side_effect = original_request
+        with sqlite3.connect(self.voting.database) as db:
+            db.execute("UPDATE statement_prompts SET retry_at=0")
+        await self.voting.statement_tick(self.bot, lambda: True)
+        self.assertEqual(self.request.call_args.args[2], first_payload)
+        self.assertEqual(self.statement_row()["state"], "done")
+
+    async def test_statement_stale_or_uncertain_result_never_reopens_prompt(self):
+        await self.statement_prompt()
+        await self.voting.statement(self.update, self.context)
+        for outcome in (plugin.BackendRejected(409, "post_not_draft"),
+                        {"feedback": {"label": "like", "event_id": 9}, "event_id": 9, "replayed": True,
+                         "action": {"ghost_post_id": POST, "status": "uncertain"}},
+                        {"feedback": {"label": "like", "event_id": 9}, "event_id": 9, "replayed": True,
+                         "action": {"ghost_post_id": POST, "status": "failed"}}):
+            with sqlite3.connect(self.voting.database) as db:
+                db.execute("UPDATE statement_prompts SET state='pending',retry_at=0")
+            self.request.side_effect = outcome if isinstance(outcome, Exception) else None
+            self.request.return_value = outcome
+            await self.voting.statement_tick(self.bot, lambda: True)
+            self.assertEqual(self.statement_row()["state"], "done")
+            self.reply.text = "replacement"
+            await self.voting.statement(self.update, self.context)
+            self.assertEqual(self.statement_row()["statement"], "بيان الخبراء")
+            self.request.reset_mock()
+            self.restart_statement()
+            await self.voting.statement_tick(self.bot, lambda: True)
+            self.request.assert_not_awaited()
+
+    async def test_statement_real_ptb_dispatch_leaves_unrelated_sources_and_commands(self):
+        try:
+            from telegram import ForceReply, Update, User
+            from telegram.ext import Application, MessageHandler, filters
+        except ImportError:
+            self.skipTest("Native PTB check requires python-telegram-bot")
+        await self.statement_prompt()
+        constants = ModuleType("hermes_constants")
+        constants.get_hermes_home = lambda: Path(self.temp.name)
+
+        def spawn(coro, **kwargs):
+            coro.close()
+            return NS(done=lambda: False)
+
+        ctx = NS(profile_name="seha-bot", register_tool=unittest.mock.Mock(),
+                 register_platform_handler=unittest.mock.Mock(), spawn_task=spawn)
+        with patch.dict(sys.modules, {"hermes_constants": constants}), patch.dict(os.environ,
+                {"EPINEWS_TELEGRAM_FEEDBACK_TOKEN": "offline-token"}, clear=True):
+            plugin.register(ctx)
+        app = Application.builder().token("987:offline").build()
+        app.bot._bot_user = User(987, "Offline", True, username="SmokeBot")
+        factory = ctx.register_platform_handler.call_args.args[1]
+        factory(app, NS(is_connected=False))
+        catchall = MessageHandler(filters.ALL, AsyncMock())
+        app.add_handler(catchall)
+        statement, source = app.handlers[0][3], app.handlers[0][5]
+        voting = statement.callback.__self__
+
+        def event(text="a", actor=321, prompt=50, bot=987, chat=plugin.CHAT_ID, edited=False):
+            message = {"message_id": 60, "date": 1, "chat": {"id": chat, "type": "group"},
+                       "from": {"id": actor, "first_name": "Human", "is_bot": False}, "text": text}
+            if prompt is not None:
+                message["reply_to_message"] = {"message_id": prompt, "date": 1,
+                    "chat": message["chat"], "from": {"id": bot, "first_name": "Bot", "is_bot": True}}
+            if text.startswith("/"):
+                message["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text)}]
+            return Update.de_json({"update_id": 1, "edited_message" if edited else "message": message}, app.bot)
+
+        def first(update):
+            return next(handler for handler in app.handlers[0] if handler.check_update(update))
+
+        self.assertIs(first(event()), statement)
+        self.assertIs(first(event("/cancel@SmokeBot")), statement)
+        for update in (event(actor=999), event(prompt=51), event(bot=111), event(chat=-1), event(edited=True),
+                       event("/cancel", prompt=None)):
+            self.assertIs(first(update), catchall)
+        self.assertIs(first(event("#source https://example.org/new", prompt=None)), source)
+        self.assertIs(first(event("#source https://example.org/new", prompt=51)), source)
+        with patch.object(type(app.bot), "get_chat_member", AsyncMock(return_value=NS(status="member"))), \
+                patch.object(type(app.bot), "send_message", AsyncMock()):
+            await statement.callback(event("/cancel@SmokeBot"), NS(bot=app.bot))
+        self.assertEqual(self.statement_row()["state"], "cancelled")
+        # The real SDK serializes the prompt keyboard as ForceReply, not inline markup.
+        self.query.id = "second-click"
+        self.message.reply_text.reset_mock()
+        await voting.open_statement(self.query, self.context, POST)
+        markup = self.message.reply_text.call_args.kwargs["reply_markup"]
+        self.assertIsInstance(markup, ForceReply)
+        self.assertTrue(markup.to_dict()["force_reply"])
 
     async def test_command_default_count_bounds_and_plain_rendering(self):
         for args, expected in (([], 5), (["20"], 20), (["1"], 1)):
@@ -601,11 +876,12 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(handlers[0].args[0], "votes")
             self.assertEqual(handlers[1].args[0], "stats")
             self.assertEqual(handlers[2].kwargs, {"pattern": r"^seha_vote:"})
-            self.assertEqual(app.add_handler.call_count, 5)
-            self.assertEqual(handlers[3].args[1].__name__, "image")
-            self.assertEqual(handlers[4].args[0].label, ("and", "new-message", ("or",
+            self.assertEqual(app.add_handler.call_count, 6)
+            self.assertEqual(handlers[3].args[1].__name__, "statement")
+            self.assertEqual(handlers[4].args[1].__name__, "image")
+            self.assertEqual(handlers[5].args[0].label, ("and", "new-message", ("or",
                 ("text", plugin.SOURCE_PATTERN), ("caption", plugin.SOURCE_PATTERN))))
-            self.assertEqual(handlers[4].args[1].__name__, "source")
+            self.assertEqual(handlers[5].args[1].__name__, "source")
             ctx.spawn_task.assert_called_once()
             self.assertEqual(ctx.spawn_task.call_args.kwargs, {"name": "seha-draft-announcements"})
             ctx.register_tool.assert_called_once()
@@ -801,7 +1077,7 @@ class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
                                  (self.row()["token"], plugin.CHAT_ID, 11, self.bot.id, POST))
             self.assertEqual(self.row()["message"], 11)
             self.assertEqual([b.text for row in kwargs["reply_markup"].inline_keyboard for b in row],
-                             ["👍 يستحق", "👎 لا يستحق"])
+                             ["👍 يستحق", "👎 لا يستحق", "Approved, Statement"])
 
         self.bot.send_message.side_effect = send
         self.bot.edit_message_reply_markup.side_effect = attach

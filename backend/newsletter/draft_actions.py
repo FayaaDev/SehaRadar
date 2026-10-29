@@ -1,5 +1,7 @@
 """One durable human action per managed draft; uncertain writes only reconcile."""
 import os
+import json
+from html import escape
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -14,7 +16,7 @@ from newsletter.services import ServiceError
 def read_posts(*, ghost_post_id=None, all_states=False):
     params = {"filter": "type:post+status:draft" if ghost_post_id is None else
               f"type:post+id:{ghost_post_id}+status:[draft,published,scheduled]",
-              "limit": "all", "order": "updated_at desc", "formats": "html"}
+              "limit": "all", "order": "updated_at desc", "formats": "html,lexical"}
     with httpx.Client(timeout=30, follow_redirects=False) as client:
         if all_states:
             # Ghost /posts excludes Pages regardless of its filter; check both resources.
@@ -92,10 +94,41 @@ def stored_result(db, ghost_post_id):
     return None
 
 
-def persist_intent(db, ghost_post_id, event_id, action):
-    return db.execute("""INSERT INTO newsletter_draft_actions(ghost_post_id,event_id,action,result)
-        VALUES (%s,%s,%s,%s) RETURNING *""",
-        (ghost_post_id, event_id, action, Jsonb({"ghost_post_id": ghost_post_id, "status": "uncertain"}))).fetchone()
+def statement_html(statement):
+    return ('<aside class="epinews-expert-statement" dir="rtl"><p><strong>خبراء رادار صحة:</strong> '
+            + escape(statement) + '</p></aside>')
+
+
+def statement_document(post, statement):
+    try:
+        document = json.loads(post["lexical"])
+        children = document["root"]["children"]
+        if not isinstance(children, list) or not all(isinstance(node, dict) for node in children):
+            raise ValueError
+        if any("epinews-expert-statement" in node.get("html", "") for node in children):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(409, "Draft Lexical body unavailable or already contains a statement") from None
+    children.insert(0, {"type": "html", "version": 1, "html": statement_html(statement)})
+    return json.dumps(document, ensure_ascii=False)
+
+
+def statement_confirmed(post, statement):
+    if statement is None:
+        return True
+    try:
+        first = json.loads(post["lexical"])["root"]["children"][0]
+        return first.get("type") == "html" and first.get("html") == statement_html(statement)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        return False
+
+
+def persist_intent(db, ghost_post_id, event_id, action, *, statement=None, statement_message_id=None):
+    return db.execute("""INSERT INTO newsletter_draft_actions
+        (ghost_post_id,event_id,action,result,statement,statement_message_id)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""",
+        (ghost_post_id, event_id, action, Jsonb({"ghost_post_id": ghost_post_id, "status": "uncertain"}),
+         statement, statement_message_id)).fetchone()
 
 
 def perform(db, row, post=None):
@@ -109,17 +142,24 @@ def perform(db, row, post=None):
             posts = read_posts(ghost_post_id=ghost_post_id, all_states=action == "delete")
             if action == "delete" and not posts:
                 result = {"ghost_post_id": ghost_post_id, "status": "deleted"}
-            elif (action == "publish" and len(posts) == 1 and posts[0]["status"] == "published"):
+            elif (action == "publish" and len(posts) == 1 and posts[0]["status"] == "published"
+                  and statement_confirmed(posts[0], row.get("statement"))):
                 result = published_result(posts[0], ghost_post_id)
         else:
             with httpx.Client(timeout=30, follow_redirects=False) as client:
                 if action == "publish":
-                    updated = publication.request(client, "PUT", ghost_post_id + "/", params={"save_revision": "true"},
-                        json={"posts": [{"updated_at": post["updated_at"], "status": "published",
-                                         "published_at": datetime.now(timezone.utc).isoformat()}]})
+                    changes = {"updated_at": post["updated_at"], "status": "published",
+                               "published_at": datetime.now(timezone.utc).isoformat()}
+                    params = {"save_revision": "true"}
+                    if row.get("statement") is not None:
+                        changes["lexical"] = statement_document(post, row["statement"])
+                        params["formats"] = "html,lexical"
+                    updated = publication.request(client, "PUT", ghost_post_id + "/",
+                        params=params, json={"posts": [changes]})
                     if len(updated) != 1 or not isinstance(updated[0], dict):
                         raise ServiceError("Ghost publication not confirmed")
-                    result = published_result(updated[0], ghost_post_id)
+                    if statement_confirmed(updated[0], row.get("statement")):
+                        result = published_result(updated[0], ghost_post_id)
                 else:
                     # Ghost 6.67.0 DELETE accepts only id/include, not updated_at or If-Match.
                     # Even bulkDestroy selects IDs before deleting without a revision predicate.

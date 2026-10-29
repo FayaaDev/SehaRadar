@@ -2,6 +2,8 @@
 import json
 import asyncio
 import os
+import sqlite3
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -80,11 +82,16 @@ class TelegramFeedbackTests(unittest.TestCase):
             return httpx.Response(204)
         if request.method == "PUT":
             self.assertEqual(request.url.path, f"/ghost/api/admin/posts/{self.post_id}/")
-            self.assertEqual(dict(request.url.params), {"save_revision": "true"})
             payload = json.loads(request.content)
             self.assertEqual(len(payload["posts"]), 1)
             update = payload["posts"][0]
-            self.assertEqual(set(update), {"status", "updated_at", "published_at"})
+            expected_params = {"save_revision": "true"}
+            expected_keys = {"status", "updated_at", "published_at"}
+            if "lexical" in update:
+                expected_params["formats"] = "html,lexical"
+                expected_keys.add("lexical")
+            self.assertEqual(dict(request.url.params), expected_params)
+            self.assertEqual(set(update), expected_keys)
             self.assertEqual(update["status"], "published")
             timestamp = datetime.fromisoformat(update["published_at"])
             self.assertEqual(timestamp.utcoffset(), timedelta(0))
@@ -101,6 +108,8 @@ class TelegramFeedbackTests(unittest.TestCase):
             if self.put_failure == "server":
                 return httpx.Response(503, json={"errors": ["private-provider-secret"]})
             post.update(status="published", updated_at="2026-10-15T13:00:00Z", published_at=update["published_at"])
+            if "lexical" in update:
+                post["lexical"] = update["lexical"]
             if self.put_failure == "timeout-after":
                 raise httpx.ReadTimeout("private-provider-secret", request=request)
             if self.put_response is not None:
@@ -627,18 +636,22 @@ class TelegramFeedbackTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 0)
 
     def test_card_vote_after_manual_edit_and_publish(self):
-        from test_hermes_voting import plugin, Button, Markup
+        from test_hermes_voting import plugin, Button, Markup, telegram_modules
 
         self.managed()
 
         async def request(method, path, payload=None):
             response = self.bot.request(method, path, **({"json": payload} if payload else {}))
+            if payload and "statement" in payload:
+                self.assertEqual((response.status_code, response.headers.get("X-EpiNews-Error")),
+                                 (409, "post_not_draft"))
             if response.status_code != 200:
                 raise plugin.BackendRejected(response.status_code, response.headers.get("X-EpiNews-Error"))
             return response.json()
 
         async def exercise(home):
-            voting = plugin.Voting(home, "https://example.test", request, Button, Markup)
+            backend = AsyncMock(side_effect=request)
+            voting = plugin.Voting(home, "https://example.test", backend, Button, Markup)
             actor = NS(id=123, is_bot=False)
             sent = NS(message_id=456, edit_reply_markup=AsyncMock())
             message = NS(chat=NS(id=self.chat_id), message_id=456, sender_chat=None,
@@ -647,15 +660,56 @@ class TelegramFeedbackTests(unittest.TestCase):
             update = NS(callback_query=None, effective_message=message, effective_user=actor)
             await voting.command(update, context)
             buttons = sent.edit_reply_markup.call_args.kwargs["reply_markup"].inline_keyboard[0]
+            self.assertEqual([button.callback_data.rsplit(":", 1)[1] for button in buttons],
+                             ["like", "ignore", "statement"])
             self.posts[0].update(title="Edited in Ghost", html="<p>Editorial edits.</p>", status="published")
             edited = self.posts[0].copy()
-            for button in buttons:
+            for button in buttons[:2]:
                 query = NS(data=button.callback_data, id="after-publish", message=message, from_user=actor,
                            answer=AsyncMock(), edit_message_text=AsyncMock())
                 update.callback_query = query
                 await voting.callback(update, context)
                 query.edit_message_text.assert_awaited_once_with(
                     "لم يعد المقال مسودة.", reply_markup=None, parse_mode=None, disable_web_page_preview=True)
+            backend.reset_mock()
+            message.reply_text.reset_mock()
+            message.reply_text.return_value = NS(message_id=457)
+            query = NS(data=buttons[2].callback_data, id="stale-statement", message=message,
+                       from_user=actor, answer=AsyncMock(), edit_message_text=AsyncMock())
+            update.callback_query = query
+            with patch.dict(sys.modules, telegram_modules()):
+                await voting.callback(update, context)
+                query.answer.assert_awaited_once()
+                query.edit_message_text.assert_not_awaited()
+                message.reply_text.assert_awaited_once()
+                self.assertTrue(message.reply_text.call_args.kwargs["reply_markup"].force_reply)
+                backend.assert_not_awaited()
+                reply = NS(chat=message.chat, message_id=458, from_user=actor, sender_chat=None,
+                           text="  Synthetic expert statement  ", edit_date=None, reply_text=AsyncMock(),
+                           reply_to_message=NS(message_id=457, chat=message.chat, from_user=message.from_user))
+                await voting.statement(NS(message=reply, effective_message=reply, effective_user=actor,
+                                          callback_query=None), context)
+                backend.assert_not_awaited()
+                await voting.statement_tick(context.bot, lambda: True)
+                backend.assert_awaited_once_with("POST", self.path, {
+                    "telegram_user_id": actor.id, "telegram_chat_id": self.chat_id,
+                    "callback_id": "stale-statement", "message_id": 456, "label": "like",
+                    "statement": "Synthetic expert statement", "statement_message_id": 458})
+                context.bot.send_message = AsyncMock(return_value=NS(message_id=459))
+                await voting.source_deliver(context.bot, lambda: True)
+                context.bot.send_message.assert_awaited_once_with(
+                    chat_id=self.chat_id,
+                    text="لم تعد الموافقة متاحة لهذا الطلب؛ لم يُستبدل البيان المحفوظ. تحقّق من حالة المقال في Ghost.",
+                    parse_mode=None, disable_web_page_preview=True, reply_to_message_id=458,
+                    allow_sending_without_reply=True)
+                with sqlite3.connect(voting.database) as db:
+                    self.assertEqual(db.execute("SELECT state,statement,reply FROM statement_prompts").fetchall(),
+                                     [("done", "Synthetic expert statement", 458)])
+                voting = plugin.Voting(home, "https://example.test", backend, Button, Markup)
+                await voting.statement_tick(context.bot, lambda: True)
+                await voting.source_deliver(context.bot, lambda: True)
+                self.assertEqual(backend.await_count, 1)
+                self.assertEqual(context.bot.send_message.await_count, 1)
             self.assertEqual(self.posts[0], edited)
 
         with tempfile.TemporaryDirectory() as home:
@@ -836,6 +890,60 @@ class TelegramFeedbackTests(unittest.TestCase):
         with connect() as db:
             for table in tables:
                 self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), snapshots[table])
+
+    def test_statement_atomic_publication_replay_and_frozen_origin(self):
+        body = {"root": {"type": "root", "version": 1, "children": [{"type": "paragraph", "children": []}]}}
+        self.managed(lexical=json.dumps(body))
+        statement = 'Human <statement> & evidence\nsecond line'
+
+        def committed(post):
+            with connect() as db:
+                row = db.execute("SELECT * FROM newsletter_draft_actions").fetchone()
+                event = db.execute("SELECT * FROM newsletter_feedback_events WHERE id=%s", (row["event_id"],)).fetchone()
+                self.assertEqual(row["statement"], statement)
+                self.assertEqual(row["statement_message_id"], 789)
+                self.assertEqual(event["telegram_message_id"], 456)
+                self.assertEqual(event["telegram_callback_id"], "callback-1")
+                self.assertEqual(row["result"]["status"], "uncertain")
+        self.before_put = committed
+        first = self.vote(statement='  ' + statement + '  ', statement_message_id=789)
+        self.assertEqual(first["action"]["status"], "published")
+        document = json.loads(self.posts[0]["lexical"])
+        self.assertEqual(document["root"]["children"][1:], body["root"]["children"])
+        self.assertIn('Human &lt;statement&gt; &amp; evidence\nsecond line', document["root"]["children"][0]["html"])
+        self.assertTrue(self.vote(statement=statement, statement_message_id=789)["replayed"])
+        for changes in ({"statement": "changed", "statement_message_id": 789},
+                        {"statement": statement, "statement_message_id": 790}, {}):
+            self.assertEqual(self.bot.post(self.path, json=self.payload(**changes)).status_code, 409)
+        initialize()
+        with connect() as db:
+            for sql in ("UPDATE newsletter_draft_actions SET statement='changed'",
+                        "UPDATE newsletter_draft_actions SET statement_message_id=790",
+                        "DELETE FROM newsletter_draft_actions"):
+                with self.assertRaises(psycopg.errors.RaiseException):
+                    db.execute(sql)
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_statement_uncertainty_requires_matching_card_never_resends(self):
+        self.managed(lexical=json.dumps({"root": {"children": []}}))
+        self.put_failure = "timeout-after"
+        first = self.vote(statement="Evidence")
+        self.assertEqual(first["action"]["status"], "uncertain")
+        saved = self.posts[0]["lexical"]
+        self.posts[0]["lexical"] = json.dumps({"root": {"children": []}})
+        self.assertEqual(self.vote(statement="Evidence")["action"]["status"], "uncertain")
+        self.posts[0]["lexical"] = saved
+        self.assertEqual(self.vote(statement="Evidence")["action"]["status"], "published")
+        self.assertEqual(len(self.puts()), 1)
+
+    def test_statement_missing_lexical_and_existing_published_do_not_accept(self):
+        self.managed()
+        self.assertEqual(self.bot.post(self.path, json=self.payload(statement="Evidence")).status_code, 409)
+        self.posts[0].update(status="published", lexical=json.dumps({"root": {"children": []}}))
+        self.assertEqual(self.bot.post(self.path, json=self.payload(statement="Evidence")).status_code, 409)
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 0)
+        self.assertEqual(self.puts(), [])
 
     def test_staff_like_shared_perform_sets_current_timestamp_once(self):
         from newsletter import draft_actions

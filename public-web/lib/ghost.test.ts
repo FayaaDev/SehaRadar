@@ -70,6 +70,19 @@ describe("Ghost schema and pagination", () => {
 })
 
 describe("Ghost editorial cards", () => {
+  test("expert statement is sanitized and rendered once between headline and image", async () => {
+    const statement = '<aside class="epinews-expert-statement" dir="rtl"><p><strong>خبراء رادار صحة:</strong> A &amp; B\n&lt;example&gt;<script>evil()</script></p></aside>'
+    for (const image of ["/content/images/photo.png", null]) {
+      runtime(() => json({ posts: [article({ html: statement + '<p id="edited">Body</p>', feature_image: image })] }))
+      const html = renderToStaticMarkup(await Article({ params: Promise.resolve({ slug: "خبر" }) }))
+      expect(html.match(/epinews-expert-statement/g)).toHaveLength(1)
+      expect(html.indexOf('</h1>')).toBeLessThan(html.indexOf('<aside'))
+      expect(html.indexOf('</aside>')).toBeLessThan(html.indexOf('id="edited"'))
+      if (image) expect(html.indexOf('</aside>')).toBeLessThan(html.indexOf('<figure'))
+      expect(html).toContain('A &amp; B\n&lt;example&gt;')
+      expect(html).not.toContain('evil')
+    }
+  })
   test("retains sanitized feature-image citations and AI labels on article and latest weekly", async () => {
     const caption = '<em>صورة مولدة بالذكاء الاصطناعي</em> <a href="/source/" onclick="evil()">المصدر</a><script>evil()</script><img src="x" onerror="evil()">'
     const saved = article({ feature_image_caption: caption, tags: [{ name: "النشرة", slug: "weekly-newsletter" }] })

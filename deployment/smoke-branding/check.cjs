@@ -57,6 +57,11 @@ try {
         }
     }
     const valid = fs.readFileSync(root, 'utf8');
+    const statementAssets = [...valid.matchAll(/smoke-branding\/(expert-statement\.[a-f0-9]{12}\.js)/g)];
+    assert.equal(statementAssets.length, 1, 'Exactly one versioned statement script');
+    assert(fs.readFileSync(path.join(copy, 'assets/smoke-branding', statementAssets[0][1]))
+        .equals(fs.readFileSync(path.join(__dirname, 'expert-statement.js'))));
+    assert(valid.indexOf(statementAssets[0][0]) < valid.indexOf('</body>'));
     for (const anchor of ['css/newsroom-rtl.css', 'smoke-branding-header', 'smoke-branding-footer']) {
         fs.writeFileSync(root, valid.replace(anchor, `changed-${anchor}`));
         const damaged = snapshot(copy);

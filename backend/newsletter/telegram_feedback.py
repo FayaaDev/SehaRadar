@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from psycopg.types.json import Jsonb
 
 from newsletter import publication
@@ -41,7 +41,17 @@ class TelegramInput(BaseModel):
 
 
 class VoteInput(TelegramInput):
-    label: Literal["like", "ignore", "clear"]
+    label: Literal["like", "ignore", "clear"] = Field(validation_alias=AliasChoices("label", "value"))
+    statement: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)] | None = None
+    statement_message_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)] | None = None
+
+    @model_validator(mode="after")
+    def validate_statement(self):
+        if self.statement is not None and self.label != "like":
+            raise ValueError("Only like accepts a statement")
+        if self.statement_message_id is not None and self.statement is None:
+            raise ValueError("Statement message requires a statement")
+        return self
 
 
 class AnnouncementClaim(BaseModel):
@@ -227,6 +237,10 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
                     ghost_post_id, payload.label, payload.telegram_user_id, payload.telegram_chat_id, payload.message_id):
                 raise HTTPException(409, "Telegram callback identity already used")
             story_id, event_id = event["story_id"], event["id"]
+            accepted = db.execute("SELECT * FROM newsletter_draft_actions WHERE event_id=%s", (event_id,)).fetchone()
+            if ((accepted or {}).get("statement"), (accepted or {}).get("statement_message_id")) != (
+                    payload.statement, payload.statement_message_id):
+                raise HTTPException(409, "Telegram callback identity already used")
         else:
             if payload.telegram_chat_id != chat_id:
                 raise HTTPException(403, "Telegram chat not allowed")
@@ -240,6 +254,8 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
             if legacy_callback:
                 raise HTTPException(409, "Telegram callback identity already used")
             post = draft_actions.current_draft(ghost_post_id)
+            if payload.statement is not None:
+                draft_actions.statement_document(post, payload.statement)
             story_id = mapping["story_id"]
             with db.transaction():
                 event = write_feedback(db, story_id, payload.label, semantics_version=SEMANTICS_VERSION,
@@ -248,7 +264,8 @@ def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
                     telegram_ghost_post_id=ghost_post_id)
                 event_id = event["event_id"]
                 if payload.label != "clear":
-                    draft_actions.persist_intent(db, ghost_post_id, event_id, action)
+                    draft_actions.persist_intent(db, ghost_post_id, event_id, action,
+                        statement=payload.statement, statement_message_id=payload.statement_message_id)
         # Old callback replays never create action intent (no historical backfill).
         row = db.execute("SELECT * FROM newsletter_draft_actions WHERE event_id=%s", (event_id,)).fetchone()
         result = draft_actions.perform(db, row, None if replayed else post) if row else None

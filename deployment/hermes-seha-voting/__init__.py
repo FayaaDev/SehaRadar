@@ -549,6 +549,7 @@ class Voting:
         self.origin = safe_url(origin, base=True)
         self.request = request
         self.button, self.markup = button, markup
+        self.statement_lock = asyncio.Lock()
         directory = Path(home) / "seha-voting"
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.database = directory / "messages.sqlite3"
@@ -560,6 +561,14 @@ class Voting:
                        "page INTEGER NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS cards (nonce TEXT PRIMARY KEY, chat INTEGER NOT NULL, "
                        "message INTEGER NOT NULL, bot INTEGER NOT NULL, post TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS statement_prompts (callback TEXT PRIMARY KEY, "
+                       "bot INTEGER NOT NULL, chat INTEGER NOT NULL, actor INTEGER NOT NULL, "
+                       "message INTEGER NOT NULL, post TEXT NOT NULL, prompt INTEGER, "
+                       "state TEXT NOT NULL, statement TEXT, reply INTEGER, retry_at REAL NOT NULL DEFAULT 0)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(statement_prompts)")}
+            for column, definition in (("card_text", "TEXT"), ("card_retry_at", "REAL NOT NULL DEFAULT 0")):
+                if column not in columns:
+                    db.execute("ALTER TABLE statement_prompts ADD COLUMN " + column + " " + definition)
             db.execute("CREATE TABLE IF NOT EXISTS outbound (bot INTEGER NOT NULL, chat INTEGER NOT NULL, "
                        "post TEXT NOT NULL, token TEXT NOT NULL, state TEXT NOT NULL, message INTEGER, "
                        "attached INTEGER NOT NULL DEFAULT 0, acknowledged INTEGER NOT NULL DEFAULT 0, "
@@ -735,6 +744,7 @@ class Voting:
         observe("image_task", "success")
 
     async def source_tick(self, bot, active):
+        await self.statement_tick(bot, active)
         if await run_task("source_task", self.source_intake_tick(bot, active)):
             await run_task("image_task", self.image_tick(bot, active))
             await run_task("reply_task", self.source_deliver(bot, active))
@@ -1051,7 +1061,127 @@ class Voting:
     def keyboard(self, nonce):
         buttons = [self.button(text, callback_data=f"seha_vote:{nonce}:{action}")
                    for action, text in LABELS.items()]
+        buttons.append(self.button("Approved, Statement", callback_data=f"seha_vote:{nonce}:statement"))
         return self.markup([buttons])
+
+    async def open_statement(self, query, context, post):
+        from telegram import ForceReply
+
+        with sqlite3.connect(self.database) as db:
+            inserted = db.execute("INSERT OR IGNORE INTO statement_prompts "
+                "(callback,bot,chat,actor,message,post,state) VALUES (?,?,?,?,?,?,'opening')",
+                (query.id, context.bot.id, CHAT_ID, query.from_user.id, query.message.message_id, post)).rowcount
+        if not inserted:
+            return
+        # Persist before sending: an ambiguous prompt send must not produce a duplicate.
+        sent = await query.message.reply_text(
+            "اكتب بيان خبراء رادار صحة رداً على هذه الرسالة (من حرف واحد إلى 500 حرف). "
+            "لن يُرسل طلب الموافقة قبل استلام البيان. للإلغاء، أرسل /cancel رداً على هذه الرسالة.",
+            reply_markup=ForceReply(selective=False), parse_mode=None, disable_web_page_preview=True)
+        if not positive(sent.message_id):
+            raise ValueError("Invalid statement prompt")
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE statement_prompts SET prompt=?,state='open' WHERE callback=? AND state='opening'",
+                       (sent.message_id, query.id))
+
+    def statement_prompt(self, message, bot_id):
+        reply = getattr(message, "reply_to_message", None)
+        actor = getattr(message, "from_user", None)
+        sender = getattr(reply, "from_user", None)
+        if (message.chat.id != CHAT_ID or getattr(message, "sender_chat", None)
+                or getattr(message, "edit_date", None) is not None
+                or actor is None or actor.is_bot is not False or sender is None
+                or sender.id != bot_id or sender.is_bot is not True
+                or reply.chat.id != CHAT_ID or not positive(message.message_id)):
+            return None
+        with sqlite3.connect(self.database) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("SELECT * FROM statement_prompts WHERE bot=? AND chat=? AND actor=? AND prompt=?",
+                             (bot_id, CHAT_ID, actor.id, reply.message_id)).fetchone()
+            return dict(row) if row else None
+
+    async def statement(self, update, context):
+        message = getattr(update, "message", None)
+        row = self.statement_prompt(message, context.bot.id) if message is not None else None
+        if row is None or not await self.allowed(update, context):
+            return
+        text = (getattr(message, "text", None) or "").strip()
+        cancel = text.lower() in ("/cancel", "/cancel@" + str(getattr(context.bot, "username", "")).lower())
+        with sqlite3.connect(self.database) as db:
+            if cancel:
+                changed = db.execute("UPDATE statement_prompts SET state='cancelled' WHERE callback=? AND state='open'",
+                                     (row["callback"],)).rowcount
+                notice = "أُلغي طلب البيان؛ لم يُرسل طلب نشر." if changed else "لا يمكن إلغاء طلب أُرسل أو أُغلق بالفعل."
+            elif not 1 <= len(text) <= 500:
+                notice = "اكتب بياناً من حرف واحد إلى 500 حرف بعد حذف المسافات في البداية والنهاية، أو أرسل /cancel للإلغاء."
+            else:
+                changed = db.execute("UPDATE statement_prompts SET state='pending',statement=?,reply=? "
+                    "WHERE callback=? AND state='open'", (text, message.message_id, row["callback"])).rowcount
+                notice = ("حُفظ البيان لمعالجة طلب الموافقة؛ ستصلك النتيجة هنا." if changed else
+                          "سبق حفظ هذا الطلب أو إغلاقه؛ لم يتغيّر البيان المحفوظ.")
+        await self.tell(message, notice)
+
+    async def statement_tick(self, bot, active):
+        # One native task processes frozen requests; restart retries use the exact original provenance.
+        async with self.statement_lock:
+            with sqlite3.connect(self.database) as db:
+                db.row_factory = sqlite3.Row
+                rows = [dict(row) for row in db.execute("SELECT * FROM statement_prompts WHERE bot=? AND chat=? "
+                    "AND state='pending' AND retry_at<=?", (bot.id, CHAT_ID, time.time()))]
+            for row in rows:
+                if not active():
+                    return
+                payload = {"telegram_user_id": row["actor"], "telegram_chat_id": row["chat"],
+                           "callback_id": row["callback"], "message_id": row["message"], "label": "like",
+                           "statement": row["statement"], "statement_message_id": row["reply"]}
+                state, phase = "done", "result"
+                try:
+                    result = await self.request("POST", f"/api/telegram/posts/{row['post']}/feedback", payload)
+                    if (not isinstance(result, dict) or set(result) != {"feedback", "event_id", "replayed", "action"}
+                            or not positive(result["event_id"]) or type(result["replayed"]) is not bool):
+                        raise ValueError("Invalid statement response")
+                    feedback(result["feedback"])
+                    text = action_text(action_result(result["action"], row["post"]))
+                except BackendRejected as exc:
+                    if exc.status in (400, 403, 404, 409, 413, 422):
+                        text = "لم تعد الموافقة متاحة لهذا الطلب؛ لم يُستبدل البيان المحفوظ. تحقّق من حالة المقال في Ghost."
+                    else:
+                        state, phase = "pending", "deferred"
+                except Exception:
+                    state, phase = "pending", "deferred"
+                if state == "pending":
+                    text = "تعذّر تأكيد الموافقة؛ حُفظ البيان وستُعاد محاولة الطلب نفسه تلقائياً دون تغييره."
+                with sqlite3.connect(self.database) as db:
+                    db.execute("UPDATE statement_prompts SET state=?,retry_at=?,card_text=?,card_retry_at=0 WHERE callback=?",
+                               (state, time.time() + 30, text if state == "done" else None, row["callback"]))
+                    self.source_reply(db, dict(row, message=row["reply"], url="statement:" + row["callback"]), phase, text)
+            # Persist the outcome before editing Telegram; card retries never repeat publication.
+            with sqlite3.connect(self.database) as db:
+                db.row_factory = sqlite3.Row
+                cards = [dict(row) for row in db.execute("SELECT * FROM statement_prompts WHERE bot=? AND chat=? "
+                    "AND state='done' AND card_text IS NOT NULL AND card_retry_at<=?",
+                    (bot.id, CHAT_ID, time.time()))]
+            for row in cards:
+                if not active():
+                    return
+                from telegram.error import BadRequest, RetryAfter
+
+                delay, edited = 30, False
+                try:
+                    await observed_call("card_edit", bot.edit_message_text(chat_id=row["chat"],
+                        message_id=row["message"], text=row["card_text"], reply_markup=None,
+                        parse_mode=None, disable_web_page_preview=True), row)
+                    edited = True
+                except BadRequest as exc:
+                    edited = "message is not modified" in str(exc).lower()
+                except RetryAfter as exc:
+                    retry = exc.retry_after
+                    delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
+                except Exception:
+                    pass
+                with sqlite3.connect(self.database) as db:
+                    db.execute("UPDATE statement_prompts SET card_text=?,card_retry_at=? WHERE callback=?",
+                               (None if edited else row["card_text"], time.time() + delay, row["callback"]))
 
     def card(self, item):
         if item.get("action") is not None:
@@ -1235,7 +1365,7 @@ class Voting:
             return
         message = query.message
         data = query.data if isinstance(query.data, str) else ""
-        match = re.fullmatch(r"seha_vote:([0-9a-f]{24}):(like|ignore|publish)", data)
+        match = re.fullmatch(r"seha_vote:([0-9a-f]{24}):(like|ignore|publish|statement)", data)
         sender = getattr(message, "from_user", None)
         if (not match or not isinstance(query.id, str) or not 1 <= len(query.id) <= 128
                 or not positive(message.message_id) or sender is None
@@ -1247,6 +1377,12 @@ class Voting:
                 row = db.execute("SELECT post FROM cards WHERE nonce=? AND chat=? AND message=? AND bot=?",
                                  (nonce, CHAT_ID, message.message_id, context.bot.id)).fetchone()
             if row is None:
+                return
+            if action == "statement":
+                try:
+                    await self.open_statement(query, context, row[0])
+                except Exception:
+                    await self.tell(message, "تعذّر تأكيد فتح طلب البيان؛ لم يُرسل طلب نشر. اضغط الزر مجدداً لفتح طلب جديد.")
                 return
             path = f"/api/telegram/posts/{row[0]}/{'publish' if action == 'publish' else 'feedback'}"
             payload = {"telegram_user_id": query.from_user.id, "telegram_chat_id": CHAT_ID,
@@ -1385,6 +1521,11 @@ def register(ctx):
         application.add_handler(CommandHandler("stats", stats.command))
         application.add_handler(CallbackQueryHandler(voting.callback, pattern=r"^seha_vote:"))
         if ctx.profile_name == "seha-bot":
+            class StatementReplyFilter(filters.MessageFilter):
+                def filter(self, message):
+                    return voting.statement_prompt(message, application.bot.id) is not None
+
+            application.add_handler(MessageHandler(filters.UpdateType.MESSAGE & StatementReplyFilter(), voting.statement))
             class ImageReplyFilter(filters.MessageFilter):
                 def filter(self, message):
                     if message.chat.id != CHAT_ID or not image_reply(message):

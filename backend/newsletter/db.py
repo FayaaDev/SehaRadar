@@ -554,6 +554,26 @@ def initialize():
                 result jsonb NOT NULL,
                 created_at timestamptz NOT NULL DEFAULT clock_timestamp()
             );
+            ALTER TABLE newsletter_draft_actions ADD COLUMN IF NOT EXISTS statement text
+                CHECK (statement IS NULL OR (action='publish' AND char_length(statement) BETWEEN 1 AND 500));
+            ALTER TABLE newsletter_draft_actions ADD COLUMN IF NOT EXISTS statement_message_id bigint
+                CHECK (statement_message_id IS NULL OR (statement IS NOT NULL AND statement_message_id > 0));
+            CREATE OR REPLACE FUNCTION newsletter_draft_statement_frozen() RETURNS trigger
+                LANGUAGE plpgsql AS $$ BEGIN
+                IF TG_OP='DELETE' THEN
+                    IF OLD.statement IS NOT NULL THEN RAISE EXCEPTION 'Statement association is immutable'; END IF;
+                    RETURN OLD;
+                END IF;
+                IF ROW(NEW.statement,NEW.statement_message_id) IS DISTINCT FROM ROW(OLD.statement,OLD.statement_message_id)
+                    OR (OLD.statement IS NOT NULL AND ROW(NEW.event_id,NEW.ghost_post_id,NEW.action)
+                        IS DISTINCT FROM ROW(OLD.event_id,OLD.ghost_post_id,OLD.action)) THEN
+                    RAISE EXCEPTION 'Statement association is immutable';
+                END IF;
+                RETURN NEW;
+            END $$;
+            DROP TRIGGER IF EXISTS newsletter_draft_statement_frozen ON newsletter_draft_actions;
+            CREATE TRIGGER newsletter_draft_statement_frozen BEFORE UPDATE OR DELETE ON newsletter_draft_actions
+                FOR EACH ROW EXECUTE FUNCTION newsletter_draft_statement_frozen();
             CREATE INDEX IF NOT EXISTS newsletter_feedback_story
                 ON newsletter_feedback_events(story_id,id DESC);
             CREATE OR REPLACE FUNCTION newsletter_feedback_append_only() RETURNS trigger

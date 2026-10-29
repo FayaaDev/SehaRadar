@@ -1,5 +1,48 @@
 # Smoke branding
 
+## Expert statement presentation — source-only, 2026-10-29
+
+The reader moves the leading `aside.epinews-expert-statement` from already
+sanitized Ghost HTML to immediately after the headline, before feature media.
+Whitespace and Ghost HTML-card comments before it are ignored. The origin
+branding script moves the same existing DOM node (never clones it) after the
+headline. Both retain edited contents, label, inline formatting and newlines;
+the 500-character limit belongs to intake, not subsequent Ghost edits.
+No custom React component or article write is involved.
+
+Only the first significant top-level node qualifies. Missing/deleted/renamed,
+nested or later blocks stay in the body; extra manually authored blocks are
+preserved rather than deleted. Weekly issues and static pages are excluded.
+HTML normalization happens first: the reader's existing sanitizer and the
+origin browser repair malformed HTML according to their parsers. A repaired
+leading aside can qualify, including content absorbed by an unclosed aside;
+this is not validation of the original Lexical HTML card. Editors should retain
+the closed aside wrapper. Literal escaped markup remains text. The reader
+continues its existing sanitization; origin retains Ghost's native HTML trust
+model. Without JavaScript, origin retains the single statement in the body;
+the reader's headline placement is server-rendered.
+
+**Origin rollout requirement:** updating repository files or the packaged
+`deployment/seharadar` theme alone does not update production. Apply this
+branding installer and its new `expert-statement.js` input to a copy of the
+current exported `/srv/docker/epinews/production-theme/edition-epinews-ea97608`
+artifact, preserving its other files. Carry the resulting `default.hbs`,
+`assets/smoke-branding/branding.css` and content-hashed statement JS into that
+persistent export and the installed theme through the existing `single-theme.sh`
+workflow. Keep all seven deployed Compose overlays and existing installers.
+The installer is idempotent and replaces the script reference when its hash
+changes. Verify the actual script/CSS bytes, desktop/mobile article placement,
+no-statement fallback and preservation across Ghost recreation before declaring
+origin rollout complete. Reader build/deployment is separate. No rollout is
+authorized or performed by these source changes.
+
+Standalone checks (no Compose startup): reader `bun run typecheck`, `bun run test`
+and `bun run build` in the existing reader checks image; `check.cjs` against the
+pinned Ghost image; `tests/newsletter/check_expert_statement_browser.py` in the
+browser image with this repository read-only at `/repo`. Label each container
+`com.docker.compose.project=epinews-smoke`. Browser checks cover 1440/390px,
+identity-preserving movement, order, repeated execution, scope and overflow.
+
 The isolated `epinews-smoke` Compose override mounts this overlay and
 `docs/brand`. Its entrypoint applies the PDF palette, logos and fonts to the
 bundled Edition theme before Ghost copies it into its persistent content volume.

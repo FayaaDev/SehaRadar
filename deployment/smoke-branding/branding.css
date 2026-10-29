@@ -95,3 +95,15 @@ a:hover { color: var(--seharadar-pulse); }
     .gh-foot .gh-foot-inner { grid-template-columns: 1fr; justify-items: center; gap: 10px; text-align: center; }
     .smoke-branding-footer, .gh-foot-menu, .gh-powered-by { grid-column: 1; grid-row: auto; text-align: center; }
 }
+.single .epinews-expert-statement {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+    font-size: 1.8rem;
+    line-height: 1.9;
+    margin-block: 16px;
+}
+.single .epinews-expert-statement p { margin: 0; }
+@media (max-width: 767px) {
+    .single .epinews-expert-statement { font-size: 1.7rem; }
+}

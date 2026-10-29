@@ -49,3 +49,15 @@
   .reader .post-feed.news-feed .news-thumbnail { flex-basis: 96px; width: 96px; }
   .reader .post-feed.news-feed .feed-title { font-size: 21px; }
 }
+.single .epinews-expert-statement {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 1.8rem;
+  line-height: 1.9;
+  margin-block: 16px;
+}
+.single .epinews-expert-statement p { margin: 0; }
+@media (max-width: 767px) {
+  .single .epinews-expert-statement { font-size: 1.7rem; }
+}

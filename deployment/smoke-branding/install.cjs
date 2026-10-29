@@ -41,6 +41,11 @@ function install(theme, brandAssets) {
 
     // Read every input before creating directories or changing the theme.
     const files = new Map();
+    const statementScript = fs.readFileSync(path.join(__dirname, 'expert-statement.js'));
+    const statementAsset = `expert-statement.${require('node:crypto').createHash('sha256').update(statementScript).digest('hex').slice(0, 12)}.js`;
+    text = text.replace(/\n    <script src="{{asset "smoke-branding\/expert-statement\.[a-f0-9]+\.js"}}"><\/script>/g, '');
+    text = text.replace('</body>', `    <script src="{{asset "smoke-branding/${statementAsset}"}}"></script>\n</body>`);
+    files.set(`assets/smoke-branding/${statementAsset}`, statementScript);
     for (const [name, source] of Object.entries({
         'logov2-icon.png': 'Logov2/nobg/logos/logo-128-128x128.png',
         'logov2-favicon-32.png': 'Logov2/icons/favicon-32-32x32.png',

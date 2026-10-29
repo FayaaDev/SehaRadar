@@ -148,7 +148,7 @@ async def main():
         adapter._wire_plugin_handlers(app)
     adapter._register_handlers(app)
     assert [type(handler) for handler in app.handlers[0]][:5] == [CommandHandler, CommandHandler, CallbackQueryHandler, MessageHandler, MessageHandler]
-    image_handler, source = app.handlers[0][3:5]
+    statement_handler, image_handler, source = app.handlers[0][3:6]
     voting = source.callback.__self__
     assert app.bot_data['seha_votes'].__self__ is voting
     await app.initialize()
@@ -221,7 +221,7 @@ async def main():
     second, second_transport = application()
     with patch('hermes_cli.plugins.get_plugin_manager', return_value=manager):
         adapter._wire_plugin_handlers(second)
-    latest = second.handlers[0][4].callback.__self__
+    latest = second.handlers[0][5].callback.__self__
     event = asyncio.Event()
     latest.announcement_tick = AsyncMock()
     latest.source_tick = AsyncMock(side_effect=lambda *_: event.set())

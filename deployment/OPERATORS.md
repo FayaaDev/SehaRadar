@@ -1,5 +1,110 @@
 # SehaRadar operators
 
+## Expert statement — isolated staging verification, 2026-10-29 (`SehaRadar-x5ya.1`)
+
+**Staging evidence, not rollout acceptance:** the requested backend suites have
+**60 passes / zero skips** after the stale-card regression test was updated to
+cover the statement prompt and delayed rejection. No production access, commit or push.
+The smoke worker remained Created throughout; normal local `epinews` was untouched.
+Only synthetic articles, users, images, Telegram transport and provider configuration
+were used. All started smoke services and auxiliary reader/TLS containers were
+stopped after verification; volumes and evidence are retained.
+
+- Built current backend/Ghost/UI successfully. Backend/held worker image
+  `04af64fcb0acce6230fb7583682457b704e2212cf59367340f2b62ee38f04d4a`;
+  Ghost `11d4526332b1b3d8365e0d7470a713be4c1cdfd19a513bba522b41e3f83f573c`;
+  UI `9fac823f69eda2b0ac7f56fc042cf82543d58a6a8de947bdebd62f3466e58500`.
+  Backend code came from the image, without an application source mount.
+- Ran `test_expert_statement`, `test_telegram_feedback`, `test_staff_feedback`
+  against real disposable PostgreSQL schemas: final **60 tests, zero skips, all
+  passed in 17.871 seconds** on the same built backend/retained staging database,
+  rerun with the current plugin mount after durable original-card acknowledgement
+  and independent SQLite retry columns were added.
+  The initial run had 59 passes and one outdated assertion.
+  `test_card_vote_after_manual_edit_and_publish` now verifies like/ignore retain
+  immediate stale-card handling; statement opens a ForceReply with no backend
+  request, then the initiating user's reply reaches the real backend and receives
+  **409 / `post_not_draft`**. The stale-result notice is delivered to that reply,
+  the prompt closes durably, and restarting/retrying neither submits nor sends
+  twice. Ghost fields remain exact, Ghost requests remain GET-only, and no SQL
+  feedback/action/publication row is created. No new button is skipped.
+  Initial `/checks` mounting also failed the plugin's repository-relative import;
+  the final runs used `/workspace/...`. Only PostgreSQL was resumed for the final
+  rerun and was stopped afterward; the worker remained Created.
+- New reproducible `tests/newsletter/check_expert_statement_real.py` passed six
+  real-Ghost cases: atomic statement+publish, concurrent duplicate callbacks,
+  competing callback identities, lost response after a successful native PUT,
+  genuine revision collision, and rejection of an existing statement card.
+  Each accepted publication used exactly one PUT containing status, current
+  timestamp, revision and Lexical body. Existing edited Lexical children, HTML
+  suffix, title/slug/excerpt/image/tags were preserved; escaped statement text and
+  originating reply ID were committed before the Ghost write. Replays never
+  rewrote Ghost; changed callback text was rejected.
+- Final `r3` persistence save/check passed after actual recreation of PostgreSQL,
+  MySQL, Ghost, backend and UI. Six fixture-scoped SQL tables/current feedback,
+  full post payloads and SHA-256 image bytes matched; settled callbacks replayed
+  without Ghost HTTP and without changing the checkpoint. Only author
+  `last_seen`/`updated_at` and membership-tier `updated_at` are normalized: native
+  login/startup changes those related clocks, not article content. This is scoped
+  fixture persistence, not a full-database fingerprint comparison.
+- Native offline `check_fast_track_native.py` passed actual Hermes
+  `9dd6634c5635321cf38840cc30e9b51226689128` discovery/PluginManager, profile/tool
+  registration, PTB routing, source/image flows and reconnect/unload supervision
+  in network-none Docker (Python 3.12.12, PTB 22.8, PDFium 5.14.0). The doctor's
+  non-profile tool warning is expected; named-profile registration passed.
+  Final review added durable original-card acknowledgement: terminal outcomes
+  replace the original card and remove its buttons; failed Telegram edits retry
+  independently across restart without repeating the publication POST. Telegram's
+  already-modified response acknowledges an applied edit. All **80 plugin tests
+  passed, zero skips**, including actual PTB statement routing and card-edit
+  failure/restart cases. The native offline check passed again after this change.
+  No live Telegram reception or production Python 3.14 runtime was tested.
+- Standard `docker build public-web` remains blocked: the pre-existing weekly
+  print test needs `/deployment/weekly-print-download-v1.js`, absent from that
+  build context. Both the Dockerfile and failing test import are present in
+  committed HEAD and unchanged by this feature (weekly-print history
+  `23d89d7`/`338a0fb`). Open follow-up **`SehaRadar-u7ov`** tracks this pre-existing
+  packaging defect; no unrelated fix was applied. A temporary root-context staging recipe included the deployment
+  fixtures and passed typecheck, **54 reader tests / 1,585 assertions**, and Vite
+  build. Actual reader image
+  `668c1c281fcb92c88fb705198a4032ff9262066c84f086dd3abdb9d2483adcc4`
+  served smoke Ghost Content API data locally. No Worker deployment occurred.
+- Ego Browser screenshots and DOM assertions passed and were visually inspected
+  for reader and origin at **1440×1000 / 390×1000**: one statement below the
+  headline/before the image, literal escaped script text, preserved newline,
+  decoded synthetic 1200×800 image, retained body/citation, no horizontal overflow.
+  Reader rejects HTTP image URLs, so a loopback-only HTTPS image proxy on 19443
+  served smoke media; certificate verification was disabled only in the test
+  browser session for its self-signed certificate. Reader/origin ports were
+  19300/19080. These screenshots used the retained `r2` duplicate fixture after
+  an explicit image-only edit; the independent final `r3` checkpoint is unchanged.
+
+**Concurrency limitation (`SehaRadar-zipr`):** Ghost 6.67.0 compares `updated_at` at whole-second
+precision. The initial same-second edit did not conflict. The distinct-second
+collision passed with editor content retained and action `failed`; this does not
+prove protection against same-second Ghost editor races. Initial fixtures and
+failure evidence were retained, not reset. API integration uses the built FastAPI
+app through TestClient with real SQL/Ghost; it is not a live Telegram-to-HTTP test.
+
+Fresh prefix: `epinews-smoke-expert-statement-20261029`. Earlier
+`epinews-smoke-pdf-proxy-20261025` attachments/data remain preserved. The fresh
+`*_smoke_state` volume retains `expert-statement-real-r3.json`, earlier runs,
+`expert-browser.json`, four `expert-{reader,origin}-{1440,390}.png` screenshots,
+browser script and staging/native/reader build recipes. Owner/integration caches
+are private test credentials; do not print or commit them. For another new run,
+use a fresh prefix; never reset existing actions to rerun `verify`.
+
+Reproduce the check using the built backend, smoke network and state volume,
+`DATABASE_URL=postgresql://epinews:smoke-postgres@database:5432/epinews`,
+`APP_TOKEN=smoke-token`, `PYTHONPATH=/app:/workspace/tests/newsletter`, tests mounted
+at `/workspace/tests/newsletter:ro` and deployment at `/workspace/deployment:ro`.
+Run `python /workspace/tests/newsletter/check_expert_statement_real.py verify`,
+then `persistence-save`, recreate only the five services above with the root and
+smoke Compose files, and run `persistence-check`. For the retained final state set
+`EXPERT_CHECK_STATE=expert-statement-real-r3.json` and use only persistence checks.
+The staging override clears inherited private `env_file` entries and gives backend
+and worker logs fresh-prefix volumes. Keep the worker held.
+
 ## Physical Weekly — deployed 2026-10-24
 
 **Classic Newspaper front + paired back is the selected standard for all future
