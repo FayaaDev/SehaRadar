@@ -1,5 +1,221 @@
 # EpiNews on FayaaLink
 
+## Expert statements — deployed/pushed 2026-10-29 (SehaRadar-5jgz)
+
+User explicitly authorized **commit, push, deploy** after isolated staging
+acceptance in `deployment/OPERATORS.md`. The parent committed/pushed source
+`b11e12a6d994e28ed069a54e38f3cde706cf0e7b`; server source fast-forwarded cleanly
+from `09bf68d` to that commit and remained clean. Server deployment completed
+**2026-10-29T07:46:27Z**; the public reader was also deployed as recorded below.
+
+### Public reader and edge acceptance
+
+Cloudflare account FayaaDev deploys `seharadar-reader` at **100%** on
+`seharadar.com/*`, using source `b11e12a`:
+
+| Identity | Before | Deployed |
+| --- | --- | --- |
+| Worker version | `2a778086-b5fb-4458-a324-1457acbccda1` | `f40a2d4e-db82-4a8b-ab7f-3bb0f9633ad4` |
+| Deployment | `594b9a0f-713a-4270-8368-4f790afeecff` | `91b03243-bed8-4a3d-8516-35a3957a57d1` |
+| Apex route | `feec1c4e20824bd2893b479144a473e7` | `37e3e861dca04d7f8cc64608a64931c7` |
+
+Deployment time **2026-10-29T07:33:19.312832Z**, message
+`b11e12a expert statements`. Project-local Wrangler **4.151.3** used the
+production build, with `CLOUDFLARE_ENV=production`. Smoke-labelled Docker
+typecheck, **54 tests / 1,585 assertions**, Vite build and deployment dry-run
+passed. A temporary root-context recipe supplied the existing weekly-print test
+fixture; the standard reader Docker build-context defect remains `SehaRadar-u7ov`.
+
+**16 live routes, 25 exact asset hashes and an existing article image passed**.
+The existing no-statement article markup remained hash-identical, with no
+statement slot added. Origin variables, secret binding, ASSETS behavior,
+compatibility, query redaction, logs/traces and disabled workers.dev/preview URLs
+were preserved. Both unassigned Kanban exclusions retain their original IDs
+`ade48ad81e8548db82432191419e6429` and `3daf888c8cf94725867daccc73b77c48`.
+An independent parent MCP read confirmed the final 100% deployment and all three
+routes. No production article was created or edited for feature verification;
+populated statement rendering remains verified in isolated staging.
+
+Local edge evidence: `expert-reader-live-before.json` and
+`expert-reader-live-after.json` in the approved OpenCode temporary directory.
+Reader rollback, separate from the server rollback below:
+
+```sh
+bunx --no-install wrangler rollback 2a778086-b5fb-4458-a324-1457acbccda1 \
+  --name seharadar-reader --env production \
+  --message "Rollback expert-statement reader"
+```
+
+Use the existing authorized account/credentials from `public-web`; inspect later
+deployments first and re-query the apex route identity after rollback. Preserve
+both Kanban exclusions and all live content.
+
+### Surgical images, schema and persistent configuration
+
+| Service | New image | Exact retained prior image |
+| --- | --- | --- |
+| Backend | `epinews-backend:expert-b11e12a-5jgz`, `sha256:b5ac69c5b803161953230a065ebd76694afa1617ec62d4ca8cfb18ce901d1b64` | `sha256:8f25f509b8f3f53a0aa3f6fa833436e999470f5911d08e052f7fb081f602fb95` |
+| Worker | `epinews-worker:expert-b11e12a-5jgz`, `sha256:8280cc06685c50fc1ab6b1d1c5bf3748ed1165b7938db51239fd11855be7e720` | `sha256:c2e70f736a387a63cf64e8a1fb5c2084741b1780c9f67b1a1204cf5d6459990b` |
+
+Each image changes only `db.py`, `draft_actions.py`, `telegram_feedback.py` over
+its **independent** live base. Full package comparisons preserve separate
+`app.py`/monitoring versions and every unrelated file. Both live `db.py` files
+were byte-identical to the source parent; the new file adds exactly the approved
+**20 DDL lines**, with no deletions or unrelated initialization changes. The
+live schema now has nullable `statement`/`statement_message_id`, the
+publish-only **1–500 character** and positive-reply-ID constraints, and the
+`newsletter_draft_statement_frozen` immutability trigger. Existing foreign keys,
+uniqueness and feedback triggers remain.
+
+| Runtime module (both services) | SHA-256 |
+| --- | --- |
+| `db.py` | `32b09bfc77b22d3919d38ea2b35b27d3bf50de5a91658744119138c19c118cef` |
+| `draft_actions.py` | `23275d77c5a0ce14a801ae7a47d15be39d6964cf0f735212541f5e78ad56dd13` |
+| `telegram_feedback.py` | `42aee171c6855ff0aaebfc057a21816be4b698a83c9381039531e3ec4df37f79` |
+
+Use project `epinews`, `/srv/docker/epinews` as working directory, explicit
+`/srv/docker/epinews/.env`, processing/monitoring profiles and **all eight files**
+in this order:
+
+1. `docker-compose.yml`
+2. `fayaalink.compose.yml`
+3. `article-dictionaries.compose.yml`
+4. `fourfixes.compose.yml`
+5. `print.compose.yml`
+6. `logov2.compose.yml`
+7. `weekly-continuity.compose.yml`
+8. **`expert-statement.compose.yml`**
+
+The eighth overlay overrides only backend/worker image/build definitions.
+Rendered Compose comparison passed; runtime environment, commands, entrypoints,
+user, healthchecks, binds/resource/restart settings and default/physical network
+membership were preserved. UI, renderer, monitor, Ghost and ChangeDetection images
+are unchanged. Keep the earlier seven overlays and their retained recipes as well
+as this deployment's backup directory and `before-expert-5jgz` base tags.
+
+### Native plugin and origin theme
+
+- Only installed `seha-voting/__init__.py` changed; all other installed plugin
+  files match their backups. Its SHA-256 is
+  `e84df2334dc22b81962d305de05ae3fb6831f080eb9354cc6e8ca3a522e1937b`.
+  Existing card keyboards were **not rewritten**. New keyboards retain their
+  two existing labels and append exactly **`Approved, Statement`**.
+- Current native runtime is **Python 3.14.9 / PTB 22.8**, Hermes
+  `bf0203a794a07aac3ff764972ab9087baa4e4f4e`, venv
+  `/home/fayaalink/.hermes/installs/612c9c97c5fde1ee/environments/a841eab3f8bc4c4d89288504b71414ee/venv`.
+  All **133 installed distributions/versions** match before/after. The pre-existing
+  missing `pypdfium2` was **not installed** or otherwise changed as part of this
+  scoped rollout; follow-up **`SehaRadar-7ksg`** tracks it. PDF intake was not tested.
+- Native `gateway.sock` controls parked/served only seha-bot. Profile-scoped
+  reload acknowledged `reloaded=true`, `adapters_rewired=2`, followed by scoped
+  reconnect. Shared gateway PID **1401616**, default/idirs roster and idirs Telegram
+  connected state were preserved. The profile's stale PID in its state file was
+  not used as authority. Fresh successful announcement GET polls advanced
+  **36→39→41** over14 seconds after reconnect; no test message was sent.
+- Persistent origin theme `edition-epinews-ea97608` changes only `default.hbs`,
+  appended expert CSS and new `expert-statement.7b0e760fd8f6.js`. The existing
+  footer mark remains **96px** on desktop/mobile. Both persistent export and
+  installed content match the approved payload; **558 unrelated non-log Ghost
+  content files** are unchanged.
+
+| Origin payload | SHA-256 |
+| --- | --- |
+| `default.hbs` | `eb3042159b1b5efabc0623e385f9a319f1d2d56937839df38d6f206e0f90dae7` |
+| `assets/smoke-branding/branding.css` | `f704aa710db4d298e3dc0c75c327001fc4539b51ffb0e1ecdbc5ce10aed7e398` |
+| `assets/smoke-branding/expert-statement.7b0e760fd8f6.js` | `7b0e760fd8f6073676037f7c2401f4b21ec91f5598166bff439a75f59f670af4` |
+
+### Backup, checks and preservation
+
+Private backup/evidence/recipes:
+`/srv/backups/epinews-expert-b11e12a-5jgz-20261029/`.
+Worker, monitor, backend, Ghost and ChangeDetection were held with seha-bot parked
+for PostgreSQL custom dump, MySQL dump, Ghost-content tar, plugin SQLite backup,
+complete profile archive and config snapshots. PostgreSQL TOC/SQLite integrity,
+streaming reads of all four tar archives and **917 manifest file hashes** passed.
+Prior images are archived and retained under separate exact base tags.
+
+- **60 backend +60 worker final-image tests passed, zero skips**, using the three
+  focused expert-statement/Telegram/staff suites against disposable PostgreSQL
+  with no production network/data. Each final image's full package comparison
+  changes exactly the three approved files.
+- Actual **installed** plugin passed **80 tests / zero skips** on the current
+  native runtime, plus real Hermes PluginManager/doctor, named-profile tool and
+  real PTB first-match routing/reconnect/unload checks. The network-blocked native
+  check constructs the exact three-button PTB keyboard and dispatches real
+  statement replies: **501 characters rejected; 500 accepted durably**. All
+  backend/Telegram transport in these native checks is synthetic; PDF paths are
+  excluded. The doctor's expected non-profile tool warning is followed by a
+  successful named-profile registration check.
+- All **41 unaffected PostgreSQL tables** fingerprint-identical while held across
+  backend schema initialization; all **206 original draft-action rows/old columns**
+  matched exactly, with only the nullable additions changing whole-row hashes.
+  After writers resumed, **32/42 whole-table fingerprints** remained exact; the
+  action table still matches its post-DDL fingerprint, while nine source/job/state/
+  monitoring tables changed under normal writers. Digests and print editions/
+  versions remain exact. All **99 MySQL table checksums** remained exact.
+- All **seven original plugin SQLite tables/rows** remained exact, including254
+  cards and212 completed outbound identities. Only empty `statement_prompts`
+  with its thirteen columns was added; integrity remains `ok`.
+- **22 origin/apex read-only routes passed** before and after, plus exact origin
+  served CSS/JS hashes and two anonymous Telegram API401 checks. Both live
+  backend/worker reach authenticated ChangeDetection watch reads and renderer
+  health200. Live DDL, constraints, trigger and all three module hashes match.
+- Candidate `default.hbs` compiled using Ghost's actual Handlebars. Ego Browser
+  live origin article screenshots were inspected at **1440×1000 /390×1000**:
+  one versioned script, preserved article/image, no horizontal overflow and a
+  decoded96px footer logo. This existing article has **no statement**; populated
+  statement layout acceptance remains the isolated-staging evidence, not a new
+  live publication. No test editorial mutation, publication, preview/export,
+  provider call, Telegram send or manual card rewrite occurred.
+- Only backend/worker were recreated; **50 other container IDs/images/configs**
+  matched. Ghost/CD/monitor resumed on their original IDs; all47 other start
+  markers were preserved. **Ten EpiNews services running, eight healthy where
+  checked, zero restarts**; no Mac application services were started.
+
+Initial check harness permissions prevented the non-root image from importing
+the committed test mount; only that mount's public-source permissions were fixed.
+An additional native keyboard assertion initially assumed emoji-only old labels;
+it was corrected to the actual approved labels without changing plugin source.
+During the held rollout, the Docker-local Ghost bind-volume mountpoint disappeared
+when Ghost stopped; the helper switched to its stable backing directory
+`/srv/data/epinews/ghost-content`. The approved export was already patched, the
+installed theme was still intact, and completion resumed without a data restore
+or extra container recreation. Initial check logs are retained.
+
+**Monitoring remains degraded, not whole-system healthy.** The final sample
+reports `stale`, `collection_unavailable`/`collection_failed`, **373,614.055304s
+reported lag**, last successful collection `2026-10-29T07:43:12.171256Z`.
+Collection briefly advanced after normal monitor resumption but recovery was not
+established. The documented Ghost whole-second revision race (`SehaRadar-zipr`)
+also remains. No live Telegram-to-publication feature test was performed.
+
+Evidence includes `deploy.py`, self-contained `previous-helper.py`, source/image
+archives, `db-additive.diff`, payload/recipes, private config/container snapshots,
+held/after fingerprints, `internal-schema-hashes.json`, final-image/native test
+logs, `sqlite-{held,after}.json`, `fresh-polls.json`, `reload.json`, native dependency
+snapshots, origin screenshots/geometry, route/asset results and `manifest.json`.
+
+### Scoped server rollback
+
+Inspect later deployments and any newly accepted statement requests before using
+this rollback. Retain all live PostgreSQL/MySQL/SQLite data, statement associations,
+additive schema, publication evidence and theme content outside the three approved
+files. The helper parks only seha-bot, holds worker/Ghost, restores the saved backend
+then worker images, prior plugin code and two theme files, removes only this
+deployment's new JS asset/eighth overlay, resumes writers and performs profile-only
+reload/reconnect. It does **not** restore old databases, reset Git, alter native
+dependencies or roll back Cloudflare.
+
+```sh
+ssh fayaalink 'sudo -n python3 -B /srv/backups/epinews-expert-b11e12a-5jgz-20261029/deploy.py rollback'
+```
+
+Retained bases are `epinews-backend:before-expert-5jgz` and
+`epinews-worker:before-expert-5jgz`; rollback keeps the previous seven overlays.
+Recheck affected health, origin assets/routes, fresh native polls, idirs and shared
+gateway identity after rollback. Coordinate reader rollback separately with the
+parent if the Cloudflare version has changed.
+
 ## Future weekly editorial continuity — deployed 2026-10-29 (SehaRadar-gtti)
 
 User explicitly requested **commit, push, deploy**; the staging waiver from
