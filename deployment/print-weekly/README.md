@@ -33,7 +33,7 @@ for current layout decisions; do not restore the baseline's 108 mm lead or
 
 ### Prepare → edit → save → preview → approve → publish → export
 
-**Future-issue editorial continuity — source-only, 2026-10-29 (`SehaRadar-4qeq`):**
+**Future-issue editorial continuity — deployed, 2026-10-29 (`SehaRadar-4qeq`, rollout `SehaRadar-gtti`):**
 Digital issues continue to include every eligible article. Only physical editions
 use the manually selected three-report/five-brief limit. New configured digital
 preparations automatically acquire evidence for medical, seasonal and historical
@@ -51,10 +51,14 @@ and markup are retained in the saved weekly HTML. Main article selection stays
 manual, and preparation never truncates overfull copy. Published digital issues,
 saved print versions and frozen PDFs are not migrated.
 
-Staging was explicitly skipped. Focused disposable Docker checks cover acquisition,
+Staging was explicitly skipped. Final-image disposable Docker checks passed 129
+backend tests and 93 worker-applicable tests, covering acquisition, numeric/excerpt
 grounding, source recovery, evidence persistence, full digital inclusion and print
-copy preservation; live-provider/source quality and full staging acceptance remain
-unverified. No production deployment is implied.
+copy preservation. Backend/worker were surgically recreated over their individual
+live bases; other service images remain unchanged. Use all seven production overlays,
+adding `weekly-continuity.compose.yml` after `logov2.compose.yml`. Live-provider/source
+quality and full staging acceptance remain unverified. See `../FAYAALINK.md` for
+backup, preservation evidence and rollback.
 
 **Illustrated Classic v2 — source-only (`SehaRadar-7386`, includes `SehaRadar-wd0w`):**
 the three reports, five briefs and study can each use one existing image (nine

@@ -1,5 +1,121 @@
 # EpiNews on FayaaLink
 
+## Future weekly editorial continuity — deployed 2026-10-29 (SehaRadar-gtti)
+
+User explicitly requested **commit, push, deploy**; the staging waiver from
+`SehaRadar-4qeq` carried forward. Source commit `002a916b9ce89f86baff67ea12b0c960356aacc4`
+is pushed to `main`. Canonical Fayaalink source fast-forwarded cleanly from
+`1302baa` to that commit. Prior branding commits were already deployed; their
+source synchronization did not rebuild or replace their runtime images.
+
+### Scope and durable recipes
+
+Digital issues still include **every eligible article**. The three-report/five-brief
+limit applies only to manually curated physical editions. New configured digital
+preparations acquire supporting sources for medical knowledge, Saudi seasonal
+advice and a historical public-health anniversary. Candidate URLs, extracted
+evidence and final copy persist with selection inputs; retries reuse usable
+captures and replace rejected sources. Existing frozen inputs are not backfilled.
+Print preparation preserves uniquely source-linked weekly report edits and
+separates source paragraphs from body text. Plain-text print credits retain
+their original reference URLs in saved weekly HTML.
+
+Only three Python modules changed in each runtime: `digest.py`, `physical.py`,
+`weekly_knowledge.py`. Both services retain all other files from their individual
+running bases, including separate `app.py` versions. No schema, dependency,
+renderer, Ghost, UI, reader, plugin, provider-setting or classifier change.
+
+| Service | Deployed image | Prior image |
+| --- | --- | --- |
+| Backend | `epinews-backend:weekly-002a916-gtti`, `8f25f509b8f3f53a0aa3f6fa833436e999470f5911d08e052f7fb081f602fb95` | `bb2738454daba8a1d068d66353b132b059a1268368dc5f7cdb4a33530547337d` |
+| Worker | `epinews-worker:weekly-002a916-gtti`, `c2e70f736a387a63cf64e8a1fb5c2084741b1780c9f67b1a1204cf5d6459990b` | `51075299f5081d853f28109a0edb227ef43fbac5bf88217af9d9339b7b0cb673` |
+
+Use explicit project `epinews`, production `.env`, processing/monitoring profiles
+and all **seven** files from `/srv/docker/epinews`, in this order:
+
+1. `docker-compose.yml`
+2. `fayaalink.compose.yml`
+3. `article-dictionaries.compose.yml`
+4. `fourfixes.compose.yml`
+5. `print.compose.yml`
+6. `logov2.compose.yml`
+7. `weekly-continuity.compose.yml`
+
+The seventh changes only backend/worker image/build definitions. Context,
+Dockerfiles, exact payload, original image archive and verified `before-gtti`
+base tags are retained in
+`/srv/backups/epinews-weekly-continuity-002a916-gtti-20261029/`.
+Its `.dockerignore` excludes private backups/configuration from build contexts.
+Retain that directory and both base tags for rebuild and rollback.
+
+### Verification and preservation
+
+- Final-image disposable Docker/PostgreSQL checks: **129 backend tests passed**;
+  **93 worker-applicable tests passed**. The worker's inherited API lacks print
+  routes because it does not serve HTTP; an initial broad worker test run had
+  35 route-only failures. That unchanged difference was confirmed before running
+  the applicable suite; no worker API code was added to make tests pass.
+- All files in each final Python package were compared with its original runtime;
+  exactly the three approved module hashes changed. Running backend and worker
+  hashes match the committed payload. Both reach authenticated ChangeDetection
+  watch reads and renderer `/health` with **200** using existing configuration.
+- **22 origin/apex route checks passed** before and after deployment: public
+  health/news/latest/archive/Admin/monitoring, retired workspace410, anonymous
+  print-state401 and unavailable print/PDF404. Authenticated native print GET
+  returned200 with unchanged week42 version5, three reports/five briefs,
+  38 candidates, no approval and idle/no-artifact export.
+- Coherent PostgreSQL custom dump, MySQL dump and Ghost-content tar were taken
+  with worker, monitor, backend, Ghost and ChangeDetection held. Dump commands
+  succeeded; PostgreSQL TOC, file sizes and SHA-256s were recorded. The first
+  fingerprint query exceeded PostgreSQL's 1GiB string limit on monitoring events;
+  row-level hashes replaced whole-row aggregation before the completed snapshot.
+  No schema/data mutation resulted from that failed read.
+- All **42 PostgreSQL public tables** matched while held across backend startup.
+  After normal writers resumed, **37/42** remained exact; jobs, state, Buffer
+  state and the two monitoring event/state tables changed. Digital digests,
+  print editions/versions and existing artifacts remained exact.
+- All **99 MySQL table checksums** and **560 non-log Ghost content files** matched
+  after resumption; no added/changed Ghost files at that sample. No digital or
+  print issue was prepared, saved, approved, published or exported as a test.
+- Only backend and worker were recreated. **50 other container IDs/images/configs**
+  remained exact. Ghost, ChangeDetection and monitor resumed on the same IDs after
+  the backup hold; other start markers were preserved. Backend/worker environment,
+  commands, entrypoints, user, healthchecks, mounts, resource/restart settings and
+  default/physical network memberships were checked against their prior values.
+- **Ten app services running, eight healthy where checked, zero restarts**.
+  **Monitoring remains degraded:** both samples report stale,
+  `collection_unavailable`/`collection_failed`, **357,780.162832s reported lag**,
+  with last successful collection `2026-10-29T03:16:39.761288Z`. This is not an
+  entire-system-health claim.
+
+Model/source quality, official-source authority, semantic entailment and Saudi
+seasonal applicability remain live-quality checks: code enforces fetched citation
+provenance, verbatim excerpt membership, numeric-value compatibility and a complete
+historical date/anniversary; semantic fidelity is instructed to the model rather
+than independently proven. No live model, external-source capture, Telegram message,
+Cloudflare deployment or Mac application-stack startup was used for rollout.
+Full staging, new-edition layout and physical duplex acceptance were not run.
+
+Evidence includes `deploy.py`, `bases.json`, `images-after.json`, final-image test
+logs (including the initial worker run), runtime hashes, private container/Compose
+snapshots, route results, monitoring samples, held/after table/file fingerprints,
+backups and image recipes in the scoped backup directory above.
+
+### Scoped rollback
+
+Retain current databases, Ghost content, evidence, versions and PDFs. Roll back
+only backend/worker images, using the saved original tags and six earlier overlays:
+
+```sh
+ssh fayaalink 'sudo -n python3 /srv/backups/epinews-weekly-continuity-002a916-gtti-20261029/deploy.py rollback'
+```
+
+The script stops the worker, restores backend then worker, resumes unchanged
+writers and removes the seventh overlay from the active configuration. It does
+not restore databases or reset Git. Inspect later changes before using this
+rollback after another deployment; old frozen inputs without knowledge continue
+to use the compatible legacy path.
+
 ## Print renderer connectivity — runtime correction 2026-10-25 (SehaRadar-y15j.1)
 
 User authorized the smallest reversible runtime repair; completed **20:39:55 UTC**.
