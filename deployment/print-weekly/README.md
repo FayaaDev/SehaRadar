@@ -33,6 +33,29 @@ for current layout decisions; do not restore the baseline's 108 mm lead or
 
 ### Prepare → edit → save → preview → approve → publish → export
 
+**Future-issue editorial continuity — source-only, 2026-10-29 (`SehaRadar-4qeq`):**
+Digital issues continue to include every eligible article. Only physical editions
+use the manually selected three-report/five-brief limit. New configured digital
+preparations automatically acquire evidence for medical, seasonal and historical
+sections through the existing guarded article renderer. Candidate URLs, captures
+and generated copy persist in the digest's selection inputs; retries retain usable
+evidence and replace exhausted/unsuitable sources. History requires an explicit
+event date whose anniversary falls in the reporting week. A failed acquisition or
+ungrounded response fails preparation rather than inventing supporting content.
+Legacy frozen inputs and unconfigured preparation keep their editor placeholders.
+
+Print preparation retains uniquely linked editorial report changes in the digital
+weekly, separates explicit source paragraphs from body text, and accepts external
+knowledge citations. Printed references remain plain-text credits; original URLs
+and markup are retained in the saved weekly HTML. Main article selection stays
+manual, and preparation never truncates overfull copy. Published digital issues,
+saved print versions and frozen PDFs are not migrated.
+
+Staging was explicitly skipped. Focused disposable Docker checks cover acquisition,
+grounding, source recovery, evidence persistence, full digital inclusion and print
+copy preservation; live-provider/source quality and full staging acceptance remain
+unverified. No production deployment is implied.
+
 **Illustrated Classic v2 — source-only (`SehaRadar-7386`, includes `SehaRadar-wd0w`):**
 the three reports, five briefs and study can each use one existing image (nine
 editorial photos plus the logo). Brief/study images are explicitly associated with

@@ -2,8 +2,8 @@
 
 The model only selects and summarizes supplied stories; every quoted figure must
 appear verbatim in its story. Sections that need verified outside knowledge
-(medical fact, seasonal advice, historical events) are left as editor placeholders,
-never generated.
+(medical fact, seasonal advice, historical events) use separately captured evidence.
+Legacy and unconfigured preparations retain editor placeholders.
 Ghost receives one draft per week; owned article sections refresh until first confirmed publication.
 
 Epidemiological weeks follow MMWR (US CDC: Sunday-Saturday, the default) or ISO 8601
@@ -307,7 +307,11 @@ def generate_digest(stories, preferences=None, dictionaries=None):
                             "fidelity/draftable as compatibility aliases for significance only, not factual verification or novelty. "
                             "Historical health-v3 and draftability-v1 retain their original meanings. "
                             "Missing predictions or examples are not negative judgments; omitted examples mean incomplete context. "
-                            "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
+                             "Write in clear Modern Standard Arabic. Do not add facts, figures, advice or sources. "
+                             "Preserve suspected/probable/confirmed distinctions, estimates versus observed counts, "
+                             "study design, association versus causation and unresolved uncertainty. "
+                             "Keep each surveillance figure's reporting period and geographic scope explicit; "
+                             "never combine incomparable national/regional counts or cumulative/weekly totals. "
                             "Use editorial_dictionaries for approved terminology and numeric prose conventions only; "
                             "they are not factual evidence. Expand matching abbreviations using medical.terms. "
                             "Follow numbers.rules without changing values, dates or identifiers. "
@@ -398,7 +402,7 @@ def managed_section(markup):
     return markup[start:end]
 
 
-def render_digest(stories, digest, issued, week, system="mmwr"):
+def render_digest(stories, digest, issued, week, system="mmwr", knowledge=None):
     by_id = {s["id"]: s for s in stories}
     e = html.escape
     year, number, start, end = week
@@ -423,17 +427,24 @@ def render_digest(stories, digest, issued, week, system="mmwr"):
                   f"<p><strong>{e(digest.number.figure)}</strong> — {link(by_id[digest.number.story_id], e(digest.number.caption))}</p>"]
     if digest.study:
         parts += ["<h2>دراسة الأسبوع مبسّطة</h2>", f"<p>{link(by_id[digest.study.story_id], e(digest.study.summary))}</p>"]
-    parts += [article_section(stories), "<h2>معلومة طبية</h2>",
-              f"<p>{e(PLACEHOLDER.format('أضف معلومة طبية أو تصحيحًا لشائعة من مصدر رسمي (منظمة الصحة العالمية، مراكز CDC، وزارة الصحة) مع رابطه.'))}</p>",
-              "<h2>نصيحة موسمية</h2>",
-              f"<p>{e(PLACEHOLDER.format('أضف نصيحة موسمية من جهة صحية رسمية مع رابطها.'))}</p>"]
+    def supporting(kind, label, placeholder):
+        parts.append(f"<h2>{label}</h2>")
+        item = (knowledge or {}).get(kind)
+        if item:
+            parts.extend((f"<p>{e(item['body'])}</p>",
+                          "<p>المصدر: " + link(item, e(item["source_title"])) + "</p>"))
+        else:
+            parts.append(f"<p>{e(PLACEHOLDER.format(placeholder))}</p>")
+
+    parts.append(article_section(stories))
+    supporting("medical", "معلومة طبية", "أضف معلومة طبية أو تصحيحًا لشائعة من مصدر رسمي (منظمة الصحة العالمية، مراكز CDC، وزارة الصحة) مع رابطه.")
+    supporting("seasonal", "نصيحة موسمية", "أضف نصيحة موسمية من جهة صحية رسمية مع رابطها.")
     days = awareness_days(issued)
     if days:
         parts += ["<h2>تقويم التوعية الصحية</h2>", "<ul>"]
         parts += [f"<li>{e(arabic_date(day))}: {e(name)}</li>" for day, name in days]
         parts.append("</ul>")
-    parts += ["<h2>في مثل هذا الاسبوع</h2>",
-              f"<p>{e(PLACEHOLDER.format('أضف واقعة وبائية تاريخية حدثت في أحد أيام هذا الأسبوع الوبائي من مصدر رسمي مع رابطه.'))}</p>"]
+    supporting("history", "في مثل هذا الاسبوع", "أضف واقعة وبائية تاريخية حدثت في أحد أيام هذا الأسبوع الوبائي من مصدر رسمي مع رابطه.")
     title = f"نشرة رادار صحة | الأسبوع الوبائي {number} لعام {year}"
     return title, "".join(parts)
 
@@ -701,7 +712,9 @@ def build_digest(issued=None, *, system=None):
                                       "editorial_dictionaries": dictionaries,
                                       "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff, use_memory=True,
-                                          exclude_story_ids=[s["id"] for s in stories])}
+                                           exclude_story_ids=[s["id"] for s in stories])}
+                            if llm_configured():
+                                inputs["knowledge"] = {"sources": None, "captures": {}, "sections": None}
                             db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
                                        (Jsonb(inputs), row["id"]))
                     # Commit frozen selection context before the provider boundary, including on failure.
@@ -710,12 +723,22 @@ def build_digest(issued=None, *, system=None):
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
+                    knowledge = None
+                    if "knowledge" in inputs:
+                        from newsletter.weekly_knowledge import prepare
+
+                        stage = "knowledge"
+                        knowledge = prepare(inputs, reporting_week(frozen_issued, frozen_system),
+                            lambda: db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
+                                               (Jsonb(inputs), row["id"])))
+                        stage = "generate"
                     highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"],
                                                   inputs.get("editorial_dictionaries", {})) if llm_configured()
                                   else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
                                                    top_story_ids=[s["id"] for s in stories[:5]]))
                     title, body = render_digest(stories, highlights,
-                                                frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system)
+                                                frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system,
+                                                knowledge=knowledge)
                 except ServiceError as exc:
                     observe("weekly", stage, "expected" if empty else "failure", scope=scope, references=refs,
                             code="empty_week" if empty else stage)

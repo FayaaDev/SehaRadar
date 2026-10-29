@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from newsletter import digest
+from newsletter import digest, weekly_knowledge
 from newsletter.app import app
 from newsletter.db import connect, initialize
 from newsletter.services import ServiceError
@@ -182,6 +182,24 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(digest.link({"source_url": "https://who.test/a?x=1&y=2"}, "Title"),
                          '<a href="https://who.test/a?x=1&amp;y=2">Title</a>')
 
+    def test_supporting_citations_are_escaped_without_limiting_complete_articles(self):
+        stories = [{"id": i, "headline": f"Story {i}", "body": f"Full article {i}.",
+                    "source_url": f"https://who.test/story/{i}", "ghost_status": "published"}
+                   for i in range(45)]
+        sections = {kind: {"body": f'{kind} <script>alert(1)</script> & evidence',
+                           "source_title": 'Official <source> & "title"',
+                           "source_url": f"https://who.int/{kind}?x=1&y=2"}
+                    for kind in weekly_knowledge.KINDS}
+        _, markup = digest.render_digest(stories, digest.DigestInput(intro="Intro", top_story_ids=[0]),
+            date(2026, 10, 11), digest.reporting_week(date(2026, 10, 11)), knowledge=sections)
+        for section in sections.values():
+            self.assertIn("<p>" + html.escape(section["body"]) + "</p>", markup)
+            self.assertIn('<a href="' + html.escape(section["source_url"], quote=True) + '">' +
+                          html.escape(section["source_title"]) + '</a>', markup)
+        self.assertNotIn("<script>", markup)
+        for story in stories:
+            self.assertIn("<p>" + story["body"] + "</p>", markup)
+
 
 class ImageReuseTests(unittest.TestCase):
     def setUp(self):
@@ -324,6 +342,9 @@ class DigestTests(unittest.TestCase):
             cls.env.stop()
 
     def setUp(self):
+        self.knowledge_patch = patch.object(weekly_knowledge, "prepare", return_value={})
+        self.knowledge_patch.start()
+        self.addCleanup(self.knowledge_patch.stop)
         with connect() as db:
             db.execute("TRUNCATE newsletter_sources,newsletter_columns,newsletter_state,newsletter_digests RESTART IDENTITY CASCADE")
         initialize()
@@ -625,6 +646,101 @@ class DigestTests(unittest.TestCase):
         self.assertIn("37 حالة", row["html"])
         self.assertNotIn("نص تغير بعد الفشل", row["html"])
         self.assertEqual(self.posts(), 1)
+
+    def test_knowledge_snapshots_commit_before_providers_and_retries_reuse_captures_and_sections(self):
+        self.knowledge_patch.stop()
+        sources = {kind: [f"https://who.int/{kind}"] for kind in weekly_knowledge.KINDS}
+        event = self.week[2].replace(year=2000)
+        quotes = {"medical": "The captured medical evidence documents 37 cases.",
+                  "seasonal": "Official seasonal guidance recommends washing hands regularly.",
+                  "history": f"The documented public health event occurred on {event.isoformat()}."}
+        result = {kind: {"source": 0, "body": quote, "quote": quote,
+                         "event_date": event.isoformat() if kind == "history" else None}
+                  for kind, quote in quotes.items()}
+
+        def snapshot():
+            with connect() as db:
+                return db.execute("SELECT selection_inputs FROM newsletter_digests").fetchone()["selection_inputs"]
+
+        def model(instruction, context):
+            frozen = snapshot()
+            self.assertEqual({s["id"] for s in frozen["stories"]},
+                             {self.stories["cholera"], self.stories["study"]})
+            state = frozen["knowledge"]
+            if "evidence" not in context:
+                self.assertEqual(state, {"sources": None, "captures": {}, "sections": None})
+                return sources
+            self.assertEqual(state["sources"], sources)
+            self.assertEqual(set(state["captures"]), set(weekly_knowledge.KINDS))
+            self.assertEqual(context["evidence"], state["captures"])
+            self.assertIsNone(state["sections"])
+            if self.mode == "knowledge-failure":
+                raise ServiceError("Knowledge provider unavailable")
+            return result
+
+        def render(client, url, mode):
+            state = snapshot()["knowledge"]
+            self.assertEqual(state["sources"], sources)
+            kind = url.rsplit("/", 1)[-1]
+            self.assertEqual(set(state["captures"]),
+                             set(weekly_knowledge.KINDS[:weekly_knowledge.KINDS.index(kind)]))
+            self.assertEqual(mode, "article")
+            return {"url": url, "title": kind + " source", "text": quotes[kind]}
+
+        generate = digest.generate_digest
+
+        def summary(*args):
+            state = snapshot()["knowledge"]
+            self.assertEqual(set(state["sections"]), set(weekly_knowledge.KINDS))
+            for kind in weekly_knowledge.KINDS:
+                self.assertEqual(state["sections"][kind]["quote"], quotes[kind])
+            return generate(*args)
+
+        with patch.object(weekly_knowledge, "model_json", side_effect=model) as provider, \
+                patch.object(weekly_knowledge, "render_page", side_effect=render) as fetch, \
+                patch.object(digest, "generate_digest", side_effect=summary):
+            self.mode = "knowledge-failure"
+            with self.assertRaisesRegex(ServiceError, "Knowledge provider"):
+                digest.build_digest(self.issued)
+            captured = snapshot()["knowledge"]["captures"]
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(self.selection_requests, [])
+            self.assertEqual(self.posts(), 0)
+            fetch.reset_mock()
+            self.mode = "model-failure"
+            with self.assertRaises(ServiceError):
+                digest.build_digest(self.issued)
+            fetch.assert_not_called()
+            self.assertEqual(snapshot()["knowledge"]["captures"], captured)
+            frozen = snapshot()
+            self.assertEqual(provider.call_count, 3)
+            provider.reset_mock()
+            self.mode = "ok"
+            with patch.object(digest, "stories_for", side_effect=AssertionError("Reuse frozen stories")):
+                row = digest.build_digest(self.issued)
+            provider.assert_not_called()
+            fetch.assert_not_called()
+        self.assertEqual(row["selection_inputs"], frozen)
+        self.assertEqual((row["status"], row["story_count"], self.posts()), ("delivered", 2, 1))
+        for kind in weekly_knowledge.KINDS:
+            self.assertIn(quotes[kind], row["html"])
+
+    def test_frozen_inputs_without_knowledge_do_not_acquire_supporting_sources(self):
+        self.mode = "model-failure"
+        with self.assertRaises(ServiceError):
+            digest.build_digest(self.issued)
+        previous = dict(self.frozen)
+        previous.pop("knowledge")
+        with connect() as db:
+            db.execute("UPDATE newsletter_digests SET selection_inputs=%s", (Jsonb(previous),))
+        self.knowledge_patch.stop()
+        self.mode = "ok"
+        with patch.object(weekly_knowledge, "prepare", side_effect=AssertionError("No legacy acquisition")), \
+                patch.object(weekly_knowledge, "model_json", side_effect=AssertionError("No discovery")), \
+                patch.object(weekly_knowledge, "render_page", side_effect=AssertionError("No fetch")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["selection_inputs"], previous)
+        self.assertEqual(row["status"], "delivered")
 
     def test_pre_dictionary_selection_retry_does_not_load_new_conventions(self):
         self.mode = "model-failure"

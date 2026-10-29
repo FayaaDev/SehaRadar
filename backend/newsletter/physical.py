@@ -182,7 +182,55 @@ class Links(HTMLParser):
 
 def source_credit(markup, stories):
     urls = Links(markup).urls
-    return "، ".join(dict.fromkeys(s["source"] for s in stories if s["source_url"] in urls))
+    credits = list(dict.fromkeys(s["source"] for s in stories if s["source_url"] in urls))
+    return "، ".join(credits + sorted(urls - {s["source_url"] for s in stories}))
+
+
+class Headings(HTMLParser):
+    """Slice heading blocks at peers/ancestors, retaining subordinate headings."""
+    def __init__(self, markup, level):
+        super().__init__(convert_charrefs=True)
+        self.markup = markup
+        self.level = level
+        self.headings = []
+        self.lines = [0]
+        for line in markup.split("\n"):
+            self.lines.append(self.lines[-1] + len(line) + 1)
+        self.feed(markup)
+        self.close()
+
+    def position(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if re.fullmatch(r"h[1-6]", tag) and int(tag[1]) <= self.level:
+            self.headings.append([tag, self.position(), None])
+
+    def handle_endtag(self, tag):
+        if self.headings and tag == self.headings[-1][0] and self.headings[-1][2] is None:
+            self.headings[-1][2] = self.markup.index(">", self.position()) + 1
+
+    def blocks(self):
+        for i, (tag, start, end) in enumerate(self.headings):
+            if tag == f"h{self.level}" and end is not None:
+                stop = self.headings[i + 1][1] if i + 1 < len(self.headings) else len(self.markup)
+                yield self.markup[start:end], self.markup[end:stop]
+
+
+def copy_parts(markup, stories):
+    markup = re.sub(r"<figcaption\b[^>]*>.*?</figcaption\s*>", "", markup, flags=re.I | re.S)
+    credits = []
+
+    def paragraph(match):
+        credit = re.match(r"^المصدر\s*[:：]\s*(.*)", plain(match[0]), re.S)
+        if credit:
+            credits.append(credit[1].strip())
+            return ""
+        return match[0]
+
+    body = re.sub(r"<p\b[^>]*>.*?</p\s*>", paragraph, markup, flags=re.I | re.S)
+    return {"body": plain(body), "source": "، ".join(credits) or source_credit(markup, stories)}
 
 
 def source_association(markup, stories):
@@ -228,34 +276,55 @@ def prepare_inputs(db, row, post):
                 "source": saved.get("source_title") or urlsplit(saved["source_url"]).hostname or "",
                 "source_url": saved["source_url"], "ghost_id": article["id"],
                 "images": [{"url": image["feature_image"], "alt": image.get("feature_image_alt", ""),
-                            "caption": "" if caption == ILLUSTRATION_LABEL else caption}] if image else []})
+                             "caption": "" if caption == ILLUSTRATION_LABEL else caption}] if image else []})
+    reports = {}
+    for heading, value in Headings(section, 3).blocks():
+        urls = Links(heading + value).urls
+        matches = [s for s in stories if s["source_url"] in urls]
+        if len(matches) == 1:
+            reports.setdefault(matches[0]["id"], []).append((plain(heading), value))
+    for saved in (row["selection_inputs"] or {}).get("stories", []):
+        blocks = reports.get(saved["id"], [])
+        if len(blocks) != 1:
+            continue
+        candidate = next((s for s in stories if s["id"] == saved["id"]), None)
+        headline, value = blocks[0]
+        copy = copy_parts(value, stories)
+        # An untouched generated block is a saved snapshot, not a weekly editorial override.
+        if candidate and copy["body"] and (headline != saved.get("headline") or copy["body"] != saved.get("body")
+                                          or re.search(r"المصدر\s*[:：]", plain(value))):
+            candidate.update(headline=headline, body=copy["body"], source=copy["source"] or candidate["source"])
     # Only current native issue sections prefill print copy. No source text is silently condensed.
-    parts = re.split(r"(<h[2-6]\b[^>]*>.*?</h[2-6]>)", markup.replace(section, ""), flags=re.I | re.S)
+    parts = re.split(r"(<h2\b[^>]*>.*?</h2>)", markup.replace(section, ""), flags=re.I | re.S)
     intro = plain(parts[0])
     paragraphs = intro.split("\n\n")
     if paragraphs and paragraphs[0].startswith("الأسبوع الوبائي"):
         intro = "\n\n".join(paragraphs[1:]).strip()
-    sections = {plain(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+    sections = {plain(heading): value for heading, value in Headings(markup.replace(section, ""), 2).blocks()}
+    for alias, label in (("رقم يهمك", "رقم الأسبوع"), ("دراسة على الماشي", "دراسة الأسبوع مبسّطة"),
+                         ("رصد الاسبوع", "رصد الأوبئة")):
+        sections.setdefault(label, sections.get(alias, ""))
     study = sections.get("دراسة الأسبوع مبسّطة", "")
     study_ids = [s["id"] for s in stories if s["source_url"] in Links(study).urls]
     knowledge = {}
     for key, label in (("number", "رقم الأسبوع"), ("study", "دراسة الأسبوع مبسّطة"),
                        ("medical", "معلومة طبية"), ("seasonal", "نصيحة موسمية"), ("history", "في مثل هذا الاسبوع")):
         value = sections.get(label, "")
-        body = plain(value)
+        copy = copy_parts(value, stories)
+        body = copy["body"]
         # Unfilled editor instructions are not printable facts.
-        if "✍️ للمحرر:" in body or (key == "study" and not study_ids):
+        if "✍️ للمحرر:" in body or (key == "study" and not study_ids and not copy["source"]):
             body = ""
-        knowledge[key] = {"body": body, "source": source_credit(value, stories) if body else ""}
+        knowledge[key] = {"body": body, "source": copy["source"] if body else ""}
     highlights = []
     highlight_associations = []
     for item in re.findall(r"<li\b[^>]*>(.*?)</li>", sections.get("أبرز أخبار الأسبوع", ""), re.I | re.S):
         if any(s["id"] in study_ids and s["source_url"] in Links(item).urls for s in stories):
             continue
         heading = re.search(r"<strong\b[^>]*>(.*?)</strong>", item, re.I | re.S)
-        highlights.append({"headline": plain(heading[1]) if heading else "",
-                           "body": plain(item.replace(heading[0], "", 1) if heading else item),
-                            "source": source_credit(item, stories)})
+        copy = copy_parts(item.replace(heading[0], "", 1) if heading else item, stories)
+        copy["source"] = copy["source"] or source_credit(item, stories)
+        highlights.append({"headline": plain(heading[1]) if heading else "", **copy})
         highlight_associations.append(source_association(item, stories))
     surveillance = []
     for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", sections.get("رصد الأوبئة", ""), re.I | re.S):

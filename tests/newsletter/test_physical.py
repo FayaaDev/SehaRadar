@@ -166,6 +166,128 @@ class CompositionTests(unittest.TestCase):
                                     sources, final=True)
 
 
+class PhysicalPreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.stories = [{"id": i, "headline": f"Snapshot headline {i}", "body": f"Snapshot body {i}",
+                         "source_url": f"https://source.test/{i}", "source_title": "Saved source"}
+                        for i in range(1, 10)]
+        self.row = {"selection_inputs": {"stories": self.stories}, "week_start": date(2026, 10, 11),
+                    "epi_system": "mmwr"}
+
+    def prepare(self, section=None, native="<p>Saved opening</p>"):
+        section = digest.article_section(self.stories) if section is None else section
+        post = {"title": "Weekly", "html": native + section, "updated_at": "saved-revision"}
+        before = deepcopy((self.row, post))
+        db = MagicMock()
+        db.execute.side_effect = lambda query, params: MagicMock(**{"fetchone.return_value": {"story_id": params[0]}})
+
+        def article(client, publication):
+            i = publication["story_id"]
+            return {"id": f"{i:024x}", "title": f"Article headline {i}", "html": f"<p>Current article body {i}</p>",
+                    "url": f"https://news.test/article-{i}/", "status": "published"}
+
+        with patch.dict(os.environ, {"GHOST_PUBLIC_URL": "https://news.test", "GHOST_API_URL": "http://ghost:2368",
+                                     "GHOST_ADMIN_API_KEY": KEY}), patch.object(physical, "lookup", side_effect=article):
+            composition, sources, _ = physical.prepare_inputs(db, self.row, post)
+        self.assertEqual((self.row, post), before)
+        self.assertTrue(all(call.args[0].startswith("SELECT ") for call in db.execute.call_args_list))
+        self.assertEqual(sources["weekly_html"], post["html"])
+        self.assertEqual(composition["articles"], [], "Preparing candidates must not select main reports")
+        return composition, sources
+
+    def test_edited_reports_keep_weekly_copy_credit_and_nested_headings_without_limiting_candidates(self):
+        section = digest.article_section(self.stories)
+        section = section.replace('<h3><a href="https://source.test/1">Snapshot headline 1</a></h3><p>Snapshot body 1</p>',
+            '<h3><span>Weekly edited headline</span></h3><figure><img src="photo.png">'
+            '<figcaption>Image credit must not enter the body</figcaption></figure>'
+            '<p>Weekly edited body with qualifications.</p><h4>Context</h4><p>Complete second paragraph.</p>'
+            '<p><strong>المصدر:</strong> <a href="https://source.test/1">Weekly edited source</a></p>')
+        section = section.replace('<p>Snapshot body 2</p>', '<p>Snapshot body 2</p>'
+            '<p>المصدر: <a href="https://source.test/2">Dedicated source credit</a></p>')
+        _, sources = self.prepare(section)
+        candidates = sources["candidates"]
+        self.assertEqual(len(candidates), 9, "The print limits must not truncate the offered digital membership")
+        self.assertEqual((candidates[0]["headline"], candidates[0]["body"], candidates[0]["source"]),
+            ("Weekly edited headline", "Weekly edited body with qualifications.\n\nContext\n\nComplete second paragraph.",
+             "Weekly edited source"))
+        self.assertEqual((candidates[1]["headline"], candidates[1]["body"], candidates[1]["source"]),
+                         ("Snapshot headline 2", "Snapshot body 2", "Dedicated source credit"))
+        self.assertEqual((candidates[2]["headline"], candidates[2]["body"]), ("Article headline 3", "Current article body 3"))
+
+    def test_ambiguous_duplicate_and_inexact_report_sources_keep_current_article_fallback(self):
+        section = (digest.SECTION_BEGIN + ''.join(f'<a href="{s["source_url"]}">member</a>' for s in self.stories)
+            + '<h3>Ambiguous</h3><p>Do not substitute.</p><p>المصدر: '
+              '<a href="https://source.test/1">One</a><a href="https://source.test/2">Two</a></p>'
+              '<h3>Duplicate one</h3><p><a href="https://source.test/3">First copy</a></p>'
+              '<h3>Duplicate two</h3><p><a href="https://source.test/3">Second copy</a></p>'
+              '<h3>Inexact</h3><p><a href="https://source.test/4/">Different URL</a></p>' + digest.SECTION_END)
+        _, sources = self.prepare(section)
+        self.assertEqual([c["body"] for c in sources["candidates"]], [f"Current article body {i}" for i in range(1, 10)])
+        self.stories[1]["source_url"] = self.stories[0]["source_url"]
+        section = (digest.SECTION_BEGIN + '<h3>Shared URL</h3><p>Ambiguous saved membership.</p>'
+                   '<p>المصدر: <a href="https://source.test/1">Shared</a></p>' + digest.SECTION_END)
+        _, sources = self.prepare(section)
+        self.assertEqual([c["body"] for c in sources["candidates"]], ["Current article body 1", "Current article body 2"])
+
+    def test_sources_are_separate_for_briefs_and_all_knowledge_with_external_citations_and_aliases(self):
+        native = ('<p>Saved opening</p><h2>أبرز أخبار الأسبوع</h2><ol>'
+            '<li><strong>Linked brief</strong><p>Complete brief.</p><p>المصدر: '
+            '<a href="https://source.test/1">Brief credit</a></p></li></ol>'
+            '<h2>رقم يهمك</h2><p>Number copy.</p><p>المصدر: <a href="https://external.test/number">Number credit</a></p>'
+            '<h2>دراسة على الماشي</h2><h3>Study context</h3><p>External study copy.</p>'
+            '<p>المصدر: <a href="https://external.test/study">Study credit</a></p>'
+            '<h2>معلومة طبية</h2><p>Medical copy.</p><p>المصدر: Medical credit</p>'
+            '<h2>نصيحة موسمية</h2><p>Seasonal copy.</p><p>المصدر: Seasonal credit</p>'
+            '<h2>في مثل هذا الاسبوع</h2><p>History copy.</p><p>المصدر: History credit</p>'
+            '<h2>رصد الاسبوع</h2><table><tr><td>Disease</td><td>Place</td><td>37 reports</td></tr></table>')
+        composition, sources = self.prepare(native=native)
+        brief = composition["highlights"][0]
+        self.assertEqual((brief["headline"], brief["body"], brief["source"], brief["article_id"]),
+                         ("Linked brief", "Complete brief.", "Brief credit", 1))
+        for key, body, source in (("number", "Number copy.", "Number credit"),
+                ("study", "Study context\n\nExternal study copy.", "Study credit"),
+                ("medical", "Medical copy.", "Medical credit"), ("seasonal", "Seasonal copy.", "Seasonal credit"),
+                ("history", "History copy.", "History credit")):
+            with self.subTest(key=key):
+                self.assertEqual(composition["knowledge"][key]["body"], body)
+                self.assertEqual(composition["knowledge"][key]["source"], source)
+        self.assertIsNone(composition["knowledge"]["study"]["article_id"])
+        self.assertEqual(sources["study_article_ids"], [])
+        self.assertEqual(composition["surveillance"], [{"disease": "Disease", "place": "Place", "figure": "37 reports"}])
+
+    def test_legacy_generated_reports_inline_links_study_association_and_placeholders_remain_supported(self):
+        native = ('<p>Saved opening</p><h2>أبرز أخبار الأسبوع</h2><ol>'
+            '<li><strong><a href="https://source.test/1">Legacy brief</a></strong><br>Legacy body.</li>'
+            '<li><strong><a href="https://source.test/2">Study duplicate</a></strong><br>Not a brief.</li></ol>'
+            '<h2>دراسة الأسبوع مبسّطة</h2><p>Legacy study <a href="https://source.test/2">Source</a></p>'
+            '<h2>معلومة طبية</h2><p>✍️ للمحرر: instruction only</p>')
+        composition, sources = self.prepare(native=native)
+        self.assertEqual([c["body"] for c in sources["candidates"]], [f"Current article body {i}" for i in range(1, 10)])
+        self.assertEqual(len(composition["highlights"]), 1)
+        brief = composition["highlights"][0]
+        self.assertEqual((brief["body"], brief["source"], brief["article_id"]), ("Legacy body.", "Saved source", 1))
+        study = composition["knowledge"]["study"]
+        self.assertEqual((study["body"], study["source"], study["article_id"]), ("Legacy study Source", "Saved source", 2))
+        self.assertEqual(composition["knowledge"]["medical"], {"body": "", "source": ""})
+        self.assertEqual(sources["study_article_ids"], [2])
+
+    def test_external_inline_knowledge_citations_survive_without_saved_candidate_associations(self):
+        native = ('<p>Saved opening</p><h2>دراسة الأسبوع مبسّطة</h2>'
+            '<p>External study <a href="https://external.test/study">Reference</a></p>'
+            '<h2>معلومة طبية</h2><p>Medical copy.</p><p>المصدر: '
+            '<a href="https://source.test/1">Saved source</a> and '
+            '<a href="https://external.test/medical">External credit</a></p>'
+            '<h2>رقم الأسبوع</h2><p>Number <a href="https://source.test/1">Source</a> '
+            '<a href="https://external.test/number">Reference</a></p>')
+        composition, _ = self.prepare(native=native)
+        study = composition["knowledge"]["study"]
+        self.assertEqual((study["body"], study["source"], study["article_id"]),
+                         ("External study Reference", "https://external.test/study", None))
+        self.assertEqual(composition["knowledge"]["medical"],
+                         {"body": "Medical copy.", "source": "Saved source and External credit"})
+        self.assertEqual(composition["knowledge"]["number"]["source"], "Saved source، https://external.test/number")
+
+
 class PhysicalTransportTests(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, {"LLM_BASE_URL": "https://model.test/v1/", "LLM_API_KEY": "boundary-secret",
