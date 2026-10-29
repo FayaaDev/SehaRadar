@@ -1061,7 +1061,7 @@ class Voting:
     def keyboard(self, nonce):
         buttons = [self.button(text, callback_data=f"seha_vote:{nonce}:{action}")
                    for action, text in LABELS.items()]
-        buttons.append(self.button("Approved, Statement", callback_data=f"seha_vote:{nonce}:statement"))
+        buttons.append(self.button("يستحق مع تقييم مخاطر", callback_data=f"seha_vote:{nonce}:statement"))
         return self.markup([buttons])
 
     async def open_statement(self, query, context, post):

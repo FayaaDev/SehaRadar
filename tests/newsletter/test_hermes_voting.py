@@ -140,7 +140,7 @@ class VotingTests(unittest.IsolatedAsyncioTestCase):
         markup = await self.issue()
         # Commands and card edits explicitly neutralize global PTB parse-mode defaults.
         self.assertEqual([b.text for row in markup.inline_keyboard for b in row],
-                         ["👍 يستحق", "👎 لا يستحق", "Approved, Statement"])
+                         ["👍 يستحق", "👎 لا يستحق", "يستحق مع تقييم مخاطر"])
         self.assertEqual([b.callback_data.rsplit(":", 1)[1] for row in markup.inline_keyboard for b in row],
                          ["like", "ignore", "statement"])
         self.assertLessEqual(len(self.query.data.encode()), 64)
@@ -1077,7 +1077,7 @@ class AnnouncementTests(unittest.IsolatedAsyncioTestCase):
                                  (self.row()["token"], plugin.CHAT_ID, 11, self.bot.id, POST))
             self.assertEqual(self.row()["message"], 11)
             self.assertEqual([b.text for row in kwargs["reply_markup"].inline_keyboard for b in row],
-                             ["👍 يستحق", "👎 لا يستحق", "Approved, Statement"])
+                             ["👍 يستحق", "👎 لا يستحق", "يستحق مع تقييم مخاطر"])
 
         self.bot.send_message.side_effect = send
         self.bot.edit_message_reply_markup.side_effect = attach
