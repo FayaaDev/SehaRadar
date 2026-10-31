@@ -57,6 +57,13 @@ commits the already-deployed `3pm4` digest change and its regression/deployment 
   again to see the changes; unlike an already-frozen version, this version needs no
   editorial edit/new version merely to pick up the new renderer. Earlier frozen print
   versions remain unchanged. Monitoring freshness/coverage was not reassessed.
+- A later observation found the normal hourly digital refresh at **02:23:42 Riyadh**
+  had advanced digest 192 from 27 to **31 articles**, still a Ghost draft. Both print
+  tables and current-version/export state remained fingerprint-exact. Consequently,
+  the later whole-digest/Ghost-post checksums differ from the held-rollout snapshots;
+  the earlier exact comparisons above describe recreation and immediate resumption,
+  not a claim that active editorial data stays static indefinitely. No manual digest
+  preparation, saved print edit, preview freeze, approval or export was performed.
 - Private snapshots, exact retained bases, build/test logs, diagnostic PDF/HTML/JSON/
   PNGs, recipes, source stash reference and SHA-256 manifest:
   **`/srv/backups/epinews-print-citations-s01t-20261101/`**. Online PostgreSQL custom dump
