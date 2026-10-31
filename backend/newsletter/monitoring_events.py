@@ -200,6 +200,9 @@ def initialize_schema(conn):
         );
         CREATE INDEX IF NOT EXISTS newsletter_monitoring_events_time
             ON newsletter_monitoring_events(occurred_at,event_id);
+        -- Existing large databases must first run deployment/monitoring_events_ingested_index.sql.
+        CREATE INDEX IF NOT EXISTS newsletter_monitoring_events_ingested
+            ON newsletter_monitoring_events(ingested_at,event_id);
         CREATE TABLE IF NOT EXISTS newsletter_monitoring_watermarks (
             table_name text PRIMARY KEY,
             activated_at timestamptz NOT NULL DEFAULT clock_timestamp(),

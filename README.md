@@ -85,6 +85,56 @@ Use the isolated **`epinews-smoke` Docker project for all new-feature testing**:
 
 Every test Compose command must supply `-p epinews-smoke -f docker-compose.yml -f tests/newsletter/compose.smoke.yml`. A branch or worktree alone does not isolate Docker resources. See [Tests](#tests) for commands. LIVE is separate; passing smoke or merging a PR does not deploy it.
 
+## Small-host efficiency — deployed, 2026-10-31
+
+`SehaRadar-41wr` reduces monitoring work without changing probe freshness or
+editorial behavior. The sender stops scanning an empty queue after one read per
+five-second batch (previously 64), while retaining concurrent sends and suppression
+of dashboard-only alerts. Source verification reuses one HTTP client for the
+monitor process lifetime. Capture Chrome concurrency defaults to one; set
+`MAX_CONCURRENT_CHROME_PROCESSES=2` in the Compose interpolation environment only
+when the host has sufficient headroom. ChangeDetection already uses one fetch worker.
+
+The monitoring schema adds an `(ingested_at,event_id)` cursor index. Read-only
+production inspection found 2,462,487 monitoring events, no matching index, and a
+493 ms parallel full-table scan for the newest event. This is a measured query
+bottleneck, not proof that indexing resolves the existing collection/spool faults.
+
+**Existing databases:** before deploying the new initialization code, inspect the
+named index's definition and `pg_index.indisvalid/indisready`, then apply
+[`deployment/monitoring_events_ingested_index.sql`](deployment/monitoring_events_ingested_index.sql)
+using `psql -X -v ON_ERROR_STOP=1 -f ...` outside a transaction. It builds the index
+concurrently. Large live index builds cannot fit initialization's existing 500 ms
+statement budget; complete this step first and verify both cursor query plans.
+New empty databases receive the index during normal initialization. Production
+deployment `SehaRadar-pt2x` built this index before restarting the application;
+the live newest-event query improved from the earlier 493 ms scan to 0.090 ms.
+See [deployment evidence and rollback](deployment/FAYAALINK.md#small-host-efficiency--deployed-2026-10-31-seharadar-pt2x).
+
+Follow-up `SehaRadar-oq37` deployed bounded, faster canonical/replay passes while
+monitoring is over 65 seconds behind, with fair transaction mutual exclusion and
+automatic return to normal cadence. The monitor-only rollout preserves all nine
+production overlays. Historical collection caught up at `21:41:47Z`; final normal
+observations and API checks reported fresh/zero lag. Source-verification coverage
+remains partial and the 34 historic missing-body identities are preserved. Its
+72,000-event capacity check and 56 focused final-image checks passed. Offline overlapping capture/PDF
+jobs peaked at about 1.04 GiB combined; this is not full-stack 2-vCPU/4-GB
+acceptance. Prefer 8 GB RAM for EpiNews plus Sultan. See the
+[catch-up, inventory and sizing record](deployment/FAYAALINK.md#monitoring-catch-up-repair--deployedrecovered-2026-10-31-seharadar-oq37).
+
+Focused Docker checks passed 161 tests with 14 optional skips across the monitoring
+engine, real PostgreSQL event/verification/recovery checks and real-clock source
+freshness/failure checks. The 72,000-event capacity stress case was excluded; the
+full application suite and simultaneous capture/PDF resource acceptance were not run.
+The built backend image passed eight additional focused checks. The concurrent SQL
+script ran twice against 20,000 synthetic rows with data preserved and a valid/ready
+index. Compose configuration and `git diff --check` passed. Compose staging was waived.
+
+These changes do not establish that the complete production workload fits 2 vCPU /
+4 GB. Earlier container RAM measurements exclude the host-side shared Hermes bot
+runtime and other non-container dependencies. Retain the separate VPS migration
+inventory and capacity acceptance before cutover.
+
 ## How it works
 
 ![SehaRadar workflow: sources are checked daily, screened, written by AI, reviewed by you, illustrated and published in Ghost, then shared to social media and summarised in a weekly email](docs/workflow/seharadar-workflow.png)

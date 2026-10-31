@@ -180,7 +180,7 @@ services:
     # NET_ADMIN is used only during startup, then removed from the bounding set.
     cap_add: [NET_ADMIN, SETPCAP, SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
     environment:
-      MAX_CONCURRENT_CHROME_PROCESSES: "2"
+      MAX_CONCURRENT_CHROME_PROCESSES: ${MAX_CONCURRENT_CHROME_PROCESSES:-1}
     healthcheck:
       test: [CMD, python3, /usr/src/app/docker-health-check.py, --host, http://localhost]
       interval: 15s

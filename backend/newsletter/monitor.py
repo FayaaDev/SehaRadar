@@ -920,7 +920,7 @@ def _saved_attempts(conn, identities):
 
 
 def _replay(spool, *, now, connect, clock=None):
-    # ponytail: 100-row batches cap replay at 20 events/s; raise batch/cadence if sustained input exceeds that.
+    # Keep each pass bounded; the scheduler accelerates starts during canonical lag.
     errors, accepted = [], []
     rows = spool.execute("SELECT * FROM events WHERE ((acknowledged=0 AND blocked=0) OR blocked=3) AND envelope<>'' "
                          "ORDER BY occurred_at,event_id LIMIT 100").fetchall()
@@ -1071,7 +1071,7 @@ def _send_alert(spool, *, now, send, clock=None):
                         "AND json_extract(payload,'$.next_attempt_at')<=? "
                         "ORDER BY json_extract(payload,'$.queued_at'),id LIMIT 1", (_stamp(now),)).fetchone()
     if not row:
-        return counts
+        return dict(counts, empty=True)
     alert = json.loads(row["payload"])
     incident = _get(spool, "incidents", alert["incident_id"], {})
     if not _telegram_eligible(incident):
@@ -1205,7 +1205,7 @@ def read_inputs(conn, *, cursor, limit):
         return result
 
 
-def _configured_probes(specs, path, *, connect=None):
+def _configured_probes(specs, path, *, connect=None, source_client=None):
     specs = list(specs)
     if not any(spec["component"] == "storage" for spec in specs):
         specs.insert(0, {"component": "storage", "kind": "storage", "path": path,
@@ -1247,6 +1247,8 @@ def _configured_probes(specs, path, *, connect=None):
                     return {"execution_state": "unknown", "coverage_reason": "verification_not_configured",
                             "task": operation, "vantage": vantage}
                 call = getattr(verification, kind + "_probe")
+                if kind == "source" and source_client is not None:
+                    return call(connect=connect, client=source_client)
                 return call() if kind == "mysql" else call(connect=connect)
         elif spec["kind"] in ("http", "postgres", "loop", "storage"):
             if spec["kind"] == "postgres" and not os.environ.get(spec.get("dsn_env", "")):
@@ -1426,8 +1428,8 @@ def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: F
     def launch(key, work, timeout):
         try:
             call = next(work)
-        except StopIteration:
-            return
+        except StopIteration as result:
+            return result.value
         except Exception:
             _collector_status(spool, key.split(":", 1)[0], _stamp(), [{"code": "monitor_pass_failed"}])
             return
@@ -1477,11 +1479,22 @@ def _scheduler(spool, *, probes, canonical_reader, connect, send, stop=lambda: F
             for slot in range(64):
                 key = "send:" + str(slot)
                 if key not in pending and not (key in _running and _running[key][0].is_alive()):
-                    launch(key, _send_alert(spool, now=_stamp(), send=send, clock=_stamp), 10)
+                    result = launch(key, _send_alert(spool, now=_stamp(), send=send, clock=_stamp), 10)
+                    if result and result.get("empty"):
+                        break
             due["sender"] = tick + 5
+        interval = 0.05 if (_get(spool, "state", "canonical_collection", {}).get("lag_seconds") or 0) > 65 else 5
+        pair = ("canonical", "replay")
+        # Store last starts so a lag change immediately adjusts both cadences.
+        # Oldest due wins; a timed-out but live transport still owns the slot.
+        if not any(key in pending or (key in _running and _running[key][0].is_alive()) for key in pair):
+            key = min(pair, key=lambda name: due.get(name, -5))
+            if tick >= due.get(key, -5) + interval:
+                due[key] = tick
+                work = (_canonical_check(spool, canonical_reader) if key == "canonical" else
+                        _replay(spool, now=_stamp(), connect=connect, clock=_stamp))
+                launch(key, work, 10)
         for key, interval, work in (
-            ("canonical", 5, lambda: _canonical_check(spool, canonical_reader)),
-            ("replay", 5, lambda: _replay(spool, now=_stamp(), connect=connect, clock=_stamp)),
             ("recovery", 30, lambda: _recovery_check(spool, connect)),
         ):
             if tick >= due.get(key, 0) and key not in pending and not (key in _running and _running[key][0].is_alive()):
@@ -1518,11 +1531,6 @@ def main() -> None:
     spool = open_spool(path)
     def connect():
         return psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=3, options="-c statement_timeout=2000 -c lock_timeout=1000")
-    probes, log_paths = _configured_probes(json.loads(os.environ.get("MONITORING_PROBES", "[]")), path,
-                                         connect=connect if os.environ.get("DATABASE_URL") else None)
-    _expected_tasks(spool, _stamp())
-    with spool:
-        _set_cursor(spool, "input_logs", log_paths)
     def canonical_reader(*, cursor, limit):
         with connect() as conn, conn.transaction():
             return read_inputs(conn, cursor=cursor, limit=limit)
@@ -1538,7 +1546,13 @@ def main() -> None:
             if data.get("ok") is False and response.status_code in (400, 401, 403, 429):
                 return {"outcome": "failed", "code": "rejected", "retry_after_seconds": data.get("parameters", {}).get("retry_after", 30)}
             return {"outcome": "uncertain"}
-    _scheduler(spool, probes=probes, canonical_reader=canonical_reader, connect=connect, send=send)
+    with httpx.Client(timeout=2, follow_redirects=False, trust_env=False) as source_client:
+        probes, log_paths = _configured_probes(json.loads(os.environ.get("MONITORING_PROBES", "[]")), path,
+            connect=connect if os.environ.get("DATABASE_URL") else None, source_client=source_client)
+        _expected_tasks(spool, _stamp())
+        with spool:
+            _set_cursor(spool, "input_logs", log_paths)
+        _scheduler(spool, probes=probes, canonical_reader=canonical_reader, connect=connect, send=send)
 
 
 if __name__ == "__main__":

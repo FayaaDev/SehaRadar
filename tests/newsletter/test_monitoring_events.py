@@ -191,6 +191,70 @@ class SQLTests(unittest.TestCase):
     def count(self):
         return self.db.execute("SELECT count(*) AS n FROM newsletter_monitoring_events").fetchone()["n"]
 
+    def test_ingested_index_initialization_is_idempotent_and_preserves_data_and_budgets(self):
+        value = event()
+        with self.db.transaction():
+            m.ingest_events(self.db, [value])
+        indexes = self.db.execute("""SELECT indexrelid,indisvalid,indisready,
+            pg_get_indexdef(indexrelid) AS definition FROM pg_index
+            WHERE indrelid='newsletter_monitoring_events'::regclass ORDER BY indexrelid""").fetchall()
+        ingested = next(index for index in indexes
+                        if "newsletter_monitoring_events_ingested" in index["definition"])
+        self.assertTrue(ingested["indisvalid"])
+        self.assertTrue(ingested["indisready"])
+        self.assertIn("USING btree (ingested_at, event_id)", ingested["definition"])
+        with self.db.transaction():
+            self.db.execute("SET LOCAL statement_timeout='7s'")
+            self.db.execute("SET LOCAL lock_timeout='3s'")
+            previous = self.settings()
+            for _ in range(2):
+                m.initialize_schema(self.db)
+                self.assertEqual(self.settings(), previous)
+        self.assertEqual(self.db.execute("""SELECT indexrelid,indisvalid,indisready,
+            pg_get_indexdef(indexrelid) AS definition FROM pg_index
+            WHERE indrelid='newsletter_monitoring_events'::regclass ORDER BY indexrelid""").fetchall(), indexes)
+        self.assertEqual(self.db.execute("SELECT envelope FROM newsletter_monitoring_events").fetchall(),
+                         [{"envelope": value}])
+
+    def test_ingested_index_avoids_full_scan_and_sort_for_both_cursor_directions(self):
+        self.db.execute("DROP INDEX newsletter_monitoring_events_ingested")
+        # Tied ingestion times exercise event_id ordering independently of occurred_at.
+        self.db.execute("""INSERT INTO newsletter_monitoring_events(event_id,occurred_at,ingested_at,envelope)
+            SELECT lpad(n::text,8,'0'), timestamptz '2026-10-22T00:00:00Z' - n * interval '1 second',
+                timestamptz '2026-10-22T00:00:00Z' + (n / 10) * interval '1 second',
+                jsonb_build_object('padding',repeat('x',256))
+            FROM generate_series(1,20000) n""")
+        self.db.execute("ANALYZE newsletter_monitoring_events")
+        newest = """SELECT ingested_at,event_id FROM newsletter_monitoring_events
+            ORDER BY ingested_at DESC,event_id DESC LIMIT 1"""
+        forward = """SELECT ingested_at,event_id,envelope FROM newsletter_monitoring_events
+            WHERE (ingested_at,event_id)>(%s,%s) ORDER BY ingested_at,event_id LIMIT %s"""
+        position = ("2026-10-22T00:33:19Z", "00019995", 50)
+        queries = [(newest, (), "Backward"), (forward, position, "Forward")]
+        before = []
+        for query, params, _ in queries:
+            before.append((self.db.execute(query, params).fetchall(),
+                self.db.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query,
+                                params).fetchone()["QUERY PLAN"][0]["Plan"]))
+        m.initialize_schema(self.db)
+        for (query, params, direction), (rows, baseline) in zip(queries, before):
+            with self.subTest(direction=direction):
+                self.assertEqual(self.db.execute(query, params).fetchall(), rows)
+                plan = self.db.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query,
+                                       params).fetchone()["QUERY PLAN"][0]["Plan"]
+                self.assertEqual(plan["Node Type"], "Limit")
+                scan = plan["Plans"][0]
+                self.assertIn(scan["Node Type"], ("Index Scan", "Index Only Scan"))
+                self.assertEqual(scan["Index Name"], "newsletter_monitoring_events_ingested")
+                self.assertEqual(scan["Scan Direction"], direction)
+                if direction == "Forward":
+                    self.assertIn("Index Cond", scan)
+                self.assertLess(plan["Shared Hit Blocks"] + plan["Shared Read Blocks"],
+                                baseline["Shared Hit Blocks"] + baseline["Shared Read Blocks"])
+        self.assertEqual(before[0][0][0]["event_id"], "00020000")
+        self.assertEqual([row["event_id"] for row in before[1][0]],
+                         [f"{n:08d}" for n in range(19996, 20001)])
+
     def test_replay_conflict_atomic_batch_and_caller_rollback(self):
         first = event()
         with self.db.transaction():

@@ -1170,6 +1170,101 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(len(starts["probe"]), 3)
         self.assertGreaterEqual(min(b - a for a, b in zip(starts["probe"], starts["probe"][1:])), 30)
 
+    def scheduler_maintenance_trace(self, *, lag=66, duration=2, delays=None, caught_up_at=None):
+        starts, overlaps, active = [], [], set()
+        probes = []
+        delays = delays or {}
+        with self.db:
+            m._put(self.db, "state", "canonical_collection", {"lag_seconds": lag}, NOW)
+
+        class Thread:
+            def __init__(self, ready):
+                self.ready = ready
+
+            def is_alive(self):
+                return time.monotonic() < self.ready
+
+        class Results(m.queue.Queue):
+            def empty(self):
+                return time.monotonic() < self.ready
+
+        def start(key, call):
+            results = Results()
+            results.ready = time.monotonic() + delays.get(key, 0)
+            results.put((True, call()))
+            thread = Thread(results.ready)
+            m._running[key] = (thread, results)
+            return thread, results
+
+        def work(name):
+            def run(*args, **kwargs):
+                if active:
+                    overlaps.append((name, set(active)))
+                starts.append((name, time.monotonic()))
+                active.add(name)
+                try:
+                    yield lambda: None
+                    if name == "canonical" and caught_up_at is not None and time.monotonic() >= caught_up_at:
+                        with self.db:
+                            m._put(self.db, "state", "canonical_collection", {"lag_seconds": 65}, m._stamp())
+                except TimeoutError:
+                    pass
+                finally:
+                    active.remove(name)
+            return run
+
+        def probe():
+            probes.append(time.monotonic())
+            return event(outcome="success")
+
+        with patch.object(m, "_start_probe", side_effect=start), \
+             patch.object(m, "_canonical_check", side_effect=work("canonical")), \
+             patch.object(m, "_replay", side_effect=work("replay")), \
+             patch.object(m, "_recovery_check", side_effect=work("recovery")):
+            self.run_scheduler({"postgres": probe}, lambda: self.pg,
+                               lambda *_: self.fail("Empty queue must not send"), duration=duration)
+        return starts, overlaps, probes
+
+    def test_scheduler_lag_accelerates_both_passes_fairly(self):
+        starts, _, _ = self.scheduler_maintenance_trace(delays={"canonical": 0.2, "replay": 0.2})
+        pair = [(name, tick) for name, tick in starts if name != "recovery"]
+        self.assertEqual([name for name, _ in pair[:6]], ["canonical", "replay"] * 3)
+        for name in ("canonical", "replay"):
+            ticks = [tick for key, tick in pair if key == name]
+            self.assertGreaterEqual(len(ticks), 4)
+            self.assertTrue(all(0.05 <= b - a < 0.6 for a, b in zip(ticks, ticks[1:])))
+
+    def test_scheduler_pair_never_overlaps_pending_generators(self):
+        _, overlaps, _ = self.scheduler_maintenance_trace(delays={"canonical": 0.2, "replay": 0.2})
+        self.assertFalse([(name, owners) for name, owners in overlaps
+                          if name in ("canonical", "replay") and owners & {"canonical", "replay"}])
+
+    def test_scheduler_pair_waits_for_timed_out_transport_but_probes_are_independent(self):
+        for blocked in ("canonical", "replay"):
+            with self.subTest(blocked=blocked):
+                m._running.clear()
+                starts, _, probes = self.scheduler_maintenance_trace(duration=66, delays={blocked: 12})
+                first = next(tick for name, tick in starts if name == blocked)
+                pair = [(name, tick) for name, tick in starts if name in ("canonical", "replay")]
+                self.assertFalse([(name, tick) for name, tick in pair if first < tick < first + 12])
+                self.assertTrue(any(tick >= first + 12 for _, tick in pair))
+                self.assertEqual(probes, [0, 30, 60])
+                self.assertEqual([tick for name, tick in starts if name == "recovery"], [0, 30, 60])
+
+    def test_scheduler_normal_cadence_and_automatic_return_from_catchup(self):
+        for caught_up_at in (None, 0.5):
+            with self.subTest(caught_up_at=caught_up_at):
+                m._running.clear()
+                starts, _, _ = self.scheduler_maintenance_trace(
+                    lag=65 if caught_up_at is None else 66, duration=16, caught_up_at=caught_up_at)
+                for name in ("canonical", "replay"):
+                    ticks = [tick for key, tick in starts if key == name]
+                    if caught_up_at is not None:
+                        self.assertGreater(len([t for t in ticks if t < 1]), 2)
+                    gaps = [b - a for a, b in zip(ticks, ticks[1:]) if b > 1]
+                    self.assertGreaterEqual(len(gaps), 2)
+                    self.assertTrue(all(5 - 1e-6 <= gap <= 5.05 for gap in gaps), ticks)
+
     def test_configured_telegram_scheduler_rejection_backoff_and_recovery_without_pg(self):
         incident = self.qualify()
         requests = []
@@ -1314,6 +1409,27 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(len({identity for identity, _ in sent}), 64)
         self.assertLess(max(t for _, t in sent), 60)
         self.assertTrue(all(a["state"] == "sent" for a in self.records("alerts")))
+
+    def test_scheduler_checks_empty_sender_queue_once_per_batch(self):
+        queries = []
+        self.db.set_trace_callback(queries.append)
+        try:
+            with patch.object(m, "ingest_events", self.pg.ingest):
+                self.run_scheduler({}, lambda: self.pg,
+                                   lambda *_: self.fail("Empty queue must not send"), duration=11)
+        finally:
+            self.db.set_trace_callback(None)
+        reads = [q for q in queries if q.startswith("SELECT id,payload FROM projections WHERE kind='alerts'")]
+        self.assertEqual(len(reads), 3)  # One query at 0, 5 and 10 seconds, rather than 192.
+
+    def test_scheduler_keeps_suppressing_after_a_dashboard_only_alert(self):
+        self.add(*(event(outcome="uncertain", scope={"kind": "task", "id": str(n)}) for n in range(3)))
+        self.assertEqual(len(self.records("alerts")), 3)
+        with patch.dict(os.environ, {"MONITORING_TELEGRAM_ENABLED": "false"}), \
+             patch.object(m, "ingest_events", self.pg.ingest):
+            self.run_scheduler({}, lambda: self.pg,
+                               lambda *_: self.fail("Dashboard-only alerts must not send"), duration=1)
+        self.assertEqual([a["state"] for a in self.records("alerts")], ["suppressed"] * 3)
 
     def test_same_success_attempt_extra_boundary_is_not_second_success(self):
         self.add(event(attempt_id="failure"), event(10, outcome="success", attempt_id="success"),
@@ -2147,6 +2263,38 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(self.records("incidents"))
         self.assertTrue(all(h["status"] == "unknown" and h["coverage_reason"] == "verification_not_configured"
                             for h in self.records("health")))
+
+    def test_main_reuses_source_http_client_and_closes_it_on_exit(self):
+        from newsletter import monitoring_verification as verification
+        for fail in (False, True):
+            clients = []
+            def scheduler(spool, *, probes, **kwargs):
+                probe = next(p for p in probes.values() if getattr(p, "task", None) == "watch_verification")
+                with self.assertRaises(OSError):
+                    probe()
+                probe()
+                client = source.call_args.kwargs["client"]
+                self.assertIs(source.call_args_list[0].kwargs["client"], client)
+                self.assertFalse(client.is_closed)
+                self.assertFalse(client.follow_redirects)
+                self.assertEqual(client.timeout.read, 2)
+                clients.append(client)
+                if fail:
+                    raise RuntimeError("Synthetic shutdown")
+            with self.subTest(fail=fail), patch.dict(os.environ, {
+                "DATABASE_URL": "synthetic", "MONITORING_SPOOL_PATH": self.path,
+                "MONITORING_PROBES": '[{"component":"changedetection","kind":"source"}]',
+                "CHANGEDETECTION_URL": "http://synthetic.invalid", "CHANGEDETECTION_API_KEY": "synthetic",
+            }), patch.object(m, "open_spool", return_value=self.db), \
+                    patch.object(m, "_scheduler", side_effect=scheduler), \
+                    patch.object(verification, "source_probe", side_effect=[OSError(), {"events": []}]) as source:
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, "Synthetic shutdown"):
+                        m.main()
+                else:
+                    m.main()
+                self.assertEqual(source.call_count, 2)
+                self.assertTrue(clients[0].is_closed)
 
     def test_empty_verification_inventory_preserves_probe_identity_unknown(self):
         from newsletter import monitoring_verification as verification

@@ -1,5 +1,199 @@
 # EpiNews on FayaaLink
 
+## Monitoring catch-up repair — deployed/recovered 2026-10-31 (SehaRadar-oq37)
+
+User authorized pending-job inventory, targeted repair, monitoring catch-up and VPS
+sizing, and explicitly skipped staging. No commit, push or host migration requested.
+Only monitor was stopped/recreated; editorial services and the native bot continued.
+
+- Monitor `96117a20a89e95b37e6b3289c57470a8f39c80a37d6983cabdd17ec0f3ecbd8b`
+  (`epinews-monitor:catchup-oq37`) inherits exact live `da81c294…`, replacing only
+  `monitor.py`. Backend, worker, browser and other images/configuration stay as in
+  the efficiency record below. **Continue using all nine overlays.** The existing
+  ninth `efficiency.compose.yml` now points only its monitor image/build definition
+  at `/srv/backups/epinews-monitor-catchup-oq37-20261031/`.
+- About **2.03 million operational events** remained beyond the cursor; 3,448 new
+  arrivals in ten minutes competed with the fixed 100-row/five-second collection
+  and completion passes. Scheduler now starts bounded canonical/replay passes
+  faster while reported lag exceeds 65 seconds. Fair mutual exclusion includes
+  timed-out but still-live transports, removing the monitor-local reader/replay
+  SHARE-lock race. Normal five-second cadence resumes automatically. Batch limits,
+  SQL budgets, cursor admission, durable completion and send semantics are retained.
+- Four new deterministic regressions failed before the repair and passed afterward.
+  Offline monitor suite: **111 passed /13 optional SQL skips**, including the
+  72,000-event actual-cap test. Final surgical image: **56 focused checks passed**,
+  including disposable-PostgreSQL replay/completion, legacy evidence, index/lock
+  boundaries and scheduler tests. Full application suite/Compose staging not run.
+- With monitor stopped, its SQLite snapshot passed integrity checking; full
+  PostgreSQL custom dump passed TOC validation. Private SHA-256 manifest covers
+  the 23.5-MB spool, 400.5-MB database dump and 62-MB retained base-image archive.
+  Producers continued writing PostgreSQL; this is a monitor/spool recovery point,
+  not a coordinated PostgreSQL/MySQL/Ghost editorial restore point.
+- **51 other running containers** retained IDs/images/configurations/start times.
+  Ten application services running, eight healthy where checked, monitor restart
+  count zero; **22 origin/apex routes** passed. Shared gateway PID **1401616** and
+  connected idirs/seha-bot profiles preserved. All **183 sent-alert payloads** and
+  **34 missing-body identities/digests** matched exactly after deployment.
+- Read-only job inventory recorded **40 pending jobs: 23 declined assessments,
+  17 terminal uncertainty holds**, all with saved captures, no generation attempts
+  and no generated story. Counts change with normal processing. No article retry,
+  reassessment, approval, retirement or deletion was forced. These are not failed
+  Ghost deliveries. Private identity-level inventory is `job-gap-inventory.json`.
+- The 34 legacy bodies remain absent from PostgreSQL and nine retained producer-log
+  files (8,226,266 bytes scanned). Their existing historical gap is explicit;
+  identities/hashes remain protected. No invented completion or evidence deletion.
+- **Historical collection caught up.** From `18:23:04Z` to `21:41:47Z`, reported
+  lag decreased **490,852.97 seconds →zero**. Ten final normal-cadence observations
+  (`21:41:31–21:44:07Z`) reported 8.93 seconds, then nine zero-lag samples, all
+  collection errors empty. API at `21:46Z` reported **fresh/zero lag** and normal
+  five-second collection cadence was confirmed. This replaces the intermediate
+  `20:04:29Z` still-catching-up checkpoint. Ordinary short-lived input work and
+  protected missing-body records remain distinct from historical collection lag.
+- **Coverage remains partial:** API still reports `watch_freshness_unavailable`
+  and missing coverage for monitoring API/native bot/Telegram/worker; follow-up
+  `SehaRadar-ukqk` tracks current watch evidence. Existing `SehaRadar-u9vm` concerns
+  synchronization failures despite historically fresh watch verification, a distinct
+  diagnosis. The 34 historic evidence
+  gaps remain preserved. Fresh collection does not establish whole-system health.
+  Native polling separately passed **31 successful announcement GETs /90 seconds**
+  (actual backend access-log protocol HTTP/1.0). See `observation.json`,
+  `normal-fresh-verification.json` and `native-polls.json`. The initial poll-count
+  harness incorrectly required HTTP/1.1; corrected without runtime changes.
+
+### VPS sizing evidence
+
+Offline fixture-only jobs on exact retained production renderer/browser images,
+each limited to **one CPU/1 GiB** and no network, overlapped six headless captures
+with three actual two-page diagnostic PDFs (~10.3 MB each). Both exited zero,
+without OOM. Measured cgroup peaks: renderer **873.91 MiB**, browser **334.91 MiB**;
+maximum sampled simultaneous combined allocation **1,067.96 MiB**. PDFs took
+**8.53–9.22 seconds** on the one-CPU renderer. Fixtures exercised saved photos and
+layout, not live acquisition, providers or a production editorial export.
+The two temporary benchmark containers were removed afterward.
+
+Catch-up Docker memory reached about **3 GiB** across EpiNews containers, including
+PostgreSQL's substantial reclaimable file cache: a 2.196-GiB Docker working metric
+included ~2.12 GB active file cache; shared buffers remained 128 MB. Do not treat
+that metric as irreducible application RAM. Conversely, do not omit native runtime:
+the shared gateway measured **~842 MiB PSS**, serving multiple profiles, so its
+Seha-only cost is not isolated. Billocr measured 579 MiB host used, 1,388 MiB
+available, 137 MiB swap used; Sultan ~73 MiB and healthy, testing stopped.
+
+**Recommend 8 GB RAM, preferably four vCPUs, and 80 GB disk for EpiNews plus Sultan.**
+Two vCPUs/4 GB remains conditional: normal application usage plus overlapping
+capture/PDF, native runtime, Sultan/OS and database-cache needs leaves limited
+headroom. This overlap check did not constrain the entire application/native/OS
+stack to a shared 2-vCPU/4-GB budget. Monthly 400-GB transfer acceptance is unmeasured.
+No migration or production resource-limit change was performed. Evidence:
+`sizing-overlap.json`; preserve the private backup directory and retained base tag.
+Normal post-catch-up container working metrics totaled about 2.35 GiB, including
+PostgreSQL 1.463 GiB with file cache; these remain host/workload-dependent figures.
+
+Monitor-only rollback (keeps all current PostgreSQL/spool/send receipts):
+
+```sh
+ssh fayaalink 'sudo -n python3 -B /srv/backups/epinews-monitor-catchup-oq37-20261031/monitor-catchup-deploy.py rollback'
+```
+
+Restores the previous ninth-overlay definition and prior monitor source/test files;
+the previous efficiency image/recipe remains retained. No old database/spool restore.
+The final snapshot helper used the already-tested curl path after a default Python
+urllib request received HTTP 403; no edge/application routing policy was changed.
+
+## Small-host efficiency — deployed 2026-10-31 (SehaRadar-pt2x)
+
+User explicitly authorized production deployment after `SehaRadar-41wr` source
+checks and waived Compose staging. No commit, push or host migration was requested.
+The server checkout retains HEAD `8ea6625` with the intentional source changes.
+
+### Runtime and persistent configuration
+
+| Service | Deployed image ID | Exact retained prior image ID |
+| --- | --- | --- |
+| Backend | `3340b7ba814f87ce06ab88e0421e31747017806ea5cf5ef454783f9293d0aed4` | `b5ac69c5b803161953230a065ebd76694afa1617ec62d4ca8cfb18ce901d1b64` |
+| Worker | `bc93a3cf4bf72b59e388378b024d98dca3f808982855b569bab8d7caa4a69dac` | `8280cc06685c50fc1ab6b1d1c5bf3748ed1165b7938db51239fd11855be7e720` |
+| Monitor | `da81c294e463f50ebde18b03a75926ae862e76feaeacbfcda11cbe913c0768e8` | `bc10e20ceba61f64d059b9058e0e5b1e03408574930c3c13f0c70fd02d82fe90` |
+
+Tags are `epinews-{backend,worker,monitor}:efficiency-pt2x`. Each image inherits its
+own exact live base. Backend/worker change only `monitoring_events.py`; monitor
+changes only that file and `monitor.py`. Whole-package comparisons preserve all
+other runtime files and existing backend/worker differences. Module hashes:
+`monitoring_events.py=04ab56191b35fdcfc462c7bd4a0aa0cda1ce1cd6e3ed9719e10cc48f9a135cb8`,
+`monitor.py=1d41d8c5c2d1a27a8740cf50e2dd0cd0db77dde92d3ff8ceaf40761120ee67be`.
+
+**Use all nine Compose files**, adding `/srv/docker/epinews/efficiency.compose.yml`
+after the eight files listed in the expert-statement record below. Keep explicit
+project `epinews`, deployed `.env`, processing/monitoring profiles, and working
+directory `/srv/docker/epinews`. The ninth overlay persists the three surgical
+image/build definitions and browser concurrency **1**. Browser is pinned to
+`epinews-browser:before-efficiency-pt2x`, exact original image
+`a465a3fde1f670571a3b60bcd236c72605caf6670ea884daa36b653d74da873d`, with its own
+FROM-only retained-base recipe. Other environment values, commands, mounts,
+resource/restart settings and networks match their original runtime values.
+
+### Index, backup and verification
+
+- Built `newsletter_monitoring_events_ingested(ingested_at,event_id)` concurrently
+  before application initialization; valid/ready confirmed on **2,469,254 rows**.
+  Live newest-event query: index-only backward scan, **0.090 ms**, versus the
+  earlier **493.063 ms** parallel full scan. Forward cursor query: index scan,
+  **0.364 ms**. These are individual query measurements, not whole-system speedups.
+- Private coherent backup/recipes/evidence:
+  `/srv/backups/epinews-efficiency-pt2x-20261031/`. Parked only seha-bot and held
+  worker/monitor/backend/Ghost/CD for PostgreSQL custom dump, MySQL dump, Ghost
+  content, native SQLite/profile, original source/configuration and image archives.
+  PostgreSQL TOC, SQLite integrity, streaming tar reads and SHA-256 manifests passed.
+- **All 42 PostgreSQL table fingerprints matched** after index build and backend
+  initialization while other writers remained held. All **99 MySQL checksums** and
+  **621 non-log Ghost-content hashes** matched. Current data/spool/receipts were
+  retained throughout the rollout.
+- Final surgical images: **23 backend +23 worker +142 monitor checks**,
+  **175 passed /13 optional skips**; no production network/data or external sends
+  in those checks. Source acceptance additionally covered the real-clock source
+  freshness/failure checks. The 72k stress case and full application suite were not run.
+- **22 origin/apex read-only routes** passed before and after. Both live backend
+  and worker passed authenticated CD watch-list reads and renderer health reads.
+  Ten services running, eight healthy where checked, zero final restart counts.
+  **48 unaffected container IDs/images/configurations** preserved; Ghost/CD resumed
+  on their original IDs. Shared gateway PID **1401616**, served profiles and idirs
+  connected state preserved. All five installed plugin file hashes matched;
+  **31 successful announcement GETs /90 seconds** confirmed resumed native polling.
+- Five normal samples from `12:54:56–12:56:06Z` showed about **1.02 GiB** container
+  RAM at that lighter workload. Browser/worker/CD had recently restarted, so this
+  is not a demonstrated steady-state or peak RAM saving and does not establish
+  full-stack acceptance on a 2-vCPU/4-GB VPS.
+
+Verification found an existing browser tag drift: the initial recreation selected
+`b139e4dc…` behind `epinews-browser:fayaalink`; the exact original `a465a3fd…` was
+restored and persistently pinned before final acceptance. A correction stop reached
+the worker's 90-second stop budget (exit137); its current container resumed with
+zero restart count, without resetting claims or delivery markers. The interrupted
+SSH check was resumed from the recorded phase. Environment/bind ordering and an
+over-specific poll-log regex were corrected in the verification harness; runtime
+values were unchanged. No plugin reload/shared gateway restart was needed.
+
+**Monitoring remains degraded.** The final observation was `stale` with
+**560,895.537579 seconds reported lag**. Four of five sampled canonical collections
+succeeded; one reported `collection_unavailable`. Recent successful collections
+and a faster query do not establish recovery of the older spool/backlog faults
+tracked in `SehaRadar-oq37`. No live test article/message/provider/PDF operation or
+Cloudflare deployment occurred; Sultan and the Mac application stacks were untouched.
+
+### Scoped rollback
+
+```sh
+ssh fayaalink 'sudo -n python3 -B /srv/backups/epinews-efficiency-pt2x-20261031/deploy.py rollback'
+```
+
+Restores the three original images and browser concurrency2/exact original image,
+plus the original eight changed source paths. Retains the ninth overlay with
+explicit rollback images and matching FROM-only recipes, so subsequent nine-file
+Compose builds do not fall back to the drifted browser tag or overwrite retained
+base tags. Preserve this backup directory/base images. **Keep all current
+databases, monitoring spool/send receipts and the additive index**; no data restore
+or blind index removal is part of code rollback. Recheck later deployments before
+using this scoped rollback.
+
 ## Statement button label — deployed 2026-10-29 (SehaRadar-1vda)
 
 User authorized commit/deployment and skipped staging. Source `ccdc82d` changes
