@@ -191,6 +191,8 @@ def compose(composition, images):
             object_fields(item, ('body', 'source'))
             for value in item.values():
                 string(value)
+        if kind in ('medical', 'seasonal', 'history') and not item['body'].strip():
+            item = {**item, 'body': '[يُضاف المحتوى ومصدره لاحقًا]'}
         content = '<h3' + identity + '>' + label + '</h3>' + figure + paragraph(item['body']) + credit(item['source']) if any(item.values()) else ''
         knowledge[kind] = f'<section class="knowledge-item {kind}" data-slot="B-{kind}">{content}</section>'
     if used_images != set(images):

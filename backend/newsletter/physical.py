@@ -1,6 +1,7 @@
 """Manually approved Classic editions; Ghost reads never mutate digital content."""
 
 import base64
+from copy import deepcopy
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
@@ -489,10 +490,16 @@ def frozen_preview(saved):
     images = {}
     base, _, origin = configuration()
     with httpx.Client(timeout=15, follow_redirects=False) as client:
-        composition = saved["composition"]
+        composition = deepcopy(saved["composition"])
         for article in [*composition["articles"], *composition["highlights"], composition["knowledge"]["study"]]:
             if not article.get("image_url"):
                 continue
+            credit = re.fullmatch(r"\s*المصدر\s*[:：]\s*(.+?)\s*", article.get("caption", ""), re.S)
+            if credit:
+                caption, source = (" ".join(standardize_text(value, saved.get("dictionaries", {})).split())
+                                   for value in (credit[1], article["source"]))
+                if caption == source:
+                    article["caption"] = ""
             image_url = validate_image_url(article["image_url"])
             if image_url in images:
                 continue
@@ -502,7 +509,7 @@ def frozen_preview(saved):
                     fail(422, "Selected Ghost image is unavailable; choose an existing image and preview again")
                 data = bounded(response, 10 * 1024 * 1024)
             images[image_url] = "data:" + image_type(data) + ";base64," + base64.b64encode(data).decode()
-    return renderer("/html", {"composition": saved["composition"], "images": images})
+    return renderer("/html", {"composition": composition, "images": images})
 
 
 def suggest_copy(saved, article_id):

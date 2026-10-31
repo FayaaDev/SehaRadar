@@ -319,8 +319,9 @@ def generate_digest(stories, preferences=None, dictionaries=None):
                            "Return only a JSON object with: intro (two sentences on the week's main public-health "
                            "themes, at most 450 characters); top_story_ids (1-5 ids of the most important stories); "
                            "outbreaks (0-6 objects for disease outbreaks reported in the stories, each with story_id, "
-                           "disease, place and figure, where figure is copied exactly from that story, such as a case count); "
-                           "number (null or an object with story_id, figure copied exactly from that story, and a one-sentence "
+                            "disease and place (each at most 60 characters), and figure (at most 40 characters), copied exactly "
+                            "from that story, such as a case count; omit an item if essential qualifications cannot fit); "
+                            "number (null or an object with story_id, figure (at most 40 characters) copied exactly from that story, and a one-sentence "
                            "caption); study (null or an object with story_id of a research story and a plain-language summary "
                            "of at most 320 characters that keeps preliminary or uncertain findings clearly marked)."},
                            {"role": "user", "content": json.dumps({"stories": supplied,
@@ -713,8 +714,6 @@ def build_digest(issued=None, *, system=None):
                                       "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff, use_memory=True,
                                            exclude_story_ids=[s["id"] for s in stories])}
-                            if llm_configured():
-                                inputs["knowledge"] = {"sources": None, "captures": {}, "sections": None}
                             db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
                                        (Jsonb(inputs), row["id"]))
                     # Commit frozen selection context before the provider boundary, including on failure.
@@ -723,22 +722,12 @@ def build_digest(issued=None, *, system=None):
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
-                    knowledge = None
-                    if "knowledge" in inputs:
-                        from newsletter.weekly_knowledge import prepare
-
-                        stage = "knowledge"
-                        knowledge = prepare(inputs, reporting_week(frozen_issued, frozen_system),
-                            lambda: db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
-                                               (Jsonb(inputs), row["id"])))
-                        stage = "generate"
                     highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"],
                                                   inputs.get("editorial_dictionaries", {})) if llm_configured()
                                   else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
                                                    top_story_ids=[s["id"] for s in stories[:5]]))
                     title, body = render_digest(stories, highlights,
-                                                frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system,
-                                                knowledge=knowledge)
+                                                 frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system)
                 except ServiceError as exc:
                     observe("weekly", stage, "expected" if empty else "failure", scope=scope, references=refs,
                             code="empty_week" if empty else stage)

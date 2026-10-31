@@ -1,5 +1,50 @@
 # EpiNews on FayaaLink
 
+## Automatic weekly supporting content disabled — deployed 2026-11-01 (SehaRadar-3pm4)
+
+User authorized implementation/deployment and explicitly skipped staging. No commit
+or push requested. Automatic medical/seasonal/history source discovery, capture and
+generation no longer run for new digital issues or saved preparation retries.
+Previously saved evidence and already-rendered/editor-edited issues are retained;
+manual supporting-section placeholders remain. A future curated list is not implemented.
+
+- Only `digest.py` changes over each independent live base. Final backend
+  `9d6a276d9cd276d1ef4cad7bd06c733baea3c905fd456bb05d825c5a45d05fa2`, worker
+  `566156dc1f229f0dd12d32e442213991ce943783b3cb3478a58ba76ca8ff9e4e`, tagged
+  `epinews-{backend,worker}:weekly-no-support-3pm4`. Exact package manifests confirm
+  only that module differs from `3340b7ba…` / `bc93a3cf…`. **Use all nine overlays**;
+  the existing ninth `efficiency.compose.yml` persists these images/recipes while
+  preserving monitor catch-up, browser image and browser concurrency definitions.
+- Source-focused Docker/PostgreSQL checks: **67 passed**. Both final production
+  images independently passed the same **67 checks each**, including saved incomplete
+  and complete knowledge, no acquisition, preserved prepared HTML, frozen selection,
+  failure/reconciliation, published-issue freeze and schedule behavior. Fixtures used
+  disposable PostgreSQL, never production data. An initial final-image test mount was
+  unreadable to the inherited unprivileged user; test-directory permissions corrected.
+- Week 43 (25–31 October), digest **192**, initially failed twice acquiring supporting
+  sources. After disabling that step, two normal preparations exposed the existing
+  model/prompt mismatch: outbreak figures exceeded the validated 40-character bound.
+  Prompt now explicitly states the existing figure/disease/place limits, with omission
+  if qualifications cannot fit; validation remains unchanged. Next normal preparation
+  succeeded at **2026-11-01 01:23:36 Riyadh** (22:23:36Z October 31).
+- Ghost **`6ae66a6788a6a700017f908c`** is confirmed **draft**, containing all **27** saved
+  articles; acquisition calls zero, frozen inputs byte-equivalent as JSON, no publication
+  timestamp. Earlier digest rows are exact. Backend/worker running with zero restarts,
+  eight health-checked app services healthy, **50 other running containers** retain
+  IDs/images/configuration/start times. Environment/command/user/mounts preserved.
+  **18 origin/apex checks** passed, including anonymous draft 404 and retired workspace
+  410. Monitoring freshness/coverage was not reassessed; no whole-system recovery claim.
+- Private backup, exact bases, build/test logs, fingerprints, deployment script and
+  SHA-256 manifest: `/srv/backups/epinews-weekly-no-support-3pm4-20261101/`.
+  PostgreSQL custom dump passed TOC validation; online MySQL dump/Ghost content archive
+  also retained. Writers continued during these independent snapshots: **not a coherent
+  cross-database editorial restore point**. No schema/data migration or manual job reset.
+  Data-retaining code rollback: `sudo python3 <backup>/deploy.py rollback`; checks the
+  ninth overlay is still this deployment, restores its saved definitions and separate
+  bases, recreates only backend/worker and retains current data/new Ghost draft. Review
+  against later deployments before use. Normal Mac/smoke stacks remain stopped; only
+  disposable focused-check containers were started and removed.
+
 ## Monitoring catch-up repair — deployed/recovered 2026-10-31 (SehaRadar-oq37)
 
 User authorized pending-job inventory, targeted repair, monitoring catch-up and VPS

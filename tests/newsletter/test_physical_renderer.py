@@ -145,6 +145,24 @@ class CompositionTests(unittest.TestCase):
         self.assertIn('data-slot="B-study"></section>', markup)
         self.assertNotIn('data-article-id=', markup)
 
+    def test_empty_supporting_sections_show_placeholders_without_changing_saved_copy(self):
+        composition = empty_composition()
+        composition['knowledge']['seasonal']['body'] = ' \n '
+        before = deepcopy(composition)
+        markup = renderer.compose(composition, {})
+        placeholder = '[يُضاف المحتوى ومصدره لاحقًا]'
+        self.assertEqual(markup.count(placeholder), 3)
+        for kind in ('medical', 'seasonal', 'history'):
+            self.assertIn(f'<h3>{renderer.KNOWLEDGE[kind]}</h3><p>{placeholder}</p>', markup)
+        self.assertIn('data-slot="B-study"></section>', markup)
+        self.assertIn('data-slot="B-number"></section>', markup)
+        self.assertEqual(composition, before)
+        composition['knowledge']['medical'] = {'body': 'محتوى يضيفه المحرر.', 'source': 'مصدر محفوظ'}
+        markup = renderer.compose(composition, {})
+        self.assertEqual(markup.count(placeholder), 2)
+        self.assertIn('<p>محتوى يضيفه المحرر.</p><small class="source">المصدر: مصدر محفوظ</small>', markup)
+        renderer.validate_html(markup)
+
     def test_full_editor_copy_escaped_without_substitution(self):
         c = empty_composition()
         c['opening'] = '<unsafe> WHO A&E 1,222 2026-10-17 نص\nثانٍ {{logo}}'

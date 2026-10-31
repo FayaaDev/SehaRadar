@@ -527,6 +527,37 @@ class PhysicalTransportTests(unittest.TestCase):
         self.assertEqual(set(render.call_args.args[1]["images"]), set(urls[:2]))
         self.assertEqual(saved, before)
 
+    def test_preview_omits_only_duplicate_source_captions_without_changing_saved_copy(self):
+        url = "https://news.test/content/images/source.png"
+        composition = physical.Composition(title="Weekly", year=2026, week=43, date_label="October", opening="Opening",
+            articles=[physical.Article(id=1, slot="front-lead", headline="Headline", body="Report", source="WHO", image_url=url)],
+            highlights=[physical.Highlight(article_id=2, headline="Brief", body="Brief", source="WHO", image_url=url)],
+            knowledge=physical.Knowledge(study=physical.LinkedCopy(article_id=3, body="Study", source="WHO", image_url=url))).model_dump()
+        saved = {"composition": composition, "sources": {"study_article_ids": [3], "candidates": [
+            {"id": i, "images": [{"url": url}]} for i in (1, 2, 3)]}, "dictionaries": physical.load_dictionaries()}
+        items = [composition["articles"][0], composition["highlights"][0], composition["knowledge"]["study"]]
+        for caption, source, duplicate in (
+                ("المصدر: WHO", "WHO", True),
+                ("المصدر ：  WHO\n", "منظمة الصحة العالمية", True),
+                ("المصدر: As the season nears, RSV guidance", "As the season nears, الفيروس المخلوي التنفسي guidance", True),
+                ("المصدر: Photograph by a different agency", "WHO", False),
+                ("المصدر: WHO\nPhoto: Photographer", "WHO", False),
+                ("Photograph of a clinic", "WHO", False)):
+            with self.subTest(caption=caption):
+                for item in items:
+                    item.update(caption=caption, source=source)
+                before = deepcopy(saved)
+                with patch.dict(os.environ, {"GHOST_PUBLIC_URL": "https://news.test", "GHOST_API_URL": "http://ghost:2368",
+                                             "GHOST_ADMIN_API_KEY": KEY}), \
+                     patch.object(physical, "renderer", return_value={"html": "frozen"}) as render, \
+                     self.transport(lambda request: httpx.Response(200, content=PNG)):
+                    physical.frozen_preview(saved)
+                rendered = render.call_args.args[1]["composition"]
+                for item in [rendered["articles"][0], rendered["highlights"][0], rendered["knowledge"]["study"]]:
+                    self.assertEqual(item["caption"], "" if duplicate else caption)
+                    self.assertEqual(item["source"], source)
+                self.assertEqual(saved, before)
+
     def test_old_frozen_preview_and_export_retry_never_recompose_or_fetch(self):
         db = MagicMock()
         db.__enter__.return_value = db
