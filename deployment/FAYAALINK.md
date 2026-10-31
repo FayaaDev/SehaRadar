@@ -1,5 +1,74 @@
 # EpiNews on FayaaLink
 
+## Print citation deduplication and supporting placeholders — deployed 2026-11-01 (SehaRadar-s01t)
+
+User explicitly authorized commit, push and production deployment after the `vglf`
+and `aplb` source checks; staging waiver carried forward. Source **`a302f4c`** also
+commits the already-deployed `3pm4` digest change and its regression/deployment record.
+
+- New print compositions omit an image caption only when its complete
+  `المصدر: …` text repeats that block's bottom article citation, comparing with the
+  saved editorial dictionaries and whitespace normalization. Reports, briefs and
+  study share the path; distinct image captions/photographer credits remain. The
+  composition passed to the renderer is a deep copy; stored editorial copy is intact.
+- Empty medical/seasonal/history print sections show
+  **`[يُضاف المحتوى ومصدره لاحقًا]`**. Supplied supporting content and sources remain;
+  number/study receive no fabricated filler. Automatic supporting-content acquisition
+  remains disabled. Existing frozen HTML/PDFs retain their exact saved content.
+- Exact-base surgical backend
+  `64450b9a6e892188a3437562c66e4e9a373d806b78472c2959dd25688ba35617`
+  and worker `93bf1cd36365e8aaee330ffd0200ad685bfc445ae38a5befd3c27218fd46e246`
+  replace only `physical.py` over their separate `9d6a276d…` / `566156dc…` bases.
+  Renderer `ca0b0345132f88ecf49b9e0a7ef3e08e176b1c1812807643f0b6a7015d6ce09b`
+  replaces only `runtime.py` over exact live `c3e9a5e…`. Output tags are
+  `epinews-{backend,worker,physical-renderer}:print-citations-s01t`.
+  **Use all nine overlays:** the ninth `efficiency.compose.yml` persists these three
+  recipes while preserving monitor/browser definitions. Merged runtime configuration
+  differs only in these image/build definitions; inherited commands, environment,
+  users, working directories and mounts are preserved.
+- Final backend: **126 passed**, including disposable-PostgreSQL print lifecycle,
+  immutable previews/artifacts, failure/retry, citation and weekly regressions. Worker:
+  **91 applicable checks passed**. Its unchanged older `app.py` never registered print
+  HTTP routers; the initial combined suite's 35 API 404s were traced to that existing
+  worker-only difference, not changed. Backend covers those HTTP/SQL lifecycle paths;
+  worker checks cover installed digest/print composition/preparation/transport code.
+  Final renderer: **33 tests, 32 passed /1 optional current-edition fixture skip**,
+  including actual PDF, frozen retry, overflow, images, fonts, HTTP and timeout checks.
+  All checks used disposable synthetic data; no retained staging stack was started.
+- Before rollout, known dirty production source files matched exact `9d81cbe` or
+  `a302f4c` contents. A private source archive/patch and retained Git stash preserve
+  that prior state; canonical source fast-forwarded cleanly from `8ea6625` to
+  `a302f4c`. No unrelated source edits were discarded. Backend/worker held for the
+  short renderer → backend → worker recreation; **all three PostgreSQL digest/print
+  tables and Ghost posts checksums were exact before worker resumed**, and the first
+  post-resume comparison remained exact. Forty-nine other running containers retain
+  IDs/images/configuration/start times. Ten app services running, eight healthy where
+  checked, zero affected restarts. No schema migration, print approval or export.
+- **25 live checks passed:** 22 origin/apex routes (including anonymous digital-draft
+  and print-download 404s, retired workspace 410), authenticated native print-state
+  200, unauthenticated 401 and internal renderer health 200. Digital week 43 remains
+  a Ghost **draft**, ID `6ae66a6788a6a700017f908c`, with 27 articles.
+- Current week-43 print **version 1 is unapproved and unfrozen**, export idle. A direct
+  diagnostic using its saved composition and the deployed renderer produced a real
+  **two-page, fitting PDF with zero layout errors**, removed all **five** duplicate
+  image-source captions and displayed all **three** placeholders. Both page PNGs were
+  visually inspected. The diagnostic did not call the versioned preview/save/approve/
+  export endpoints or change its stored rows. Editors can click **Preview both sides**
+  again to see the changes; unlike an already-frozen version, this version needs no
+  editorial edit/new version merely to pick up the new renderer. Earlier frozen print
+  versions remain unchanged. Monitoring freshness/coverage was not reassessed.
+- Private snapshots, exact retained bases, build/test logs, diagnostic PDF/HTML/JSON/
+  PNGs, recipes, source stash reference and SHA-256 manifest:
+  **`/srv/backups/epinews-print-citations-s01t-20261101/`**. Online PostgreSQL custom dump
+  passed TOC validation; online MySQL dump and source archive also retained. These
+  independent snapshots are **not a coherent cross-database editorial restore point**.
+  Data-retaining rollback: `sudo python3 <backup>/deploy.py rollback`; verifies the
+  ninth overlay has not changed, builds FROM-only recipes from the exact retained
+  per-service bases, then recreates only renderer/backend/worker with all nine overlays.
+  It retains current data, editorial versions, previews and artifacts. Review later
+  overlay changes before running; do not use the older `3pm4` whole-overlay rollback
+  blindly after this newer renderer override.
+
 ## Automatic weekly supporting content disabled — deployed 2026-11-01 (SehaRadar-3pm4)
 
 User authorized implementation/deployment and explicitly skipped staging. No commit
