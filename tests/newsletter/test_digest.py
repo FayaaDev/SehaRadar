@@ -6,6 +6,7 @@ PYTHONPATH=backend TEST_DATABASE_URL=postgresql://... python -m unittest discove
 import html
 import json
 import os
+import re
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from newsletter import digest, weekly_knowledge
+from newsletter import digest, physical, weekly_knowledge
 from newsletter.app import app
 from newsletter.db import connect, initialize
 from newsletter.services import ServiceError
@@ -156,6 +157,62 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(digest.reporting_week(date(2026, 10, 4)), (2026, 39, date(2026, 9, 27), date(2026, 10, 3)))
         with patch.dict(os.environ, {"NEWSLETTER_EPI_WEEK": "cdc"}), self.assertRaises(ServiceError):
             digest.epi_system()
+
+    def test_outbreak_country_rows_and_grounded_components(self):
+        stories = [{"id": 1, "topic": "صحة", "headline": "خبر", "body": "حالات محتملة هذا الأسبوع: عدن 12 حالة وتعز 8 حالات",
+                    "source_url": "https://who.test/one"},
+                   {"id": 2, "topic": "صحة", "headline": "خبر آخر", "body": "10 حالات مؤكدة الشهر الماضي",
+                    "source_url": "https://who.test/two"}]
+        first = {"story_id": 1, "disease": "كوليرا", "place": "اليمن", "figure": "حالات محتملة هذا الأسبوع",
+                 "components": [{"evidence": "عدن 12 حالة", "count": 12},
+                                {"evidence": "تعز 8 حالات", "count": 8}]}
+        second = {"story_id": 2, "disease": "حصبة", "place": "اليمن", "figure": "10 حالات مؤكدة الشهر الماضي"}
+        output = {"intro": "مقدمة", "top_story_ids": [1], "outbreaks": [first, second]}
+
+        def respond(request):
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(output)}}]})
+
+        with patch.dict(os.environ, {"LLM_BASE_URL": "http://model.test/v1", "LLM_API_KEY": "fixture", "LLM_MODEL": "fixture"}), \
+                patch("newsletter.digest.httpx.Client", side_effect=lambda **kwargs: REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)):
+            model = digest.generate_digest(stories, dictionaries={})
+            _, markup = digest.render_digest(stories, model, date(2026, 10, 11), digest.reporting_week(date(2026, 10, 11)))
+            table = markup.split("<tbody>")[1].split("</tbody>")[0]
+            self.assertEqual(table.count("<tr>"), 1)
+            self.assertEqual(table.count("<td>"), 3)
+            cells = re.findall(r"<td>(.*?)</td>", table, re.S)
+            printed = [physical.plain(cell) for cell in cells]
+            self.assertEqual(printed[1], "اليمن")
+            self.assertIn("كوليرا\nحصبة", printed[0])
+            self.assertIn("= 20\n10 حالات مؤكدة الشهر الماضي", printed[2])
+            for text in ("اليمن", "كوليرا", "حصبة", "حالات محتملة هذا الأسبوع", "عدن 12 حالة", "تعز 8 حالات", "= 20", "10 حالات مؤكدة الشهر الماضي", "https://who.test/one", "https://who.test/two"):
+                self.assertIn(text, table)
+            self.assertNotIn("= 30", table)
+            for components in ([{"evidence": "عدن 12 حالة", "count": 2}, {"evidence": "تعز 8 حالات", "count": 8}],
+                               [{"evidence": "عدن 12 حالة", "count": 12}] * 2,
+                               [{"evidence": "عدن 12 حالة", "count": 12}, {"evidence": "مختلق 8 حالات", "count": 8}]):
+                output["outbreaks"] = [{**first, "components": components}]
+                with self.assertRaises(ServiceError):
+                    digest.generate_digest(stories, dictionaries={})
+            stories[0]["body"] = "حالات محتملة هذا الأسبوع: عدن 12 حالة مؤكدة وتعز 8 حالات"
+            for quotes in (("عدن 12 حالة", "عدن 12 حالة مؤكدة"),
+                           ("عدن 12 حالة مؤكدة", "عدن 12 حالة"),
+                           ("عدن 12 حالة", "12 حالة مؤكدة")):
+                output["outbreaks"] = [{**first, "components": [{"evidence": quote, "count": 12} for quote in quotes]}]
+                with self.subTest(quotes=quotes), self.assertRaises(ServiceError):
+                    digest.generate_digest(stories, dictionaries={})
+            output["outbreaks"] = [first]
+            self.assertEqual(len(digest.generate_digest(stories, dictionaries={}).outbreaks[0].components), 2)
+            stories[0]["body"] += "، وعدن 12 حالة مؤكدة"
+            output["outbreaks"] = [{**first, "components": [
+                {"evidence": "عدن 12 حالة", "count": 12}, {"evidence": "12 حالة مؤكدة", "count": 12}]}]
+            with self.assertRaises(ServiceError):
+                digest.generate_digest(stories, dictionaries={})
+            output["outbreaks"] = [second] * 7
+            self.assertEqual(len(digest.generate_digest(stories, dictionaries={}).outbreaks), 7)
+            output["outbreaks"] = [{**first, "components": []}, second]
+            legacy = digest.generate_digest(stories, dictionaries={})
+            _, markup = digest.render_digest(stories, legacy, date(2026, 10, 11), digest.reporting_week(date(2026, 10, 11)))
+            self.assertNotIn("= 20", markup)
 
     def test_header_names_the_epidemiological_week(self):
         stories = [{"id": 1, "headline": "خبر", "body": "نص", "publication_url": "https://news.test/a/", "ghost_status": "published"}]

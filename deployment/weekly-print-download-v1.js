@@ -10,6 +10,11 @@
                 const link = container.querySelector('a');
                 if (!link) return;
                 link.setAttribute('href', data.download_url);
+                const main = container.closest('main');
+                const numbering = main && Array.from(main.querySelectorAll('.gh-content p')).find(paragraph =>
+                    /الأسبوع الوبائي/.test(paragraph.textContent) && /ترقيم\s+MMWR\b/i.test(paragraph.textContent)
+                );
+                if (numbering) numbering.after(container);
                 container.hidden = false;
             })
             .catch(() => {});

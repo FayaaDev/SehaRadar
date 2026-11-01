@@ -41,6 +41,26 @@ function runtime(availability: () => Response | Promise<Response>, weekly = true
     return availability()
   }) as typeof fetch
 }
+
+test("both views place the available PDF after the MMWR paragraph without changing surrounding content", async () => {
+  const original = saved.html
+  const numbering = '<p><strong>الأسبوع الوبائي 42 لعام 2026</strong> · 11 – 17 أكتوبر<br /><small>ترقيم MMWR المعتمد لدى مراكز CDC</small></p>'
+  saved.html = `<p>شرح ترقيم MMWR</p>${numbering}<p>افتتاحية <strong>النشرة</strong></p>`
+  try {
+    runtime(() => json({ available: true, download_url: `${path}.pdf` }))
+    for (const html of await bothViews()) {
+      const link = `<p dir="rtl"><a href="${path}.pdf">${label}</a></p>`
+      expect(html).toContain(`${numbering}${link}<p>افتتاحية <strong>النشرة</strong></p>`)
+      expect(html).toContain(`<p>شرح ترقيم MMWR</p>${numbering}`)
+      expect(html.split(label)).toHaveLength(2)
+    }
+    runtime(() => new Response(null, { status: 404 }))
+    for (const html of await bothViews()) {
+      expect(html).toContain(saved.html)
+      expect(html).not.toContain(label)
+    }
+  } finally { saved.html = original }
+})
 async function bothViews() {
   return [renderToStaticMarkup(await Article({ params: Promise.resolve({ slug: saved.slug }) })), renderToStaticMarkup(await LatestWeekly())]
 }
@@ -111,7 +131,7 @@ const script = deployment("weekly-print-download-v1.js")
 async function originEnhancement(response: () => Response | Promise<Response>, issueId = id) {
   let calls = 0
   const link = { href: null as string | null, setAttribute(name: string, value: string) { expect(name).toBe("href"); this.href = value } }
-  const container = { hidden: true, getAttribute: () => issueId, querySelector: () => link }
+  const container = { hidden: true, getAttribute: () => issueId, querySelector: () => link, closest: () => null }
   runInNewContext(script, { document: { querySelectorAll: () => [container] }, AbortSignal, fetch: async (url: string, init: RequestInit) => {
     calls++
     expect(url).toBe(path)

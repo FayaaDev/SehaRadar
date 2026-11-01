@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { getNewsArticle, getWeeklyPrintDownload, newsPostMetadata } from "../../lib/ghost"
 import { splitExpertStatement } from "../../lib/expert-statement"
+import { placeWeeklyPrintLink } from "../../lib/weekly-print"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -26,6 +27,7 @@ export default async function Article({ params }: Props) {
   const download = await getWeeklyPrintDownload(post)
   const { statement, body } = post.tags.some(tag => tag.slug === "weekly-newsletter")
     ? { statement: "", body: post.html } : splitExpertStatement(post.html)
+  const content = placeWeeklyPrintLink(body, download)
   return <main className="site-main"><article className="single">
     <header className="single-header gh-canvas">
       <div className="single-meta"><span className="single-meta-item single-meta-date"><time dateTime={post.published_at}>{new Date(post.published_at).toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Riyadh" })}</time></span></div>
@@ -35,7 +37,7 @@ export default async function Article({ params }: Props) {
         {post.feature_image_caption && <figcaption dir="auto" dangerouslySetInnerHTML={{ __html: post.feature_image_caption }} />}
       </figure>}
     </header>
-    <div className="single-content gh-content gh-canvas" dir="auto" dangerouslySetInnerHTML={{ __html: body }} />
-    {download && <div className="gh-content gh-canvas" dir="rtl"><p><a href={download}>تحميل النسخة المطبوعة</a></p></div>}
+    <div className="single-content gh-content gh-canvas" dir="auto" dangerouslySetInnerHTML={{ __html: content.html }} />
+    {download && !content.placed && <div className="gh-content gh-canvas" dir="rtl"><p><a href={download}>تحميل النسخة المطبوعة</a></p></div>}
   </article></main>
 }

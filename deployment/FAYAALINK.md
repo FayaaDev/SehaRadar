@@ -1,5 +1,43 @@
 # EpiNews on FayaaLink
 
+## Weekly PDF link placement — deployed 2026-11-01 (SehaRadar-085s)
+
+User authorized production rollout. Prior isolated
+staging covered both reader views, synthetic available/missing PDFs and Chrome
+desktop/mobile. This session's Bun typecheck, 55 tests (1,627 assertions), production
+build and Wrangler dry run passed; the build emitted sourcemap warnings.
+
+- `seharadar-reader` version `dfb47db8-404b-43ef-a91f-3625c8f540b2` serves 100%;
+  prior version `f40a2d4e-db82-4a8b-ab7f-3bb0f9633ad4`. Version upload and deployment
+  did not deploy triggers. Reader route `37e3e861dca04d7f8cc64608a64931c7` and the
+  unassigned `/kanban` and `/kanban/*` exclusions retained their IDs and assignments.
+  Origin variable, local-origin flag and Content API secret binding remained present.
+- Live GET: health, news, weekly latest, archive and individual weeks 43 and 42
+  returned 200; both Kanban paths returned their login redirects. Latest and individual
+  week 43 omitted the PDF link; the previously recorded week 43 Ghost ID
+  `6ae66a6788a6a700017f908c` returned 404/no-store for both availability and PDF.
+  A synthetic nonexistent ID likewise returned 404/no-store. No available live PDF
+  was established, so positive placement/download in production remains unverified.
+- Roll back only if needed with `bunx wrangler rollback f40a2d4e-db82-4a8b-ab7f-3bb0f9633ad4 --name seharadar-reader --message "Rollback weekly PDF link placement"` from `public-web/`;
+  inspect current deployments and routes first. Rollback changes Worker traffic, not
+  connected data.
+- Origin Ghost image `28c11168085570908b27be85544a8b4879d78e2d98a47ab1fb268b5afdb1114b`
+  replaces only the download script over retained image `28ee4b82a823…`; persistent
+  theme index/post references and the content-hashed asset were updated to survive
+  startup's theme copy. Installed and served script SHA-256 is
+  `f0cf0fc2634c0067ef5d35e3a8df121801e769fe4f04ac6581360e01979ab342`.
+  Local origin proxy health, news, weekly and asset checks returned 200; ten services
+  were running and eight health checks healthy. Of 52 running containers, only Ghost's
+  ID changed; the worker retained its ID, image and start time. Monitoring freshness
+  was not reassessed; positive live PDF placement remains unverified.
+- Scoped origin backup and recipe: `/srv/backups/epinews-weekly-link-placement-20261101/`;
+  retained prior image `epinews-ghost:before-weekly-link-placement-20261101`.
+  For rollback, first compare current overlay and theme templates with saved copies,
+  then restore `print.compose.yml.before`, `production-index.hbs.before` and
+  `production-post.hbs.before` to their original locations and recreate only Ghost
+  with all nine overlays, `--no-deps --no-build`, using the retained image. The added
+  hashed asset may remain unreferenced. No editorial mutation or commit was made.
+
 ## Print citation deduplication and supporting placeholders — deployed 2026-11-01 (SehaRadar-s01t)
 
 User explicitly authorized commit, push and production deployment after the `vglf`

@@ -1,7 +1,7 @@
 """Weekly newsletter: complete edited articles for each completed epidemiological week.
 
-The model only selects and summarizes supplied stories; every quoted figure must
-appear verbatim in its story. Sections that need verified outside knowledge
+The model only selects and summarizes supplied stories; quoted figures and
+outbreak sum components must appear verbatim in their story. Sections that need verified outside knowledge
 (medical fact, seasonal advice, historical events) use separately captured evidence.
 Legacy and unconfigured preparations retain editor placeholders.
 Ghost receives one draft per week; owned article sections refresh until first confirmed publication.
@@ -71,12 +71,19 @@ PLACEHOLDER = "✍️ للمحرر: {} احذف هذه الفقرة إن لم ت
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
+class OutbreakComponent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    count: Annotated[StrictInt, Field(ge=0, le=1000000000)]
+
+
 class Outbreak(BaseModel):
     model_config = ConfigDict(extra="forbid")
     story_id: StrictInt
     disease: Short
     place: Short
     figure: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    components: Annotated[list[OutbreakComponent], Field(max_length=20)] = []
 
 
 class Number(BaseModel):
@@ -96,7 +103,7 @@ class DigestInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intro: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=450)]
     top_story_ids: Annotated[list[StrictInt], Field(min_length=1, max_length=5)]
-    outbreaks: Annotated[list[Outbreak], Field(max_length=6)] = []
+    outbreaks: Annotated[list[Outbreak], Field(max_length=120)] = []
     number: Number | None = None
     study: Study | None = None
 
@@ -281,6 +288,23 @@ def numerical_tokens(text):
     return {re.sub(r"\s+", "", token) for token in re.findall(r"\d+(?:[.,٬٫،]\d+)*(?:\s*[%٪])?", text)}
 
 
+def outbreak_counts(text):
+    return {int(re.sub(r"[,٬،]", "", token)) for token in re.findall(
+        r"(?<![\d.,٬٫،])(?:\d{1,3}(?:[,٬،]\d{3})+|\d+)(?![\d.,٬٫،%٪])", text)}
+
+
+def overlapping_evidence(text, components):
+    spans = sorted((match.start(), match.start() + len(part.evidence), i)
+                   for i, part in enumerate(components)
+                   for match in re.finditer(f"(?={re.escape(part.evidence)})", text))
+    ends = {}
+    for start, end, i in spans:
+        if any(other != i and previous_end > start for other, previous_end in ends.items()):
+            return True
+        ends[i] = max(ends.get(i, 0), end)
+    return False
+
+
 def generate_digest(stories, preferences=None, dictionaries=None):
     """Ask the model to select and summarize; reject anything not grounded in the stories."""
     if not llm_configured():
@@ -318,9 +342,17 @@ def generate_digest(stories, preferences=None, dictionaries=None):
                             "Exact-copy figure fields below take precedence over formatting conventions. "
                            "Return only a JSON object with: intro (two sentences on the week's main public-health "
                            "themes, at most 450 characters); top_story_ids (1-5 ids of the most important stories); "
-                           "outbreaks (0-6 objects for disease outbreaks reported in the stories, each with story_id, "
-                            "disease and place (each at most 60 characters), and figure (at most 40 characters), copied exactly "
-                            "from that story, such as a case count; omit an item if essential qualifications cannot fit); "
+                            "outbreaks (objects for disease outbreaks reported in the stories, each with story_id, "
+                             "disease and place (each at most 60 characters; place must be the country, not a city or region), "
+                             "and figure (at most 40 characters), copied exactly from that story, retaining qualifications and period. "
+                             "For the same country and disease use the source-reported national total when provided; "
+                             "never double count national and regional figures. Keep distinct diseases and reporting periods separate. "
+                             "Only when no national total exists and the source supports adding disjoint regional case counts "
+                             "for the same disease, case definition and reporting period, optionally provide components: "
+                             "2-20 objects each with evidence (a distinct exact quotation, at most 200 characters, including "
+                             "the region and its count) and count (the integer count in that quotation). Do not supply "
+                             "components for overlapping, uncertain or incomparable counts. Preserve all relevant source stories; "
+                             "do not invent a total or omit outbreaks to fit an arbitrary row limit); "
                             "number (null or an object with story_id, figure (at most 40 characters) copied exactly from that story, and a one-sentence "
                            "caption); study (null or an object with story_id of a research story and a plain-language summary "
                            "of at most 320 characters that keeps preliminary or uncertain findings clearly marked)."},
@@ -338,7 +370,13 @@ def generate_digest(stories, preferences=None, dictionaries=None):
     referenced += [item.story_id for item in (digest.number, digest.study) if item]
     if (any(story_id not in texts for story_id in referenced)
             or len(set(digest.top_story_ids)) != len(digest.top_story_ids)
-            or any(item.figure not in texts[item.story_id] for item in [*digest.outbreaks, *([digest.number] if digest.number else [])])):
+            or any(item.figure not in texts[item.story_id] for item in [*digest.outbreaks, *([digest.number] if digest.number else [])])
+            or any(item.components and (len(item.components) < 2
+                or len({part.evidence for part in item.components}) != len(item.components)
+                or any(part.evidence not in texts[item.story_id]
+                    or part.count not in outbreak_counts(part.evidence)
+                    for part in item.components)
+                or overlapping_evidence(texts[item.story_id], item.components)) for item in digest.outbreaks)):
         raise ServiceError("Model returned an invalid newsletter; retry or prepare it manually")
     prose = [(digest.intro, "\n".join(texts.values()))]
     if digest.study:
@@ -419,9 +457,19 @@ def render_digest(stories, digest, issued, week, system="mmwr", knowledge=None):
     parts.append("</ol>")
     if digest.outbreaks:
         parts += ["<h2>رصد الأوبئة</h2>", "<table><thead><tr><th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th></tr></thead><tbody>"]
+        countries = {}
         for item in digest.outbreaks:
-            parts.append(f"<tr><td>{link(by_id[item.story_id], e(item.disease))}</td><td>{e(item.place)}</td>"
-                         f"<td>{e(item.figure)}</td></tr>")
+            countries.setdefault(item.place, []).append(item)
+        for place, items in countries.items():
+            diseases = "<br>".join(link(by_id[item.story_id], e(item.disease)) for item in items)
+            figures = []
+            for item in items:
+                figure = e(item.figure)
+                if item.components:
+                    figure += " — " + e(" + ".join(part.evidence for part in item.components))
+                    figure += f" = {sum(part.count for part in item.components)}"
+                figures.append(figure)
+            parts.append(f"<tr><td>{diseases}</td><td>{e(place)}</td><td>{'<br>'.join(figures)}</td></tr>")
         parts.append("</tbody></table>")
     if digest.number:
         parts += ["<h2>رقم الأسبوع</h2>",

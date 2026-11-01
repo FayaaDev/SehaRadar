@@ -23,8 +23,9 @@ captions remain authoritative. This directory does not authorize production roll
 
 ## Public weekly print download — source integration
 
-Both individual weekly issues and `/weekly-newsletter/` append the native link
-**تحميل النسخة المطبوعة** only after the backend confirms availability. The reader
+Both individual weekly issues and `/weekly-newsletter/` show the native link
+**تحميل النسخة المطبوعة** below the week-numbering paragraph only after the backend
+confirms availability. If the paragraph is absent, the link follows the issue. The reader
 checks weekly-tagged posts server-side through the configured origin, without
 credentials, redirects or caching, using the existing bounded JSON transport and a
 1.5-second optional-check deadline. A 404, 503, timeout or malformed/mismatched
@@ -40,7 +41,7 @@ PDF request; link visibility is not authorization or a saved artifact cache.
 The origin theme templates use a hidden, issue-ID-bound native link outside
 `{{content}}`. `deployment/weekly-print-download-v1.js` checks the same-origin
 public endpoint with no credentials and reveals only its exact matching download
-path. The weekly installer copies a content-hashed asset and rewrites both
+path, moving it below the week-numbering paragraph when present. The weekly installer copies a content-hashed asset and rewrites both
 template references idempotently; it does not alter Ghost post HTML.
 
 Parent integration required in the root Dockerfile's **ghost** target:
