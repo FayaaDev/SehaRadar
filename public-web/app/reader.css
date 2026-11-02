@@ -56,8 +56,19 @@
   font-size: 1.8rem;
   line-height: 1.9;
   margin-block: 16px;
+  padding: 20px;
+  background: var(--seharadar-surface);
+  border: 1px solid var(--seharadar-sweep);
+  border-inline-start: 4px solid var(--seharadar-radar);
+  border-radius: 3px;
 }
 .single .epinews-expert-statement p { margin: 0; }
+.single .epinews-expert-statement strong {
+  display: block;
+  color: var(--seharadar-radar);
+  font-size: 1.05em;
+  margin-block-end: 8px;
+}
 @media (max-width: 767px) {
   .single .epinews-expert-statement { font-size: 1.7rem; }
 }

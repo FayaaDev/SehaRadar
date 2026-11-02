@@ -1,5 +1,32 @@
 # EpiNews on FayaaLink
 
+## Expert assessment prominence — deployed 2026-11-02 (SehaRadar-f2m4)
+
+User authorized direct live styling and skipped staging. Public-reader CSS now
+gives expert statements the existing surface background, sweep outline, radar-cyan
+right-hand accent and heading, with 20px padding. Exact supplied Arabic assessment
+and its label «تقييم خبراء رادار صحة:» remain unchanged on the Shamonda article.
+This uses the shared statement selector; other reader expert statements inherit it.
+User approved this appearance as the default for all future expert opinions.
+
+- Reader version **`a3ed2d34-0bca-41f4-8ce0-94abf679befe`** deployed at 100%,
+  replacing `dfb47db8-404b-43ef-a91f-3625c8f540b2`. Uploaded the production build
+  with `--keep-vars`, then deployed that version without deploying triggers.
+  Independent API reads confirm all three route IDs/assignments, bindings including
+  the Content API secret, compatibility and observability settings retained.
+- Native Bun typecheck, **55 tests / 1,627 assertions**, production build and
+  Wrangler dry-run passed. Existing sourcemap/secret-inheritance warnings remained;
+  the live secret binding was verified. Docker daemon was unavailable; no Docker
+  staging or normal Mac stack was started.
+- Live article screenshots inspected at **1440×1100 and 390×1000**: colored card
+  below headline/before image, full exact text, one statement and no horizontal
+  overflow. Health/news/weekly/archive/Ghost returned 200; both Kanban checks 302.
+- Only `public-web/app/reader.css` changed for presentation. No Ghost content,
+  origin services, databases or production containers were modified by this rollout.
+  Source changes are uncommitted. Rollback after checking current deployments:
+  `bunx --no-install wrangler rollback dfb47db8-404b-43ef-a91f-3625c8f540b2 --name seharadar-reader --message "Rollback expert assessment prominence"`
+  from `public-web/`; retains current content and connected data.
+
 ## Weekly PDF link placement — deployed 2026-11-01 (SehaRadar-085s)
 
 User authorized production rollout. Prior isolated
