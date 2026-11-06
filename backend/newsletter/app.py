@@ -26,7 +26,7 @@ from newsletter.screening import embedding_configuration, relevance_configuratio
 from newsletter.social import social_error, targets
 from newsletter import assessment, draft_actions, editorial_memory, source_assessment
 from newsletter.preferences import preference_tier
-from newsletter.feedback import current_feedback, feedback_state, write_feedback
+from newsletter.feedback import current_feedback, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
 from newsletter.fast_track import router as fast_track_router
 from newsletter.monitoring import router as monitoring_router
@@ -476,24 +476,8 @@ def staff_feedback(ghost_post_id: GhostId):
 @api.post("/ghost/posts/{ghost_post_id}/feedback", dependencies=[Depends(require_feedback_token)])
 def save_staff_feedback(ghost_post_id: GhostId, payload: StaffFeedbackInput):
     # Ghost verifies the session, edit permission and staff identity before forwarding.
-    with connect() as db:
-        db.execute("SELECT pg_advisory_lock(710301)")
-        publication = require(db.execute("SELECT story_id FROM newsletter_publications WHERE ghost_id=%s",
-                                          (ghost_post_id,)).fetchone())
-        action = {"like": "publish", "ignore": "delete", "clear": None}[payload.label]
-        previous = draft_actions.previous_action(db, ghost_post_id, action)
-        if previous:
-            event = db.execute("SELECT label,id AS event_id FROM newsletter_feedback_events WHERE id=%s",
-                               (previous["event_id"],)).fetchone()
-            return JSONResponse({**feedback_state(event), "action": draft_actions.perform(db, previous)},
-                                headers={"Cache-Control": "private, no-store"})
-        post = draft_actions.current_draft(ghost_post_id)
-        with db.transaction():
-            event = require(write_feedback(db, publication["story_id"], payload.label,
-                                           ghost_staff_id=payload.ghost_staff_id))
-            row = (draft_actions.persist_intent(db, ghost_post_id, event["event_id"], action)
-                   if payload.label != "clear" else None)
-        state = {**feedback_state(event), "action": draft_actions.perform(db, row, post) if row else None}
+    state = draft_actions.accept_staff_feedback(ghost_post_id, payload.label,
+                                                ghost_staff_id=payload.ghost_staff_id)
     return JSONResponse(state, headers={"Cache-Control": "private, no-store"})
 
 

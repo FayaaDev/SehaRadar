@@ -18,7 +18,7 @@ import psycopg
 from fastapi.testclient import TestClient
 
 import test_preferences as preferences
-from newsletter import assessment, publication, telegram_feedback as telegram
+from newsletter import assessment, draft_actions, publication, telegram_feedback as telegram
 import newsletter.app as app_module
 from newsletter.db import connect, initialize
 from newsletter.feedback import SEMANTICS_VERSION, write_feedback
@@ -1150,6 +1150,102 @@ class TelegramFeedbackTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_feedback_events").fetchone()["n"], 1)
         self.assertFalse(any(call.method != "GET" for call in self.calls))
         self.assertFalse(self.vote(callback_id="rolled-back")["replayed"])
+
+    def test_callback_replay_after_chat_change_still_requires_valid_configuration(self):
+        self.managed()
+        accepted = self.vote()
+        tables = ("newsletter_feedback_events", "newsletter_draft_actions")
+        with connect() as db:
+            before = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() for table in tables}
+        calls = len(self.calls)
+        self.failure = "timeout"
+        with patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": "-9"}):
+            self.assertEqual(self.vote(), {**accepted, "replayed": True})
+            fresh = self.bot.post(self.path, json=self.payload(callback_id="former-chat"))
+            self.assertEqual(fresh.status_code, 403, fresh.text)
+            self.assertEqual(fresh.json(), {"detail": "Telegram chat not allowed"})
+        for chat in ("invalid", "", "0", "123", str(-2**63 - 1)):
+            with self.subTest(chat=chat), patch.dict(os.environ, {"EPINEWS_TELEGRAM_CHAT_ID": chat}):
+                replay = self.bot.post(self.path, json=self.payload())
+                self.assertEqual(replay.status_code, 503, replay.text)
+                self.assertEqual(replay.json(), {"detail": "Telegram feedback chat unavailable"})
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(), before[table])
+
+    def test_callback_replay_keeps_original_event_latest_feedback_and_survives_missing_mapping(self):
+        story = self.managed()
+        accepted = self.vote()
+        operator = self.label(story, "ignore")["feedback"]
+        self.assertNotEqual(operator["event_id"], accepted["event_id"])
+        expected = {**accepted, "replayed": True,
+                    "feedback": {"label": None, "event_id": operator["event_id"]}}
+        tables = ("newsletter_feedback_events", "newsletter_draft_actions")
+        with connect() as db:
+            before = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() for table in tables}
+        calls = len(self.calls)
+        self.failure = "timeout"
+        self.assertEqual(self.vote(), expected)
+        staff_path = self.path.replace("/api/telegram/", "/api/ghost/")
+        staff = self.api.post(staff_path, json={"label": "like", "ghost_staff_id": "a" * 24})
+        self.assertEqual(staff.status_code, 200, staff.text)
+        self.assertEqual(staff.json(), {"label": "like", "event_id": accepted["event_id"],
+                                       "action": accepted["action"]})
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET ghost_id=NULL WHERE story_id=%s", (story["id"],))
+        self.assertEqual(self.vote(), expected)
+        staff = self.api.post(staff_path, json={"label": "like", "ghost_staff_id": "a" * 24})
+        self.assertEqual(staff.status_code, 404, staff.text)
+        self.assertEqual(staff.json(), {"detail": "Record not found"})
+        fresh = self.bot.post(self.path, json=self.payload(callback_id="missing-mapping"))
+        self.assertEqual(fresh.status_code, 404, fresh.text)
+        self.assertEqual(fresh.json(), {"detail": "Managed draft not found"})
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(), before[table])
+
+    def test_accept_telegram_feedback_holds_session_lock_through_write_and_releases_after_rollback(self):
+        story = self.managed()
+        persist_intent = draft_actions.persist_intent
+
+        def rollback(*args, **kwargs):
+            persist_intent(*args, **kwargs)
+            raise RuntimeError("rollback")
+
+        with patch.object(draft_actions, "persist_intent", side_effect=rollback):
+            with self.assertRaisesRegex(RuntimeError, "rollback"):
+                draft_actions.accept_telegram_feedback(self.post_id, **self.payload())
+        with connect() as db:
+            self.assertTrue(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+            for table in ("newsletter_feedback_events", "newsletter_draft_actions"):
+                self.assertEqual(db.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"], 0)
+        self.assertEqual(self.puts(), [])
+
+        def committed(post):
+            with connect() as db:
+                self.assertFalse(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+                row = db.execute("SELECT * FROM newsletter_draft_actions").fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual((row["ghost_post_id"], row["action"], row["result"]["status"]),
+                                 (self.post_id, "publish", "uncertain"))
+                event = db.execute("SELECT * FROM newsletter_feedback_events WHERE id=%s",
+                                   (row["event_id"],)).fetchone()
+                self.assertEqual((event["story_id"], event["telegram_callback_id"], event["label"]),
+                                 (story["id"], "callback-1", "like"))
+
+        self.before_put = committed
+        accepted = draft_actions.accept_telegram_feedback(self.post_id, **self.payload())
+        self.assertFalse(accepted["replayed"])
+        self.assertEqual(accepted["action"]["status"], "published")
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            self.assertTrue(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+            self.assertEqual(db.execute("SELECT event_id,result FROM newsletter_draft_actions").fetchone(),
+                             {"event_id": accepted["event_id"], "result": accepted["action"]})
 
 
 def story_source(story):

@@ -13,9 +13,9 @@ from psycopg.types.json import Jsonb
 
 from newsletter import publication
 from newsletter import draft_actions
-from newsletter.draft_actions import read_posts, published_result
+from newsletter.draft_actions import read_posts, published_result, mapping_for
 from newsletter.db import connect
-from newsletter.feedback import SEMANTICS_VERSION, current_feedback, write_feedback
+from newsletter.feedback import current_feedback
 from newsletter.services import ServiceError
 
 
@@ -88,15 +88,6 @@ def draft(db, post, mapping):
             "title": post["title"], "html": post["html"], "source_url": mapping["source_url"],
             "feedback": current_feedback(db, mapping["story_id"]),
             "action": draft_actions.stored_result(db, post["id"])}
-
-
-def mapping_for(db, ghost_post_id):
-    mapping = db.execute("""SELECT p.story_id,j.source_url FROM newsletter_publications p
-        JOIN newsletter_stories s ON s.id=p.story_id JOIN newsletter_jobs j ON j.id=s.job_id
-        WHERE p.ghost_id=%s""", (ghost_post_id,)).fetchone()
-    if mapping is None:
-        raise HTTPException(404, "Managed draft not found")
-    return mapping
 
 
 def live_draft(db, ghost_post_id, mapping):
@@ -219,58 +210,10 @@ def feedback(ghost_post_id: GhostId):
 
 @router.post("/posts/{ghost_post_id}/feedback")
 def save_feedback(ghost_post_id: GhostId, payload: VoteInput):
-    try:
-        chat_id = int(os.getenv("EPINEWS_TELEGRAM_CHAT_ID", "-5042654924"))
-        if not -9223372036854775808 <= chat_id < 0:
-            raise ValueError
-    except ValueError:
-        raise HTTPException(503, "Telegram feedback chat unavailable") from None
-    with connect() as db:
-        # Session scope keeps the committed intent exclusive through Ghost mutation.
-        db.execute("SELECT pg_advisory_lock(710301)")
-        event = db.execute("SELECT * FROM newsletter_feedback_events WHERE telegram_callback_id=%s",
-                           (payload.callback_id,)).fetchone()
-        replayed = event is not None
-        if replayed:
-            if (event["telegram_ghost_post_id"], event["label"], event["telegram_user_id"],
-                    event["telegram_chat_id"], event["telegram_message_id"]) != (
-                    ghost_post_id, payload.label, payload.telegram_user_id, payload.telegram_chat_id, payload.message_id):
-                raise HTTPException(409, "Telegram callback identity already used")
-            story_id, event_id = event["story_id"], event["id"]
-            accepted = db.execute("SELECT * FROM newsletter_draft_actions WHERE event_id=%s", (event_id,)).fetchone()
-            if ((accepted or {}).get("statement"), (accepted or {}).get("statement_message_id")) != (
-                    payload.statement, payload.statement_message_id):
-                raise HTTPException(409, "Telegram callback identity already used")
-        else:
-            if payload.telegram_chat_id != chat_id:
-                raise HTTPException(403, "Telegram chat not allowed")
-            mapping = mapping_for(db, ghost_post_id)
-            action = {"like": "publish", "ignore": "delete", "clear": None}[payload.label]
-            previous = draft_actions.previous_action(db, ghost_post_id, action)
-            if previous:
-                raise HTTPException(409, "Draft action already accepted")
-            legacy_callback = db.execute("SELECT 1 FROM newsletter_telegram_publications WHERE callback_id=%s",
-                                         (payload.callback_id,)).fetchone()
-            if legacy_callback:
-                raise HTTPException(409, "Telegram callback identity already used")
-            post = draft_actions.current_draft(ghost_post_id)
-            if payload.statement is not None:
-                draft_actions.statement_document(post, payload.statement)
-            story_id = mapping["story_id"]
-            with db.transaction():
-                event = write_feedback(db, story_id, payload.label, semantics_version=SEMANTICS_VERSION,
-                    telegram_user_id=payload.telegram_user_id, telegram_chat_id=payload.telegram_chat_id,
-                    telegram_message_id=payload.message_id, telegram_callback_id=payload.callback_id,
-                    telegram_ghost_post_id=ghost_post_id)
-                event_id = event["event_id"]
-                if payload.label != "clear":
-                    draft_actions.persist_intent(db, ghost_post_id, event_id, action,
-                        statement=payload.statement, statement_message_id=payload.statement_message_id)
-        # Old callback replays never create action intent (no historical backfill).
-        row = db.execute("SELECT * FROM newsletter_draft_actions WHERE event_id=%s", (event_id,)).fetchone()
-        result = draft_actions.perform(db, row, None if replayed else post) if row else None
-        return private({"feedback": current_feedback(db, story_id), "event_id": event_id,
-                        "replayed": replayed, "action": result})
+    return private(draft_actions.accept_telegram_feedback(ghost_post_id, payload.label,
+        telegram_user_id=payload.telegram_user_id, telegram_chat_id=payload.telegram_chat_id,
+        callback_id=payload.callback_id, message_id=payload.message_id,
+        statement=payload.statement, statement_message_id=payload.statement_message_id))
 
 
 @router.post("/posts/{ghost_post_id}/publish")

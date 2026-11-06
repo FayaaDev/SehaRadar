@@ -312,6 +312,9 @@ def persistence(owner, staff, bot, state, mode):
             for author in [*value['authors'], value['primary_author']]:
                 author.pop('last_seen', None)
                 author.pop('updated_at', None)
+            # Ghost startup refreshes the default paid tier clock, not article content.
+            for tier in value.get('tiers', []):
+                tier.pop('updated_at', None)
     current = {'posts': posts, 'sql': sql}
     if mode == 'persistence-save':
         state['checkpoint'] = current

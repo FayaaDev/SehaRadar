@@ -224,6 +224,71 @@ class StaffFeedbackTests(unittest.TestCase):
         self.assertEqual(len(self.actions()), 1)
         self.assertEqual(len([call for call in self.calls if call.method in ("PUT", "DELETE")]), 1)
 
+    def test_staff_replay_keeps_original_event_after_operator_feedback_and_requires_mapping(self):
+        story = self.managed()
+        accepted = self.vote().json()
+        operator = self.label(story, "ignore")["feedback"]
+        self.assertNotEqual(operator["event_id"], accepted["event_id"])
+        tables = ("newsletter_feedback_events", "newsletter_draft_actions")
+        with connect() as db:
+            before = {table: db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() for table in tables}
+        calls = len(self.calls)
+        self.failure = "timeout"
+        replay = self.vote()
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json(), accepted)
+        response = self.bot.post(self.path.replace("/api/ghost/", "/api/telegram/"),
+                                 json=self.payload(callback_id="after-staff"))
+        self.assertEqual(response.status_code, 409, response.text)
+        with connect() as db:
+            db.execute("UPDATE newsletter_publications SET ghost_id=NULL WHERE story_id=%s", (story["id"],))
+        missing = self.vote()
+        self.assertEqual(missing.status_code, 404, missing.text)
+        self.assertEqual(missing.json(), {"detail": "Record not found"})
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            for table in tables:
+                self.assertEqual(db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(), before[table])
+
+    def test_accept_staff_feedback_holds_session_lock_through_write_and_releases_after_rollback(self):
+        story = self.managed()
+        persist_intent = draft_actions.persist_intent
+
+        def rollback(*args, **kwargs):
+            persist_intent(*args, **kwargs)
+            raise RuntimeError("rollback")
+
+        with patch.object(draft_actions, "persist_intent", side_effect=rollback):
+            with self.assertRaisesRegex(RuntimeError, "rollback"):
+                draft_actions.accept_staff_feedback(self.post_id, "like", ghost_staff_id=self.staff_id)
+        with connect() as db:
+            self.assertTrue(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+            for table in ("newsletter_feedback_events", "newsletter_draft_actions"):
+                self.assertEqual(db.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"], 0)
+        self.assertEqual(self.puts(), [])
+
+        def committed(post):
+            with connect() as db:
+                self.assertFalse(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+                row = db.execute("SELECT * FROM newsletter_draft_actions").fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual((row["ghost_post_id"], row["action"], row["result"]["status"]),
+                                 (self.post_id, "publish", "uncertain"))
+                event = db.execute("SELECT * FROM newsletter_feedback_events WHERE id=%s",
+                                   (row["event_id"],)).fetchone()
+                self.assertEqual((event["story_id"], event["ghost_staff_id"], event["label"]),
+                                 (story["id"], self.staff_id, "like"))
+
+        self.before_put = committed
+        accepted = draft_actions.accept_staff_feedback(self.post_id, "like", ghost_staff_id=self.staff_id)
+        self.assertEqual(accepted["action"]["status"], "published")
+        self.assertEqual(len(self.puts()), 1)
+        with connect() as db:
+            self.assertTrue(db.execute("SELECT pg_try_advisory_lock(710301) AS acquired").fetchone()["acquired"])
+            self.assertEqual(db.execute("SELECT event_id,result FROM newsletter_draft_actions").fetchone(),
+                             {"event_id": accepted["event_id"], "result": accepted["action"]})
+
 
 if __name__ == "__main__":
     unittest.main()
