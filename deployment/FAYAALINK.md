@@ -1,5 +1,22 @@
 # EpiNews on FayaaLink
 
+## Managed-draft acceptance — rollout in progress, 2026-11-07 (`SehaRadar-xmfz`)
+
+User authorized commit, push and deployment of source **`da15ec5`**, following the
+isolated staging verification recorded in `OPERATORS.md` (`SehaRadar-afpj`).
+The modern staff and Telegram acceptance entrypoints now own connection/session
+lock lifetime, atomic feedback/intent and post-commit mutation/reconciliation.
+Existing editorial behavior and the separate legacy explicit-publish path remain.
+
+Read-only preflight found the live backend's three affected modules byte-identical
+to their pre-refactor source. The worker and monitor entrypoints do not transitively
+import those modules; their distinct images remain outside this code rollout.
+The planned exact-base backend update changes only `app.py`, `draft_actions.py`
+and `telegram_feedback.py`, with its persistent recipe in the ninth
+`efficiency.compose.yml` overlay. All nine active Compose files remain required.
+
+Deployment completion, final image, backup/rollback and live evidence are pending.
+
 ## Expert assessment prominence — deployed 2026-11-02 (SehaRadar-f2m4)
 
 User authorized direct live styling and skipped staging. Public-reader CSS now

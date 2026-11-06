@@ -1,5 +1,21 @@
 # EpiNews
 
+## Managed-draft acceptance — 2026-11-07
+
+Ghost and Telegram retain their existing publish/delete and replay behavior.
+The `draft_actions` module now owns acceptance, connection/session-lock lifetime,
+atomic feedback plus action intent, and post-commit Ghost mutation or reconciliation.
+The two adapters validate requests and return their existing responses. This reduces
+duplicated protocol knowledge; it is not a new editorial feature or a measured
+performance improvement.
+
+Source `da15ec5` passed **65 focused tests**, real-Ghost action checks and persistence
+after container recreation in isolated staging. Production rollout is tracked
+separately in [Fayaalink deployment status](deployment/FAYAALINK.md).
+See [domain language and module ownership](CONTEXT.md) and
+[operator verification](deployment/OPERATORS.md). Historical checkpoints below do
+not supersede the current deployment record.
+
 **Cloudflare public reader — isolated staging, capacity blocked (2026-10-21):**
 the independent uncached Ghost reader is in [`public-web/`](public-web/README.md).
 See [`CF.MD`](CF.MD) for verified evidence, unresolved capacity/browser gates and

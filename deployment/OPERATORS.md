@@ -1,5 +1,41 @@
 # SehaRadar operators
 
+## Managed-draft acceptance — isolated staging verification, 2026-11-07 (`SehaRadar-afpj`)
+
+`draft_actions.accept_staff_feedback` and `accept_telegram_feedback` own the modern
+acceptance protocol: connection/session lock, eligibility and statement preflight,
+atomic feedback plus intent, then the initial Ghost mutation or read-only replay
+reconciliation. Routes retain authentication, input validation and their existing
+response contracts. Staff and Telegram replay semantics remain different; operator
+feedback and legacy explicit publication retain their existing behavior. See
+`CONTEXT.md` for the domain terms.
+
+- Baseline `90d9b26`: all **60** existing focused tests passed. Refactored image:
+  **65 tests passed, zero skips**, including direct acceptance checks for committed
+  intent visibility, lock retention/release and transaction rollback. Three new
+  route-level compatibility tests also passed against the baseline image.
+- Actual Ghost **6.67.0** passed six expert-statement scenarios and the existing
+  staff/Telegram/native-bridge publication/deletion checks, including edited-content
+  preservation, uncertain outcomes, first-action conflicts, deletion tombstones,
+  no-repeat-write replay and Page reconciliation.
+- Both persistence harnesses passed after actual PostgreSQL, MySQL, Ghost, backend
+  and UI recreation. Fixture-scoped SQL, posts, absent deletions, feedback and image
+  bytes were preserved. Initial draft-harness comparison differed only in six
+  related membership-tier timestamps updated by Ghost startup; it now normalizes
+  those clocks like the existing expert harness. A fresh checkpoint and recreation
+  passed the corrected comparison. All other tier and article fields remain checked.
+- Application image `c9c93c79bbe62a57ef732b1ae16da34258ef7c1280926ad27b430778b9a9fa48`
+  bakes all 33 source modules over the retained smoke dependency image; all eight
+  direct dependency versions match `backend/requirements.txt`. No application source
+  mount was used. Ghost/UI used retained images with current bridge mounts.
+- Fresh volumes: `epinews-smoke-afpj-20261107-acceptance_{database,ghost_mysql,ghost_content,smoke_state}`.
+  Synthetic credentials only; no private application env file or live provider calls.
+  All started services stopped; worker remains Created on the matching application
+  image. Fifty-six other container identities were preserved. Local health passed.
+- Independent code and harness reviews found no blocking issues. Full application
+  suite, browser presentation and live Telegram/provider behavior were not tested.
+  Production rollout evidence belongs in `FAYAALINK.md`.
+
 ## Expert statement — isolated staging verification, 2026-10-29 (`SehaRadar-x5ya.1`)
 
 **Staging evidence, not rollout acceptance:** the requested backend suites have

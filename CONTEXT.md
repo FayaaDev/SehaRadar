@@ -24,7 +24,7 @@
 - **Reconciliation:** inspecting Ghost to establish the outcome of an uncertain
   action without issuing another publication or deletion write.
 
-## Agreed ownership — 2026-11-07
+## Implemented ownership — 2026-11-07
 
 The managed-draft action module owns the modern acceptance protocol: connection
 and session-lock lifetime, atomic feedback/intent acceptance, statement preflight,
@@ -32,10 +32,26 @@ and the choice between a fresh mutation and reconciliation. The Ghost staff and
 Telegram adapters retain request authentication, input validation and their existing
 response contracts. Their distinct replay semantics remain explicit.
 
+The implementation lives in `backend/newsletter/draft_actions.py`:
+
+| Interface | Caller | Replay result |
+| --- | --- | --- |
+| `accept_staff_feedback` | Ghost staff adapter in `app.py` | Original accepted feedback and action; requires the managed-post mapping |
+| `accept_telegram_feedback` | Telegram adapter in `telegram_feedback.py` | Original callback event ID, current feedback and action; exact callback replay does not require the current mapping |
+
+Both entrypoints retain session lock `710301` through Ghost execution and close
+their own connection on return or failure. Only feedback and optional action intent
+share the acceptance transaction; that transaction commits before any Ghost write.
+Do not move this sequence back into an adapter or wrap the entire operation in one
+database transaction. An uncertain outcome remains reconciliation-only.
+
 The legacy Telegram explicit-publish flow remains separate, including its existing
 failure handling and compatibility checks against modern action records. Standalone
-coverage feedback remains independent. This behavior-preserving refactor requires
-verification in isolated `epinews-smoke` staging; production rollout is a separate action.
+coverage feedback remains independent. This behavior-preserving refactor passed
+isolated `epinews-smoke` verification: 65 focused tests, real-Ghost action checks and
+recreation persistence. The full application suite was not run.
 
-Decision tracking: `SehaRadar-afpj`. Existing behavior is described in
-`deployment/OPERATORS.md`; architecture-review proposals are not new editorial rules.
+Source commit: `da15ec5`; implementation tracking: `SehaRadar-afpj`; production
+rollout tracking: `SehaRadar-xmfz`. See [operator verification](deployment/OPERATORS.md)
+and [deployment status](deployment/FAYAALINK.md). Architecture ownership does not
+introduce new editorial rules.
