@@ -62,6 +62,7 @@ COPY deployment/weekly-access-v1.cjs deployment/install-weekly-access-v1.cjs dep
 COPY deployment/weekly-print-download-v1.js /opt/weekly-print-download-v1.js
 COPY deployment/feedback-bridge-v1.cjs deployment/install-feedback-v1.cjs deployment/epinews-feedback-v1.js deployment/epinews-feedback-v1.css /opt/
 COPY deployment/print-bridge-v1.cjs deployment/install-print-v1.cjs deployment/epinews-print-v1.js deployment/epinews-print-v1.css /opt/
+COPY deployment/weekly-editor-bridge-v1.cjs deployment/install-weekly-editor-v1.cjs deployment/epinews-weekly-v1.js deployment/epinews-weekly-v1.css deployment/weekly-article-order-v1.js /opt/
 RUN chmod a+r /opt/print-bridge-v1.cjs /opt/install-print-v1.cjs /opt/epinews-print-v1.js /opt/epinews-print-v1.css \
     && chmod 755 /usr/local/bin/epinews-ghost
 ENTRYPOINT ["epinews-ghost"]

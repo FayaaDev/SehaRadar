@@ -252,12 +252,23 @@ def source_association(markup, stories):
     return result
 
 
+def digital_article_section(row, markup):
+    if ((row["selection_inputs"] or {}).get("weekly_editor")
+            and digest.SECTION_BEGIN not in markup and digest.SECTION_END not in markup):
+        sections = [heading + body for heading, body in Headings(markup, 2).blocks()
+                    if plain(heading) == "جميع أخبار الأسبوع"]
+        if len(sections) != 1:
+            fail(422, "Manual weekly needs one article-section heading before print preparation")
+        return sections[0]
+    return digest.managed_section(markup)
+
+
 def prepare_inputs(db, row, post):
     """Use this issue's saved membership and current Ghost copy, never a new discovery."""
     markup = post.get("html")
     if not isinstance(markup, str) or len(markup) > digest.MAX_HTML:
         fail(422, "Weekly content is unavailable or oversized")
-    section = digest.managed_section(markup)
+    section = digital_article_section(row, markup)
     urls = Links(section).urls
     stories = []
     with httpx.Client(timeout=15, follow_redirects=False) as client:

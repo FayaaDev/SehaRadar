@@ -141,6 +141,113 @@ smoke Compose files, and run `persistence-check`. For the retained final state s
 The staging override clears inherited private `env_file` entries and gives backend
 and worker logs fresh-prefix volumes. Keep the worker held.
 
+## Digital weekly manual editing — staging only, 2026-11-08 (`SehaRadar-in86`)
+
+Not deployed. The live Week 44 issue has not been read or changed by this work.
+Ghost 6.67.0 remains the only editorial dashboard.
+
+1. Save and close the weekly draft in other windows. In Ghost's **Posts** list,
+   choose **تحرير النشرة** beside the saved managed weekly draft.
+2. Confirm **تفعيل التحرير اليدوي**. This is a one-way editorial handoff for this
+   issue: automatic article refresh stops, while the same Ghost post, draft status,
+   title, URL and source articles remain. Other issues are unaffected. Initial
+   eligibility reads do not convert anything.
+3. Edit paragraphs, headings and images directly in Ghost, not HTML source. Tables
+   remain native HTML cards. Expand **ترتيب أخبار النشرة** to move complete articles
+   up/down. The arrows also reorder the existing **أبرز أخبار الأسبوع** items to
+   match the full articles, preserving their text and selected membership. Links
+   identify the matching articles; ambiguous or missing associations require
+   manual editing rather than a partial move. After editing, ordering **or Undo**, use Ghost's **⌘S / Ctrl+S** and
+   confirm the saved state before leaving. Saving does not publish.
+
+Conversion accepts only an unpublished saved managed issue containing one HTML
+card. Mixed native documents, pending automatic writes, legacy identities and
+stale versions are refused rather than flattened or overwritten. Save/close all
+other editors first: the server cannot inspect unsaved work in another window.
+There is no automatic switch back. The durable handoff lives in
+`newsletter_digests.selection_inputs.weekly_editor` (no schema change); never
+clear it casually to resume automation.
+
+The ordering extension is pinned to Ghost 6.67.0's native Lexical editor. One H2
+**جميع أخبار الأسبوع** and its top-level H3 article headings delimit movable
+groups. Keep those levels for the outline; unsupported or ambiguous image
+arrangements require native manual ordering. The image/title limitations are
+disclosed inside the panel. Exact serialization checks reject unsupported nodes
+instead of dropping content. Print preparation uses the same native section
+heading after takeover and retains weekly-only text edits.
+
+The shared weekly advisory lock and Ghost version guard cover conversion.
+The per-issue freeze commits **before** the only Ghost write. Unknown or rejected
+outcomes stay frozen; retries only reconcile saved state and never resend the
+conversion. **تحديث الحالة** can durably confirm a proven conversion without a
+second Ghost write. An unconfirmed outcome requires inspection/operator recovery.
+Do not mistake the rollback of application code for a rollback of already
+converted editorial data; older code does not understand the handoff.
+
+### Isolated verification
+
+Fresh retained prefix `epinews-smoke-weekly-editor-20261108`, project
+`epinews-smoke`, normal Mac stacks unchanged; worker remains **Created**.
+Use the root Compose file, `tests/newsletter/compose.smoke.yml`, then
+`tests/newsletter/compose.weekly-editor.yml`, with `SMOKE_VOLUME_PREFIX` set
+explicitly. Start only named services (`database ghost-db ghost backend ui`),
+never a general `up`. Backend `:in86` and Ghost `:6iva` are built images without feature
+source mounts. The overlay clears inherited private environment files.
+
+Verified: 132 focused PostgreSQL-backed Python checks; Bun bridge/installer/UI
+and native ordering tests; actual Ghost conversion, full content/source/image/
+table preservation, real 409 and lost-response reconciliation; native browser
+append/edit/reorder with exact node preservation, Undo and explicit save;
+desktop 1440px/mobile 390px controls and no horizontal overflow; real digital-to-
+print candidate reads; eight live smoke routing/auth boundaries. Exact rows in
+all 39 public PostgreSQL tables and full issue/source-post data survived recreation
+of all five services with the manually edited draft. All 373 retained volumes
+and 61 unrelated container IDs/status/start times were preserved.
+The final fingerprint check used a fresh quiet snapshot after testing: later HTTP
+or regression traffic can append monitoring audit rows, so compare a snapshot
+across recreation, not across additional test runs.
+
+The initial public synthetic fixture was manually amended to insert leading
+images before its original takeover snapshot; it is not clean `prepare` evidence.
+Fresh isolated `run` fixtures used the reproducible current harness and covered
+the generated layout. Browser and recreation checks cover the explicitly edited
+public synthetic fixture, not production Week 44.
+
+Reusable checks: `test_weekly_editor.py`, `test_weekly_editor_print.py`,
+`check_weekly_editor_bridge.cjs`, `check_weekly_article_order.cjs`, and
+`check_weekly_editor_real.py` (`prepare`, `check`, `run`, `snapshot`, `verify`).
+Retained state: `/home/epinews/weekly-editor-real.json` inside the smoke backend.
+Screenshots: `.uizze/review/weekly-{entry,takeover,editor}-{1440,390}.png`.
+Fresh general-agent substitutes returned **ship**, scoped separately to code
+correctness and this extension's visual finish gate; no named UI specialist was
+available. Mobile native list metadata is denser with the extra entry link.
+
+Full application suite, screen-reader acceptance and complete article typography
+were not checked. No production operation, provider call, commit or push.
+
+**Ordering follow-up (`SehaRadar-6iva`, staging only):** the original arrows moved
+the full article section but left the earlier highlights list untouched. They now
+reorder existing highlights by unique source URL in the full articles' relative
+order, including when outbreak/number/study sections intervene. Highlight text
+and membership stay unchanged; only their derived ordered-list numbers change
+with position. This numbering is required for Ghost's exact native parser
+roundtrip; the loss-prevention check was not relaxed.
+
+Regression checks first reproduced stale highlights and native ordinal
+normalization. Final Bun pure/fake-DOM and bridge/installer checks passed. An
+independent code review passed the runtime fix; its fixture-boundary finding was
+also corrected and checked. A separate native diagnostic clone verified visible
+outline/H3/highlight agreement, exact whole-document Undo/Redo, native save and
+reopen, content/image/item preservation, and unchanged original draft/digest.
+Desktop/mobile controls remain 44px with no horizontal overflow. The current
+user draft was never reordered or rewritten by the test. Save before reloading
+Ghost to pick up the updated content-versioned asset.
+
+The repeatable clone check is `tests/newsletter/check_weekly_order_fixture.py`;
+its retained state is `/home/epinews/weekly-order-regression.json`. It refuses to
+overwrite existing fixture state. Full-suite and service-recreation tests were
+not rerun for this JavaScript-only follow-up; no production change was made.
+
 ## Physical Weekly — deployed 2026-10-24
 
 **Classic Newspaper front + paired back is the selected standard for all future

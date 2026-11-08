@@ -313,8 +313,9 @@ def generate_digest(stories, preferences=None, dictionaries=None):
     supplied = [{"id": s["id"], "topic": s["topic"], "headline": s["headline"], "body": s["body"],
                  "jev_prediction": s.get("prediction")}
                 for s in stories]
+    started = time.monotonic()
     try:
-        with httpx.Client(timeout=90, follow_redirects=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(30, read=300), follow_redirects=False) as client:
             response = client.post(
                 os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
                 headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
@@ -361,8 +362,13 @@ def generate_digest(stories, preferences=None, dictionaries=None):
                              "editorial_dictionaries": dictionaries}, ensure_ascii=False)}]})
             response.raise_for_status()
             digest = DigestInput.model_validate_json(response.json()["choices"][0]["message"]["content"])
-    except (httpx.HTTPError, httpx.InvalidURL):
-        raise ServiceError("Model request failed; check endpoint, credentials, model and availability") from None
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        category = type(exc).__name__
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        logging.warning("Weekly model request failed category=%s status=%s elapsed_ms=%s", category, status, elapsed_ms)
+        detail = category + (f" status={status}" if status is not None else "")
+        raise ServiceError("Model request failed; " + detail + "; check endpoint, credentials, model and availability") from None
     except (ValueError, KeyError, IndexError, TypeError):
         raise ServiceError("Model returned an invalid newsletter; retry or prepare it manually") from None
     texts = {s["id"]: s["headline"] + "\n" + s["body"] for s in stories}
@@ -601,6 +607,8 @@ def update_payload(post, previous, section):
 
 def refresh_digest(db, row):
     """Refresh until first publication; frozen and uncertain updates only reconcile."""
+    if (row["selection_inputs"] or {}).get("weekly_editor"):
+        return
     scope = {"kind": "task", "id": "weekly:" + str(row["id"])}
     refs = {"digest_id": row["id"], "ghost_id": row.get("ghost_id"), "revision": row.get("revision")}
     pending = row["pending_update"]
@@ -722,6 +730,8 @@ def build_digest(issued=None, *, system=None):
             db.execute("""INSERT INTO newsletter_digests(week_start,epi_year,epi_week,epi_system,integration_id)
                 VALUES (%s,%s,%s,%s,%s) ON CONFLICT (week_start) DO NOTHING""", (start, year, number, system, uuid4()))
             row = db.execute("SELECT * FROM newsletter_digests WHERE week_start=%s", (start,)).fetchone()
+            if (row["selection_inputs"] or {}).get("weekly_editor"):
+                return row
             if row["pending_update"] is not None or (row["ghost_id"] and row["managed_html"] is not None
                     and (row["selection_inputs"] or {}).get("policy_version") == SELECTION_POLICY):
                 refresh_digest(db, row)

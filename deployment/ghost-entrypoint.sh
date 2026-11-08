@@ -17,4 +17,5 @@ fi
 node /opt/install-weekly-access-v1.cjs
 node /opt/install-feedback-v1.cjs
 node /opt/install-print-v1.cjs
+node /opt/install-weekly-editor-v1.cjs
 exec docker-entrypoint.sh "$@"

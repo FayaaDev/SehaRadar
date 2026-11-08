@@ -1,5 +1,248 @@
 # EpiNews on FayaaLink
 
+## Native weekly editing and synchronized ordering — deployed, 2026-11-08 (`SehaRadar-7wox`)
+
+User explicitly approved production rollout after the isolated `in86`/`6iva`
+staging acceptance in `OPERATORS.md`. No commit or push was authorized or made.
+No live issue was converted, reordered, edited, published or exported as a test.
+
+### Exact runtime scope
+
+Read-only inventory found today's separately deployed timeout images, not the
+older AGENTS/source-HEAD checkpoint. Separate surgical images retain each live
+base and its configuration:
+
+| Service | Retained live base | Deployed `epinews-<service>:weekly-editor-7wox` image |
+| --- | --- | --- |
+| backend | `f40019450bdf917a9c02c88a51af5eb9e6bd8c29144183724da39c07c2290ea0` | `0f7400bcc27e32c4a4e33daabe9a28f95e9f07318d7b445664c9a249e58deebd` |
+| worker | `4992c8c1afef884a11177607a5716cdb23187071a27efe523e5eff8b30a0047d` | `b4da4f9b7fb55088114b0935b22ec055cdb5f1e7d2b8b58d251f6acdef056a5b` |
+| Ghost | `28c11168085570908b27be85544a8b4879d78e2d98a47ab1fb268b5afdb1114b` | `b5f5de9db06445100869fe97fb0a0bdc7d1dbc241cb0e8c39d0a2f7df8d8214c` |
+
+Backend package changes are only `app.py`, new `weekly_editor.py`, `digest.py`
+and `physical.py`. Worker changes are only `digest.py` and `physical.py`; its
+distinct, older HTTP application and country handling remain intact. Both digest
+files were derived from the actual live bytes by adding exactly the two manual-
+freeze guards, four lines total. The existing timeout/logging implementation was
+neither copied from local dirty work nor reverted. Both deployed digest hashes are
+`123da5db6aecff9409bbaa72fd94bad079de128fe5181c28f0d4d24f2cd69ee5`.
+No dependency, database schema, provider configuration or delivery policy changed.
+
+Ghost inherits its exact base and adds the weekly bridge, installer, list/confirmation
+script, ordering script and CSS, plus the image entrypoint's installer invocation.
+**Production bypasses that entrypoint:** its existing persistent
+`/srv/docker/epinews/single-theme.sh` now also invokes
+`node /opt/install-weekly-editor-v1.cjs`. Live inspection verified this actual startup
+path, the inserted native middleware and versioned Admin references. Existing
+source mounts, plugins, brand assets, environment, commands, users and health checks
+are preserved. A pre-rollout image check caught this server ignoring `COPY --chmod`;
+final recipes use explicit `RUN chmod` and restore the original image user.
+
+**All nine existing overlays remain required.** The ninth `efficiency.compose.yml`
+persists separate backend/worker/Ghost image recipes under the backup directory
+below, while retaining the monitor/browser/renderer definitions. No tenth overlay
+or Cloudflare deployment was introduced. Retain the unique `before-weekly-editor-7wox`
+base tags and their archived images; verify them against `bases.json` before rebuilding.
+Canonical server source, including its pre-existing dirty timeout digest, was
+archived and left byte-for-byte unchanged. Production feature payloads are retained
+artifacts, not evidence of a source commit or source/runtime equivalence.
+
+### Backup, recreation and read-only evidence
+
+Backup/recipes/evidence: `/srv/backups/epinews-weekly-editor-7wox-20261108/`.
+Worker, backend, Ghost, ChangeDetection and monitor were held for a coordinated
+PostgreSQL/MySQL/Ghost-content editorial snapshot and monitor-spool copy. Worker
+and monitor exhausted their stop allowance and exited 137; no claim, attempt,
+receipt or uncertainty marker was manually reset. PostgreSQL/MySQL services and
+all unrelated applications remained running. This is not a full-server or native
+Telegram SQLite restore point.
+
+The command transport closed during this held backup phase. Fresh inspection
+confirmed the remote rollout process had exited, **all original images/configuration
+were still installed**, and all five scoped services remained stopped. Backups and
+all held fingerprints were revalidated before resuming only the post-backup phase
+with `resume_deploy.py`. Server-side redirected/nohup logging prevents a further
+transport closure from breaking the deployment's output stream. The hold lasted
+longer than the normal recreation; UI health temporarily failed while its upstreams
+were stopped. No uncertain mutation was blindly replayed.
+
+- PostgreSQL custom dump: **1,157,657,321 bytes**, full archive decoding and TOC
+  validation. MySQL dump: **5,262,448 bytes**, completed normally. Ghost-content
+  archive: **355,325,984 bytes**. Separate rollback images: **345,162,058 bytes**;
+  source archive: **1,358,845,543 bytes**. Archive structure/integrity checks passed.
+- Across backend/Ghost recreation, all **42 public PostgreSQL tables**, all
+  **99 MySQL table checksums** and **774 non-log Ghost files** were exact. This
+  includes all four digests, two print editions and eight print versions. Backend
+  and Ghost became healthy before worker/CD/monitor resumption. CD and monitor
+  resumed with the same IDs/configuration; only backend/worker/Ghost were recreated.
+- Final-image disposable-PostgreSQL checks: backend **150 run, 149 passed, one
+  optional real-smoke-Ghost skip**; worker **102 passed**. Native bridge/installer/
+  list and pure/fake-DOM ordering checks passed, as did installation against the
+  actual Ghost 6.67.0 filesystem. The earlier real-Ghost/browser/persistence staging
+  evidence remains separate; the optional live-Ghost test was not run in production.
+- **32 core origin/apex route/asset checks passed**, including anonymous 401 on both
+  new Ghost entry/state routes and the backend route, native Admin 403, retired
+  workspace 410 and unchanged public navigation. An authenticated nonexistent-ID
+  backend GET returned 404. Actual latest-issue eligibility was read in a separate
+  process with PostgreSQL `default_transaction_read_only=on`, explicitly checked;
+  internal CD and renderer reads both returned 200. No takeover POST was sent.
+- Actual week-44 Ghost draft **`6af0552f90eb4400016c46dc`** remained **automatic,
+  eligible and convertible**; the digest-table fingerprint was exact across the
+  read-only inspection. Its existing per-issue handoff has not been activated.
+- **10 app services running / eight health-checked services healthy / zero final
+  restart counters**; **48 other containers** retained exact IDs, configuration and
+  start times. Shared native gateway **PID 2056712**, executable and process-start
+  identity remained exact. No native plugin, gateway, Caddy, tunnel or Cloudflare
+  operation was performed.
+- Monitoring overview still returns **503 on both origin and apex**, consistent
+  with the separately recorded `SehaRadar-qx52` timeout. Monitoring implementation
+  is unchanged; freshness and whole-system recovery are **not** claimed.
+
+Admin asset version is **`b34ebccbcae9`**. Installed `/opt`, installed Admin and
+origin/apex response hashes all match:
+
+| Asset | SHA-256 |
+| --- | --- |
+| `epinews-weekly-v1.js` | `2bb2b8f396d7fc7e62bc40f8662990ac76f844e22182c2e8408cd127f5fc6a2b` |
+| `epinews-weekly-v1.css` | `8418eb8f68ca69843d02be77274b9a76890d6f293b5d84db3e00f4c3aa77fe40` |
+| `weekly-article-order-v1.js` | `e0e2416f89b04001d4ae3d867cb1615cf60ac9ee661e49cca98ba1841ae681e5` |
+
+### Data-retaining rollback and limits
+
+After inspecting current state, the scoped code rollback is:
+`sudo python3 /srv/backups/epinews-weekly-editor-7wox-20261108/rollout.py rollback`.
+It restores only the three prior service definitions and prior persistent startup
+script, preserves unrelated later overlay sections and retains all current data.
+Changed service definitions/startup scripts cause refusal pending manual review.
+
+**Never restore old automatic writers after manual takeover.** This rollback
+refuses if *any* `selection_inputs.weekly_editor` marker exists, checks again after
+stopping writers, and leaves them held if a handoff raced the first check. It then
+requires a reviewed rollback retaining both freeze guards or explicit operator
+recovery; do not clear the marker. Both refusal paths were exercised with simulated
+DB/Compose calls, without real writes. Actual code rollback and database restore
+were not executed.
+
+Evidence includes `deploy.resumed.log`, `verification.json`, `routes.after.json`,
+`assets.after.json`, held table/content fingerprints, source state/diff/archive,
+private container/Compose snapshots and `SHA256SUMS`. Save and close native Ghost
+edits before reloading Admin to pick up the content-versioned controls. Full-suite,
+production browser/staff-session interaction, conversion, publication, print export,
+Telegram and provider tests were not run; existing staging limits remain applicable.
+
+## Weekly model timeout — deployed/recovered, 2026-11-08 (`SehaRadar-jyt8`)
+
+User authorized deployment after the `qdg3` staging checks below. Independent live
+backend `221451d7298d…` (managed-draft acceptance) and worker `8fd277036041…`
+(country handling) both had exact pre-fix digest `95c308319773…`. Separate surgical
+images change only `/app/newsletter/digest.py`; inherited image configuration and
+all other package files are exact. Backend `f40019450bdf…` and worker `4992c8c1afef…`
+each passed 21 offline checks and all 76 focused checks with disposable PostgreSQL.
+An initial COPY-mode permission problem was caught before rollout; final recipes
+explicitly set file mode 0644 and restore the original image user.
+
+Backup, retained separate base-image archive, persistent recipes and data-retaining
+rollback: `/srv/backups/epinews-weekly-timeout-jyt8-20261108/`. Rollback changes only
+backend/worker definitions, preserves later unrelated overlay changes, and retains
+current databases, Ghost content, selections, print versions and receipts. It must
+not be used as an editorial data restore. All nine deployed overlays remain required.
+
+The first rollout command exceeded its 120-second SSH command budget while waiting
+for worker shutdown. Fresh inspection confirmed the remote process had exited,
+backend stopped cleanly, worker exited 137 after its stop allowance, and no new
+snapshot/dump/configuration evidence existed yet. The still-old-image, pre-mutation
+rollout resumed only after this state check, without a command timeout. No job claim,
+attempt, uncertainty marker or queue entry was manually reset.
+
+Only backend/worker were recreated. All nine overlays remain required; the ninth
+persists the separate `:weekly-timeout-jyt8` images and recipes. Environment values,
+commands, users, health checks and mounts are unchanged. Initial verification was
+over-strict about environment/mount list ordering; fresh comparison confirmed
+semantic equality and read-only finalization recorded **51 other running containers**
+with exact IDs/configuration/start times. No service recreation was replayed for
+that verification correction. Ten app services run, eight health-checked services
+are healthy, and all ten report zero restarts.
+
+Before worker resumption, all rows in `newsletter_digests` (4),
+`newsletter_print_editions` (2) and `newsletter_print_versions` (8) had exact
+fingerprints across backend recreation. The PostgreSQL custom dump is
+1,140,222,327 bytes, with TOC validation and full archive decoding; separate rollback
+images total 123,205,411 compressed bytes. `SHA256SUMS` records 17 backup/payload
+checksums. This is an independent online PostgreSQL snapshot, **not a coherent
+PostgreSQL/MySQL/Ghost-content editorial restore point**. No database restore was run.
+
+**20 core origin/apex route checks and four internal CD/renderer reads passed**;
+both running services have digest SHA-256 `48e81e511153daea82fbfb474f664e9de0718d3ad1eb958aa0bef54695f3b3bd`.
+Anonymous Ghost Admin denial is 403, not the initial harness's assumed 401.
+Monitoring overview returns 503 on origin/apex: direct diagnosis found a 5-second
+`QueryCanceled` (`57014`) in `_coverage`'s latest-gap query (`monitoring.py:211`).
+The unchanged retained backend reproduces the same failure against the current DB;
+the actual onset and any cold-cache/backup contribution are unisolated. This is
+tracked separately as `SehaRadar-qx52`; no monitoring query/index/timeout was changed.
+Do not claim whole-system health.
+
+The first scoped recovery of existing digest 206 kept its frozen 32-article selection
+but received model output rejected by existing newsletter validation, before any
+Ghost draft creation (gateway HTTP 200, 85 seconds). One additional controlled
+diagnostic attempt received HTTP 200 after **115.0 seconds**, one completed choice
+and 4,104 content characters, passed the unchanged validator and created exactly
+one Ghost **draft** `6af0552f90eb4400016c46dc`. Saved attempts progressed 14 → 15 → 16;
+no automatic retry behavior, validation rule, attempt count or selection was reset.
+The diagnostic wrapper was process-local, not installed application code, and logged
+only response shape/timing plus sanitized validation locations/types, never raw
+model output, prompt or credentials.
+
+At **13:55:43 Riyadh**, week 44/digest 206 is delivered to Ghost as a draft with all
+32 articles. Its original selection hash remains
+`bbbefd11749c092f98a5a8666975c286c27ac6447695d360be5bc29f6c39b987`;
+integration identity, all three prior issue rows and both print tables are unchanged.
+Final reads confirmed one matching Ghost identity, draft status and anonymous 404
+on both origin/apex article URLs. All 51 unaffected container identities/configuration/
+start times remained exact after recovery. `recovery.final.json`,
+`recovery.diagnostic.log`, `deployed.json`, `routes.after.json` and
+`services.after.json` retain the evidence under the private backup directory.
+
+Data-retaining rollback, after checking current state:
+`sudo python3 /srv/backups/epinews-weekly-timeout-jyt8-20261108/rollback.py`.
+It restores only the prior backend/worker code and recipes, retaining the recovered
+draft and current data. The full suite and browser layout were not rerun; the
+previous staging publication/date failures remain separate. No commit, push,
+publication, print preparation/export, Telegram test or Cloudflare change was made.
+
+## Weekly model timeout — source/staging, not deployed, 2026-11-08 (`SehaRadar-qdg3`)
+
+Read-only production inspection found week 44/digest 206 with 32 frozen selected
+articles and 12 generation failures before any Ghost draft creation. Ten failures
+matched gateway HTTP 499 responses after roughly 89 seconds, consistent with the
+worker's 90-second read timeout. Two matched gateway HTTP 200 responses but still
+failed client-side; their underlying transport errors were not retained.
+
+`digest.generate_digest` now uses a 300-second read-inactivity timeout and 30-second
+connect/write/pool timeouts. It logs exception category, HTTP status when available
+and elapsed milliseconds, and retains category/status in the saved error. No raw
+exception, endpoint, credential, prompt or response body is added to diagnostics.
+Article-generation settings, frozen selection, attempt accounting and Ghost
+identity/reconciliation behavior are unchanged; no provider retry was added.
+
+The built backend image passed 76 focused digest/editorial/preference checks with
+disposable PostgreSQL. The timeout regression also fails against the unchanged
+baseline image. A real HTTP 503 was retained, then a 95.1-second synthetic provider
+response completed using the same frozen selection and created exactly one real
+Ghost draft; replay did not regenerate or duplicate it. After recreating PostgreSQL,
+MySQL and Ghost, read-only verification confirmed exact fingerprints for all rows
+in the harness schema, unchanged issue content and the same unique draft identity.
+The new harness is `tests/newsletter/check_weekly_timeout_real.py` (`run`/`verify`).
+Retained evidence uses fresh `epinews-smoke-qdg3-20261108_*` volumes; its dedicated
+Compose recipe is in the local approved temporary directory as `qdg3.compose.yml`.
+Built backend config digest: `e562ff0564edca97617fe577f5412e551f23a2aee9147360b26cb516382cbe5f`.
+
+An additional 93-test publication run had three failure assertions across two
+existing date/freshness methods and two skips. Both failing methods reproduced
+the same three assertions on the unchanged `epinews-smoke-backend:afpj` image;
+they were not changed as part of this fix. The full suite, browser checks and live
+provider recovery were not run. Staging services were stopped with volumes retained;
+the normal Mac stack and existing smoke worker remain stopped/Created. No production
+write, live-model call, commit, push or rollout has been performed for this fix.
+
 ## Managed-draft acceptance — rollout in progress, 2026-11-07 (`SehaRadar-xmfz`)
 
 User authorized commit, push and deployment of source **`da15ec5`**, following the

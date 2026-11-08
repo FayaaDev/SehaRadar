@@ -29,6 +29,59 @@ REAL_CLIENT = httpx.Client
 
 
 class CalendarTests(unittest.TestCase):
+    def test_weekly_model_timeout_and_redirects_without_retry(self):
+        calls = []
+
+        def respond(request):
+            calls.append(request)
+            return httpx.Response(307, headers={"Location": "https://redirect-secret.test/"})
+
+        with patch.dict(os.environ, {"LLM_BASE_URL": "https://model.test/v1", "LLM_API_KEY": "fixture",
+                                     "LLM_MODEL": "fixture"}), patch("newsletter.digest.httpx.Client",
+                side_effect=lambda **kwargs: REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)):
+            with self.assertRaises(ServiceError):
+                digest.generate_digest([{"id": 1, "topic": "صحة", "headline": "خبر", "body": "نص"}], dictionaries={})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].extensions["timeout"], {"connect": 30, "read": 300, "write": 30, "pool": 30})
+
+    def test_weekly_model_failures_report_only_safe_metadata(self):
+        secrets = ("endpoint-secret", "key-secret", "body-secret", "prompt-secret", "exception-secret")
+        for category, status in (("ReadTimeout", None), ("ConnectError", None), ("RemoteProtocolError", None),
+                                 ("InvalidURL", None), ("HTTPStatusError", 429), ("HTTPStatusError", 503)):
+            calls = []
+
+            def respond(request):
+                calls.append(request)
+                if status:
+                    if status == 503:
+                        raise httpx.HTTPStatusError("exception-secret body-secret", request=request,
+                            response=httpx.Response(status, text="body-secret", request=request))
+                    return httpx.Response(status, text="body-secret")
+                if category == "InvalidURL":
+                    raise httpx.InvalidURL("exception-secret")
+                raise getattr(httpx, category)("exception-secret " + str(request.url) + " body-secret", request=request)
+
+            with self.subTest(category=category, status=status), patch.dict(os.environ, {
+                    "LLM_BASE_URL": "https://endpoint-secret.test/v1", "LLM_API_KEY": "key-secret",
+                    "LLM_MODEL": "fixture"}), patch("newsletter.digest.httpx.Client",
+                    side_effect=lambda **kwargs: REAL_CLIENT(transport=httpx.MockTransport(respond), **kwargs)), \
+                    self.assertLogs(level="WARNING") as logs:
+                with self.assertRaises(ServiceError) as raised:
+                    digest.generate_digest([{"id": 1, "topic": "صحة", "headline": "خبر", "body": "prompt-secret"}], dictionaries={})
+            self.assertEqual(len(calls), 1)
+            error = str(raised.exception)
+            self.assertTrue(error.startswith("Model request failed"))
+            self.assertIn(category, error)
+            self.assertIn(category, "\n".join(logs.output))
+            if status:
+                self.assertIn(str(status), error)
+                self.assertIn(str(status), "\n".join(logs.output))
+            self.assertRegex("\n".join(logs.output), r"elapsed_ms=\d+")
+            for record in logs.records:
+                self.assertIsNone(record.exc_info)
+            for secret in secrets:
+                self.assertNotIn(secret, error + "\n".join(logs.output))
+
     def test_current_ghost_html_and_canonical_url_are_bounded(self):
         post = {"title": "عنوان محرر", "html": "<p>37 <strong>حالة</strong> &amp; متابعة</p>"
                 "<script>999</script><style>888</style><template><p>777</p></template>"

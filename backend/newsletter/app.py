@@ -24,7 +24,7 @@ from newsletter.digest import WEEKDAYS, build_digest, epi_system, newsroom_timez
 from newsletter.publication import configuration_error, enabled, release_assessment_holds
 from newsletter.screening import embedding_configuration, relevance_configuration
 from newsletter.social import social_error, targets
-from newsletter import assessment, draft_actions, editorial_memory, source_assessment
+from newsletter import assessment, draft_actions, editorial_memory, source_assessment, weekly_editor
 from newsletter.preferences import preference_tier
 from newsletter.feedback import current_feedback, write_feedback
 from newsletter.telegram_feedback import router as telegram_router
@@ -795,6 +795,7 @@ def job_events(job_id: int):
 
 
 api.include_router(physical.staff_router, dependencies=[Depends(require_feedback_token)])
+api.include_router(weekly_editor.router, dependencies=[Depends(require_feedback_token)])
 app.include_router(api)
 app.include_router(physical.public_router)
 app.include_router(telegram_router)
