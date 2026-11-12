@@ -183,10 +183,13 @@ def verify(state):
             events = db.execute('SELECT event,detail FROM newsletter_events WHERE job_id=%s', (item['job_id'],)).fetchall()
         assert job['attempts'] == 1 and job['raw_content'] == EVIDENCE
         assert job['claim_token'] is None and job['lease_until'] is None
-        if name == 'boundary':
+        if name in ('boundary', 'missing'):
             generation.assert_called_once()
             classifier.assert_called_once()
             assert job['status'] == 'complete' and story is not None
+            if name == 'missing':
+                assert job['source_published_at'] == today
+                continue
             item['story_id'] = story['id']
             save(state)
             assert row(story['id'])['ghost_status'] == 'draft'
@@ -199,7 +202,7 @@ def verify(state):
             assert not any(e['event'] == 'llm_started' for e in events)
             assert any(e['detail'] == 'source_freshness' for e in events)
 
-    for name in ('old', 'missing', 'future'):
+    for name in ('old', 'future'):
         item = fixture(state, 'queued_' + name, dates[name], queued=True)
         with patch.object(publication, 'request', side_effect=readonly_request), \
                 patch.object(publication, 'check_relevance', side_effect=AssertionError('Freshness must precede classifier')):
@@ -209,6 +212,14 @@ def verify(state):
         assert current['ghost_id'] is None and not current['mutation_pending']
         assert current['sent_revision'] is None and current['delivered_at'] is None
         assert not posts(item['story_id'])
+
+    missing = fixture(state, 'queued_missing', None, queued=True)
+    qualify(missing['story_id'])
+    delivered = deliver(missing['story_id'])
+    assert delivered['published_at'].startswith(today.isoformat())
+    with connect() as db:
+        assert db.execute('SELECT source_published_at FROM newsletter_jobs WHERE id=%s',
+                          (missing['job_id'],)).fetchone()['source_published_at'] == today
 
     lost = fixture(state, 'lost_ack', today, queued=True)
     qualify(lost['story_id'])

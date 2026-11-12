@@ -919,22 +919,23 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
                                         (story["job_id"],)).fetchone()["captured_at"], captured)
 
-    def test_legacy_publication_labels_capture_timestamp_fallback(self):
+    def test_legacy_publication_missing_date_defaults_to_today(self):
         self.activate()
         story = self.generate()
         with connect() as db:
             db.execute("UPDATE newsletter_jobs SET source_published_at=NULL WHERE id=%s", (story["job_id"],))
             captured = db.execute("SELECT captured_at FROM newsletter_jobs WHERE id=%s",
                                   (story["job_id"],)).fetchone()["captured_at"]
-        # Historical rendering remains readable, but missing dates cannot create new posts.
+        # Historical rendering remains readable before the delivery path persists today's date.
         from newsletter.publication import render
         content = render({**story, "source_title": "Source", "source_url": "https://source.test/",
                           "captured_at": captured})
         self.assertIn(f'وقت الالتقاط: <time datetime="{captured.isoformat()}">{captured.isoformat()}</time>', content)
         self.assertTrue(process_publication())
-        self.assertIsNone(self.remote)
-        self.assertEqual(self.row(story)["status"], "blocked")
-        self.assertIn("missing article publication date", self.row(story)["error"])
+        self.assertEqual(self.row(story)["status"], "published")
+        self.assertEqual(self.remote["published_at"], local_today().isoformat() + "T00:00:00.000Z")
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT source_published_at FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()["source_published_at"], local_today())
 
     def test_queued_delivery_freshness_blocks_without_losing_snapshots_or_identity(self):
         self.activate()
@@ -942,7 +943,7 @@ class PublicationTests(unittest.TestCase):
         with patch("newsletter.digest.local_today", return_value=today), patch.dict(os.environ, {
                 "SOURCE_MAX_AGE_DAYS": "7", "EPINEWS_GHOST_ONLY": "true", "ASSESSMENT_ENABLED": "true",
                 "TYPESAFE_MODEL": assessment.DEFAULT_MODEL}):
-            for age, reason in ((0, None), (7, None), (8, "stale"), (None, "missing"), (-1, "future")):
+            for age, reason in ((0, None), (7, None), (8, "stale"), (None, None), (-1, "future")):
                 with self.subTest(age=age):
                     story = self.assessed_draft()
                     with connect() as db:
@@ -970,7 +971,11 @@ class PublicationTests(unittest.TestCase):
                     else:
                         self.assertEqual(after["status"], "published")
                     with connect() as db:
-                        self.assertEqual(db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone(), job)
+                        saved_job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (story["job_id"],)).fetchone()
+                        self.assertEqual(saved_job["source_published_at"], today if age is None else job["source_published_at"])
+                        for key, value in job.items():
+                            if key != "source_published_at":
+                                self.assertEqual(saved_job[key], value)
                         self.assertEqual(db.execute("SELECT * FROM newsletter_stories WHERE id=%s", (story["id"],)).fetchone(), story)
                     self.remote = None
 

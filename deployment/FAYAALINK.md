@@ -1,5 +1,20 @@
 # EpiNews on FayaaLink
 
+## Missing source-date fallback — deployed 2026-10-17
+
+Automatic article captures with no extracted publication date now persist the
+current Riyadh calendar date and continue through the normal health, generation,
+Jev and Ghost-draft gates. Explicit stale and future dates retain their existing
+behavior; Telegram fast-track remains exempt. Coordinated backup:
+`/srv/backups/epinews-missing-source-date-20261017-202631`.
+
+The isolated built-image suite passed 474 tests with three expected skips. Only
+backend/worker source changed; the production backend and worker were rebuilt,
+then the worker was restored. Scoped production job `927` saved `2026-10-17`
+instead of failing freshness, but both normal health-screening attempts failed
+because the classifier was unavailable; no story, Jev assessment or Ghost draft
+was created. It is retired under the independent two-attempt classifier budget.
+
 ## Telegram fast-track — deployed 2026-10-17
 
 User authorized pushing and deploying existing merged commit

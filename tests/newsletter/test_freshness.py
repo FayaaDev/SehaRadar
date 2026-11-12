@@ -1,4 +1,4 @@
-"""Calendar-day freshness; no capture/discovery timestamp fallback."""
+"""Calendar-day freshness; missing dates use the newsroom calendar date."""
 import os
 import unittest
 from datetime import date, datetime, timezone
@@ -12,8 +12,9 @@ class FreshnessTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch("newsletter.digest.local_today", return_value=date(2026, 10, 16)):
             self.assertEqual(source_max_age_days(), 7)
             for day in (date(2026, 10, 16), date(2026, 10, 10), date(2026, 10, 9)):
-                self.assertIsNone(require_fresh_source(day))
-            for day, reason in ((date(2026, 10, 8), "stale"), (None, "missing"), (date(2026, 10, 17), "future")):
+                self.assertEqual(require_fresh_source(day), day)
+            self.assertEqual(require_fresh_source(None), date(2026, 10, 16))
+            for day, reason in ((date(2026, 10, 8), "stale"), (date(2026, 10, 17), "future")):
                 with self.subTest(day=day), self.assertRaises(SourceFreshnessError) as error:
                     require_fresh_source(day)
                 self.assertEqual(error.exception.reason, reason)

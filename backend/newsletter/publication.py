@@ -419,7 +419,11 @@ def process_publication(story_id=None):
                     return True
                 job = db.execute("SELECT * FROM newsletter_jobs WHERE id=%s", (row["job_id"],)).fetchone()
                 if not fast_track:
-                    require_fresh_source(job["source_published_at"])
+                    published = require_fresh_source(job["source_published_at"])
+                    if job["source_published_at"] is None:
+                        db.execute("UPDATE newsletter_jobs SET source_published_at=%s WHERE id=%s AND source_published_at IS NULL",
+                                   (published, job["id"]))
+                        job["source_published_at"] = published
                 relevance = relevance_configuration() if not fast_track else None
                 if not fast_track and relevance is None:
                     raise ServiceError("Health classifier disabled; delivery held for retry")
