@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "medical-blood-pressure",
+      "kind": "medical",
+      "body": "قد يرتفع ضغط الدم من دون أعراض واضحة، ولا يكشفه الشعور بالعافية وحده. يساعد قياسه وتقييمه لدى مختص على اكتشاف الارتفاع مبكرًا والحد من مضاعفاته على القلب والدماغ والكلى.",
+      "source_title": "منظمة الصحة العالمية: ارتفاع ضغط الدم",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/hypertension"
+    },
+    {
+      "id": "medical-antimicrobial-resistance",
+      "kind": "medical",
+      "body": "تحدث مقاومة مضادات الميكروبات عندما لا تعود الميكروبات تستجيب للأدوية التي تعالجها. ويسرّع الإفراط في استخدام هذه الأدوية وسوء استعمالها انتشار المقاومة، فتغدو بعض العدوى أصعب علاجًا.",
+      "source_title": "منظمة الصحة العالمية: مقاومة مضادات الميكروبات",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/antimicrobial-resistance"
+    },
+    {
+      "id": "medical-dietary-fibre",
+      "kind": "medical",
+      "body": "الحبوب الكاملة والخضراوات والفواكه والبقول مصادر للألياف الغذائية. وتوصي منظمة الصحة العالمية من تجاوزوا سن العاشرة بتناول 25 غرامًا على الأقل من الألياف الطبيعية يوميًا ضمن غذاء متنوع.",
+      "source_title": "منظمة الصحة العالمية: النظام الغذائي الصحي",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/healthy-diet"
+    },
+    {
+      "id": "medical-every-movement-counts",
+      "kind": "medical",
+      "body": "لا يقتصر النشاط البدني على الرياضة المنظمة؛ فالمشي والتنقل النشط والأعمال المنزلية كلها حركة مفيدة. أي قدر من النشاط أفضل من انعدامه، وتقليل وقت الجلوس يدعم الصحة.",
+      "source_title": "منظمة الصحة العالمية: النشاط البدني",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity"
+    },
+    {
+      "id": "medical-type-two-diabetes",
+      "kind": "medical",
+      "body": "يمكن للغذاء الصحي والنشاط البدني المنتظم والحفاظ على وزن صحي وتجنب التبغ أن تساعد على الوقاية من السكري من النوع الثاني أو تأخير ظهوره. أما المصاب بالسكري فيحتاج أيضًا إلى المتابعة والعلاج المناسبين.",
+      "source_title": "منظمة الصحة العالمية: داء السكري",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/diabetes"
+    },
+    {
+      "id": "medical-tobacco-exposure",
+      "kind": "medical",
+      "body": "جميع أشكال التبغ ضارة، بما فيها الشيشة، ولا يوجد مستوى آمن للتعرض له. ولا يقتصر الضرر على المستخدم؛ فاستنشاق دخان الآخرين يعرّض غير المدخنين أيضًا لأمراض خطيرة.",
+      "source_title": "منظمة الصحة العالمية: التبغ والنيكوتين",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/tobacco"
+    },
+    {
+      "id": "medical-tooth-decay",
+      "kind": "medical",
+      "body": "تحوّل اللويحة المتراكمة على الأسنان السكريات إلى أحماض تتلف السن مع الوقت. ويرتبط التسوس بكثرة السكريات وقلة التعرض للفلورايد وعدم إزالة اللويحة بالتفريش؛ ويمكن الوقاية من معظم أمراض الفم.",
+      "source_title": "منظمة الصحة العالمية: صحة الفم",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/oral-health"
+    },
+    {
+      "id": "medical-diarrhoea-dehydration",
+      "kind": "medical",
+      "body": "قد يفقد الجسم مع الإسهال الماء والأملاح الضرورية، ويكون الجفاف خطيرًا خصوصًا لدى الأطفال. تعوّض محاليل الإماهة الفموية هذه الخسائر، ويساعد الماء المأمون وغسل اليدين بالصابون على الوقاية من العدوى.",
+      "source_title": "منظمة الصحة العالمية: مرض الإسهال",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/diarrhoeal-disease"
+    },
+    {
+      "id": "seasonal-safe-heating",
+      "kind": "seasonal",
+      "body": "في الأجواء الباردة، لا تستخدم الفحم أو موقد الرحلات داخل المنزل. فقد يتراكم أول أكسيد الكربون، وهو غاز بلا لون أو رائحة قد يسبب الوفاة. افحص أجهزة التدفئة التي تعمل بالوقود لدى فني مؤهل سنويًا.",
+      "source_title": "المراكز الأمريكية لمكافحة الأمراض: الوقاية من التسمم بأول أكسيد الكربون",
+      "source_url": "https://www.cdc.gov/carbon-monoxide/about/index.html",
+      "months": [1, 2, 11, 12]
+    },
+    {
+      "id": "seasonal-respiratory-etiquette",
+      "kind": "seasonal",
+      "body": "للحد من انتقال الإنفلونزا، غطّ الفم والأنف عند السعال أو العطاس، وتخلص من المناديل واغسل يديك بانتظام. ابق في المنزل عند الشعور بالمرض وتجنب مخالطة الآخرين عن قرب.",
+      "source_title": "منظمة الصحة العالمية: الإنفلونزا الموسمية",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/influenza-(seasonal)",
+      "months": [1, 2, 10, 11, 12]
+    },
+    {
+      "id": "seasonal-dust-indoors",
+      "kind": "seasonal",
+      "body": "عند هبوب الغبار، تابع تنبيهات الطقس وأغلق الأبواب والنوافذ بإحكام. قلّل الخروج قدر الإمكان، خصوصًا إذا كنت مصابًا بالربو أو بمرض تنفسي، ونظّف الغبار المتراكم في المنزل.",
+      "source_title": "وزارة الصحة السعودية: الغبار",
+      "source_url": "https://www.moh.gov.sa/en/awarenessplateform/seasonalandfestivalhealth/pages/dust.aspx",
+      "months": [3, 4, 5, 6]
+    },
+    {
+      "id": "seasonal-asthma-readiness",
+      "kind": "seasonal",
+      "body": "إذا كنت مصابًا بالربو، احتفظ ببخاخ الطوارئ معك وتحقق من صلاحيته، خاصة عند توقع الغبار. التزم بخطة العلاج التي وصفها الطبيب، وناقشه قبل تعديلها، وتجنب التعرض للغبار قدر الإمكان.",
+      "source_title": "وزارة الصحة السعودية: الغبار",
+      "source_url": "https://www.moh.gov.sa/en/awarenessplateform/seasonalandfestivalhealth/pages/dust.aspx",
+      "months": [3, 4, 5, 6]
+    },
+    {
+      "id": "seasonal-heat-timing",
+      "kind": "seasonal",
+      "body": "في الأيام شديدة الحرارة، تجنب الخروج والمجهود الشاق في أشد ساعات النهار حرًا. اختر الظل ومكانًا باردًا للاستراحة، وتابع التحذيرات الرسمية من الحر.",
+      "source_title": "منظمة الصحة العالمية: الحرارة والصحة",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
+      "months": [5, 6, 7, 8, 9]
+    },
+    {
+      "id": "seasonal-heat-hydration",
+      "kind": "seasonal",
+      "body": "في الحر، اشرب الماء بانتظام وارتد ملابس خفيفة وفضفاضة، واستعن بدش بارد أو قطعة قماش مبللة لتبريد الجسم. وإذا أوصى طبيبك بتقييد السوائل، فاسأله عن الكمية المناسبة لك.",
+      "source_title": "منظمة الصحة العالمية: الحرارة والصحة",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
+      "months": [5, 6, 7, 8, 9]
+    },
+    {
+      "id": "seasonal-children-parked-cars",
+      "kind": "seasonal",
+      "body": "لا تترك طفلًا داخل سيارة متوقفة ولو لوقت قصير؛ فقد ترتفع حرارتها سريعًا إلى مستوى خطر. وفي الأيام الحارة، أبعد الأطفال عن الشمس في ساعات الذروة واختر الظل أو مكانًا داخليًا باردًا.",
+      "source_title": "منظمة الصحة العالمية: الحرارة والصحة",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health",
+      "months": [5, 6, 7, 8, 9]
+    },
+    {
+      "id": "seasonal-food-chilling",
+      "kind": "seasonal",
+      "body": "في النزهات والأيام الحارة، برّد الطعام سريع التلف خلال ساعتين، أو خلال ساعة إذا تجاوزت حرارة الجو نحو 32 درجة مئوية. لا تتركه في السيارة الحارة، واحفظ البقايا في أوعية صغيرة ضحلة لتبرد أسرع.",
+      "source_title": "المراكز الأمريكية لمكافحة الأمراض: الوقاية من التسمم الغذائي",
+      "source_url": "https://www.cdc.gov/food-safety/prevention/index.html",
+      "months": [4, 5, 6, 7, 8, 9]
+    },
+    {
+      "id": "seasonal-picnic-food-separation",
+      "kind": "seasonal",
+      "body": "عند إعداد طعام الرحلات، افصل اللحوم والدواجن النيئة عن الطعام الجاهز للأكل، واستخدم ألواح تقطيع منفصلة. اغسل اليدين والأدوات والأسطح بعد التحضير، ولا تعتمد على لون اللحم وحده للحكم على نضجه.",
+      "source_title": "المراكز الأمريكية لمكافحة الأمراض: الوقاية من التسمم الغذائي",
+      "source_url": "https://www.cdc.gov/food-safety/prevention/index.html",
+      "months": [1, 2, 3, 10, 11, 12]
+    },
+    {
+      "id": "seasonal-school-hand-hygiene",
+      "kind": "seasonal",
+      "body": "في المدرسة والتجمعات، شجّع الأطفال على غسل اليدين وتجفيفهما بانتظام، وتغطية الفم والأنف عند السعال أو العطاس. وتجنب لمس العينين والأنف والفم بيدين غير نظيفتين يساعد على الحد من انتقال الإنفلونزا.",
+      "source_title": "منظمة الصحة العالمية: الإنفلونزا الموسمية",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/influenza-(seasonal)",
+      "months": [1, 2, 3, 8, 9, 10, 11, 12]
+    },
+    {
+      "id": "seasonal-influenza-vaccination",
+      "kind": "seasonal",
+      "body": "تقل الحماية التي يوفرها لقاح الإنفلونزا مع مرور الوقت، لذلك يُوصى بالتطعيم سنويًا. وتزداد أهميته للحامل وكبار السن والمصابين بأمراض مزمنة؛ اسأل مقدم الرعاية عن اللقاح المناسب لك.",
+      "source_title": "منظمة الصحة العالمية: الإنفلونزا الموسمية",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/influenza-(seasonal)",
+      "months": [9, 10, 11, 12, 1, 2]
+    },
+    {
+      "id": "seasonal-cool-weather-movement",
+      "kind": "seasonal",
+      "body": "استفد من اعتدال الجو لإضافة المشي إلى يومك، أو اختر نشاطًا مناسبًا داخل المنزل. الحركة اليومية مفيدة ولو كانت قليلة، وتقليل الجلوس الطويل خطوة تدعم الصحة في كل فصل.",
+      "source_title": "منظمة الصحة العالمية: النشاط البدني",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity",
+      "months": [1, 2, 3, 4, 10, 11, 12]
+    },
+    {
+      "id": "history-koch-tuberculosis-1882",
+      "kind": "history",
+      "body": "في 24 مارس 1882، أعلن روبرت كوخ اكتشاف البكتيريا المسببة للسل، مما فتح الطريق لتشخيص المرض وعلاجه. ويوافق هذا التاريخ اليوم العالمي للسل.",
+      "source_title": "منظمة الصحة العالمية: اليوم العالمي للسل",
+      "source_url": "https://www.who.int/campaigns/world-tb-day",
+      "event_date": "1882-03-24"
+    },
+    {
+      "id": "history-who-constitution-signed-1946",
+      "kind": "history",
+      "body": "في 22 يوليو 1946، وقّع ممثلو 61 دولة دستور منظمة الصحة العالمية في نيويورك. مهّد هذا الاتفاق لإنشاء منظمة دولية متخصصة في الصحة، قبل دخول دستورها حيز النفاذ عام 1948.",
+      "source_title": "منظمة الصحة العالمية: تاريخ المنظمة",
+      "source_url": "https://www.who.int/about/history/",
+      "event_date": "1946-07-22"
+    },
+    {
+      "id": "history-who-founded-1948",
+      "kind": "history",
+      "body": "في 7 أبريل 1948، دخل دستور منظمة الصحة العالمية حيز النفاذ. وأصبح هذا التاريخ مناسبة سنوية للاحتفال بيوم الصحة العالمي والتذكير بأهمية التعاون الدولي لحماية الصحة.",
+      "source_title": "منظمة الصحة العالمية: تاريخ المنظمة",
+      "source_url": "https://www.who.int/about/history/",
+      "event_date": "1948-04-07"
+    },
+    {
+      "id": "history-salk-polio-vaccine-1955",
+      "kind": "history",
+      "body": "في 12 أبريل 1955، أُعلنت نتائج تجربة لقاح شلل الأطفال الذي طوّره جوناس سالك، ورُخّص اللقاح المعطّل في اليوم نفسه. مثّل ذلك خطوة مهمة في الوقاية من مرض قد يسبب شللًا دائمًا.",
+      "source_title": "منظمة الصحة العالمية: تاريخ التطعيم ضد شلل الأطفال",
+      "source_url": "https://www.who.int/news-room/spotlight/history-of-vaccination/history-of-polio-vaccination/",
+      "event_date": "1955-04-12"
+    },
+    {
+      "id": "history-smallpox-certification-1979",
+      "kind": "history",
+      "body": "في 9 ديسمبر 1979، أقرت لجنة عالمية استئصال الجدري بعد مراجعة الأدلة. ثم اعتمدت جمعية الصحة العالمية هذا الإنجاز رسميًا عام 1980، تتويجًا لجهود التطعيم والترصد.",
+      "source_title": "منظمة الصحة العالمية: ذكرى استئصال الجدري",
+      "source_url": "https://www.who.int/news/item/08-05-2020-commemorating-smallpox-eradication-a-legacy-of-hope-for-covid-19-and-other-diseases",
+      "event_date": "1979-12-09"
+    },
+    {
+      "id": "history-smallpox-eradication-1980",
+      "kind": "history",
+      "body": "في 8 مايو 1980، أعلنت جمعية الصحة العالمية رسميًا تحرر العالم من الجدري. أنهى هذا الإعلان فصلًا طويلًا من مرض فتاك، وأظهر ما يمكن أن يحققه التعاون الدولي والتطعيم والترصد.",
+      "source_title": "منظمة الصحة العالمية: ذكرى استئصال الجدري",
+      "source_url": "https://www.who.int/news/item/08-05-2020-commemorating-smallpox-eradication-a-legacy-of-hope-for-covid-19-and-other-diseases",
+      "event_date": "1980-05-08"
+    },
+    {
+      "id": "history-ottawa-charter-1986",
+      "kind": "history",
+      "body": "في 21 نوفمبر 1986، قدّم المؤتمر الدولي الأول لتعزيز الصحة ميثاق أوتاوا. عرّف الميثاق تعزيز الصحة بأنه تمكين الناس من زيادة قدرتهم على التحكم في صحتهم وتحسينها، وربطه بظروف الحياة والعدالة الاجتماعية.",
+      "source_title": "منظمة الصحة العالمية: ميثاق أوتاوا لتعزيز الصحة",
+      "source_url": "https://www.who.int/teams/health-promotion/enhanced-wellbeing/first-global-conference",
+      "event_date": "1986-11-21"
+    },
+    {
+      "id": "history-tobacco-convention-2005",
+      "kind": "history",
+      "body": "في 27 فبراير 2005، دخلت اتفاقية منظمة الصحة العالمية الإطارية بشأن مكافحة التبغ حيز النفاذ. وهي أول معاهدة دولية جرى التفاوض عليها تحت رعاية المنظمة، استجابة لانتشار وباء التبغ عالميًا.",
+      "source_title": "منظمة الصحة العالمية: الاتفاقية الإطارية بشأن مكافحة التبغ",
+      "source_url": "https://fctc.who.int/convention",
+      "event_date": "2005-02-27"
+    }
+  ]
+}

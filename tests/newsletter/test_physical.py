@@ -328,6 +328,20 @@ class PhysicalPreparationTests(unittest.TestCase):
                          {"body": "Medical copy.", "source": "Saved source and External credit"})
         self.assertEqual(composition["knowledge"]["number"]["source"], "Saved source، https://external.test/number")
 
+    def test_curated_digital_sections_use_existing_print_parser_and_keep_editor_changes(self):
+        sections = {kind: {"id": kind, "body": "Curated copy " + kind, "source_title": "Curated source",
+                           "source_url": "https://external.test/" + kind}
+                    for kind in ("medical", "seasonal", "history")}
+        issued = date(2026, 10, 11)
+        _, markup = digest.render_digest(self.stories, digest.DigestInput(intro="Opening", top_story_ids=[1]),
+                                         issued, digest.reporting_week(issued), knowledge=sections)
+        markup = markup.replace("Curated copy medical", "Human edited medical copy")
+        composition, _ = self.prepare(section="", native=markup)
+        for kind, item in sections.items():
+            self.assertEqual(composition["knowledge"][kind]["body"],
+                             "Human edited medical copy" if kind == "medical" else item["body"])
+            self.assertEqual(composition["knowledge"][kind]["source"], item["source_title"])
+
 
 class PhysicalTransportTests(unittest.TestCase):
     def setUp(self):

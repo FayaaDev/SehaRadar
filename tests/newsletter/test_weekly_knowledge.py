@@ -13,6 +13,111 @@ from newsletter import weekly_knowledge as knowledge
 from newsletter.services import ServiceError
 
 
+class CuratedKnowledgeTests(unittest.TestCase):
+    def setUp(self):
+        self.week = (2026, 40, date(2026, 10, 4), date(2026, 10, 10))
+        self.entries = [
+            self.entry("medical-a", "medical"), self.entry("medical-b", "medical"),
+            self.entry("autumn-a", "seasonal", months=[10]),
+            self.entry("autumn-b", "seasonal", months=[10]),
+            self.entry("winter", "seasonal", months=[1]),
+            self.entry("history", "history", event_date="1900-10-05"),
+        ]
+        self.catalog = {"version": 1, "entries": self.entries}
+
+    @staticmethod
+    def entry(identity, kind, **extra):
+        return {"id": identity, "kind": kind, "body": "Saved editorial copy " + identity,
+                "source_title": "Editorial source", "source_url": "https://who.int/" + identity, **extra}
+
+    def select(self, previous=None):
+        with patch.object(knowledge, "load_catalog", return_value=self.catalog):
+            return knowledge.select_curated(self.week, previous)
+
+    def test_loader_preserves_complete_catalog_and_rejects_invalid_entries(self):
+        with patch.object(knowledge.Path, "read_text", return_value=json.dumps(self.catalog)):
+            self.assertEqual(knowledge.load_catalog(), self.catalog)
+        invalid = [
+            {**self.entries[0], "id": ""},
+            {**self.entries[0], "body": " "},
+            {**self.entries[0], "body": "x" * 351},
+            {**self.entries[0], "source_url": "http://who.int/a"},
+            {**self.entries[0], "source_url": "https://user:secret@who.int/a"},
+            {**self.entries[0], "source_url": "https://"},
+            {**self.entries[0], "source_url": "https://who.int/\n"},
+            {**self.entries[0], "months": [10]},
+            {**self.entries[0], "kind": "unknown"},
+            *({**self.entries[2], "months": value} for value in ([], [0], [13], [True], [10, 10], "10")),
+            *({**self.entries[-1], "event_date": value}
+              for value in ("1900-02-29", "19001005", None)),
+        ]
+        catalogs = [{"version": True, "entries": []}, {"version": 2, "entries": []},
+                    {"version": 1, "entries": {}}, [], {"version": 1},
+                    {"version": 1, "entries": [self.entries[0], self.entries[0]]}]
+        catalogs.extend({"version": 1, "entries": [item]} for item in invalid)
+        for catalog in catalogs:
+            with self.subTest(catalog=catalog), patch.object(knowledge.Path, "read_text",
+                    return_value=json.dumps(catalog)), self.assertRaises(ServiceError):
+                knowledge.load_catalog()
+        for error in (OSError("private path"), UnicodeDecodeError("utf8", b"x", 0, 1, "bad")):
+            with patch.object(knowledge.Path, "read_text", side_effect=error), self.assertRaises(ServiceError):
+                knowledge.load_catalog()
+
+    def test_random_choice_never_repeats_until_current_pool_is_exhausted(self):
+        previous = None
+        with patch.object(knowledge.random, "choice", side_effect=lambda pool: pool[-1]) as choose:
+            first = self.select(previous)
+            second = self.select(first)
+            third = self.select(second)
+        self.assertEqual(first["sections"]["medical"]["id"], "medical-b")
+        self.assertEqual(second["sections"]["medical"]["id"], "medical-a")
+        self.assertEqual(third["sections"]["medical"]["id"], "medical-b")
+        self.assertNotEqual(first["sections"]["seasonal"]["id"], second["sections"]["seasonal"]["id"])
+        self.assertEqual(first["sections"]["history"], self.entries[-1])
+        self.assertEqual(len(choose.call_args_list[0].args[0]), 2)
+        self.assertEqual(len(choose.call_args_list[3].args[0]), 1)
+        self.assertEqual(first["rotation"]["medical"], ["medical-b"], "Selection must not mutate prior snapshots")
+
+    def test_seasonal_reset_preserves_other_seasons_and_catalog_changes_do_not_reset_history(self):
+        previous = {"rotation": {"seasonal": ["winter", "autumn-a", "autumn-b", "removed"]}}
+        first = self.select(previous)
+        self.assertIn("winter", first["rotation"]["seasonal"])
+        self.assertIn("removed", first["rotation"]["seasonal"])
+        self.assertEqual(len(set(first["rotation"]["seasonal"]) & {"autumn-a", "autumn-b"}), 1)
+        self.entries.append(self.entry("new", "seasonal", months=[10]))
+        with patch.object(knowledge.random, "choice", side_effect=lambda pool: pool[-1]):
+            second = self.select(first)
+        self.assertEqual(second["sections"]["seasonal"]["id"], "new")
+        self.entries[:] = [entry for entry in self.entries if entry["id"] not in ("new", "winter")]
+        third = self.select(second)
+        self.assertIn("new", third["rotation"]["seasonal"])
+        self.assertNotEqual(third["sections"]["seasonal"]["id"], first["sections"]["seasonal"]["id"])
+
+    def test_cross_year_week_uses_both_months_and_exact_prior_year_anniversaries(self):
+        self.week = (2026, 53, date(2026, 12, 27), date(2027, 1, 2))
+        self.entries[:] = [self.entry("december", "seasonal", months=[12]),
+                           self.entry("january", "seasonal", months=[1])]
+        for event, valid in (("1900-12-27", True), ("1900-01-02", True), ("2026-01-01", True),
+                             ("2026-12-27", False), ("2027-01-01", False), ("1900-01-03", False)):
+            self.entries[:] = self.entries[:2] + [self.entry("event", "history", event_date=event)]
+            with self.subTest(event=event), patch.object(knowledge.random, "choice",
+                    side_effect=lambda pool: pool[-1]) as choose:
+                selected = self.select()
+                self.assertEqual("history" in selected["sections"], valid)
+                self.assertEqual({item["id"] for item in choose.call_args_list[0].args[0]},
+                                 {"december", "january"})
+
+    def test_leap_anniversary_requires_actual_february_29_and_empty_pools_stay_empty(self):
+        self.entries[:] = [self.entry("leap", "history", event_date="2000-02-29")]
+        for year, valid in ((2026, False), (2028, True)):
+            self.week = (year, 9, date(year, 2, 25), date(year, 3, 3))
+            self.assertEqual("history" in self.select()["sections"], valid)
+        self.entries.clear()
+        selected = self.select({"rotation": {"medical": ["removed"]}})
+        self.assertEqual(selected["sections"], {})
+        self.assertEqual(selected["rotation"]["medical"], ["removed"])
+
+
 class WeeklyKnowledgeTests(unittest.TestCase):
     def setUp(self):
         self.week = (2026, 40, date(2026, 10, 4), date(2026, 10, 10))

@@ -500,6 +500,15 @@ class DigestTests(unittest.TestCase):
         initialize()
         self.issued = digest.local_today()
         self.week = digest.reporting_week(self.issued)
+        self.catalog = {"version": 1, "entries": [
+            {"id": kind, "kind": kind, "body": "Curated editorial copy: " + kind,
+             "source_title": "Curated source", "source_url": "https://who.int/" + kind,
+             **({"months": [self.week[2].month]} if kind == "seasonal" else {}),
+             **({"event_date": self.week[2].replace(year=2000).isoformat()} if kind == "history" else {})}
+            for kind in weekly_knowledge.KINDS]}
+        catalog_patch = patch.object(weekly_knowledge, "load_catalog", return_value=self.catalog)
+        catalog_patch.start()
+        self.addCleanup(catalog_patch.stop)
         inside = self.week[2] + timedelta(days=2)
         self.managed = {}
         self.stories = {
@@ -984,14 +993,20 @@ class DigestTests(unittest.TestCase):
         self.assertNotIn("نص تغير بعد الفشل", row["html"])
         self.assertEqual(self.posts(), 1)
 
-    def test_fresh_preparation_does_not_acquire_supporting_content(self):
+    def test_fresh_preparation_uses_curated_content_without_acquisition(self):
         with patch.object(weekly_knowledge, "prepare", side_effect=AssertionError("No acquisition")) as prepare, \
                 patch.object(weekly_knowledge, "model_json", side_effect=AssertionError("No discovery")) as provider, \
                 patch.object(weekly_knowledge, "render_page", side_effect=AssertionError("No fetch")) as fetch:
             row = digest.build_digest(self.issued)
         for mock in (prepare, provider, fetch):
             mock.assert_not_called()
-        self.assertNotIn("knowledge", row["selection_inputs"])
+        frozen = row["selection_inputs"]["knowledge"]
+        self.assertEqual(frozen["policy_version"], weekly_knowledge.CURATED_POLICY)
+        self.assertEqual(set(frozen["sections"]), set(weekly_knowledge.KINDS))
+        for kind, section in frozen["sections"].items():
+            self.assertIn(section["body"], row["html"])
+            self.assertIn(section["source_url"], row["html"])
+            self.assertEqual(frozen["rotation"][kind], [section["id"]])
         self.assertEqual((row["status"], row["story_count"], self.posts()), ("delivered", 2, 1))
 
     def test_saved_knowledge_is_preserved_but_not_used_on_failed_issue_retry(self):
@@ -1035,6 +1050,69 @@ class DigestTests(unittest.TestCase):
                     self.assertNotIn(section["body"], row["html"])
                     self.assertNotIn(section["source_url"], row["html"])
 
+    def test_curated_snapshot_commits_before_provider_and_survives_catalog_edits_on_retry(self):
+        self.mode = "model-failure"
+        with self.assertRaises(ServiceError):
+            digest.build_digest(self.issued)
+        frozen = self.frozen
+        self.assertEqual(frozen["knowledge"]["sections"]["medical"], self.catalog["entries"][0])
+        self.catalog["entries"][0] = {**self.catalog["entries"][0], "body": "Changed catalog copy"}
+        self.mode = "ok"
+        with patch.object(weekly_knowledge, "load_catalog", side_effect=AssertionError("Frozen catalog")), \
+                patch.object(digest, "select_curated", side_effect=AssertionError("No reselection")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["selection_inputs"], frozen)
+        self.assertIn(frozen["knowledge"]["sections"]["medical"]["body"], row["html"])
+        self.assertNotIn("Changed catalog copy", row["html"])
+
+    def test_rotation_is_reserved_by_failed_preparations_in_selection_order_not_week_order(self):
+        self.catalog["entries"] = [{**self.catalog["entries"][0], "id": "medical-" + str(i)}
+                                   for i in range(3)]
+        self.mode = "model-failure"
+        selected = []
+        with patch.object(weekly_knowledge.random, "choice", side_effect=lambda pool: pool[0]):
+            with self.assertRaises(ServiceError):
+                digest.build_digest(self.issued)
+            frozen_stories = self.frozen["stories"]
+            selected.append(self.frozen["knowledge"]["sections"]["medical"]["id"])
+            for delta in (-14, 7, -7):
+                with patch.object(digest, "stories_for", return_value=frozen_stories), \
+                        patch.object(digest, "generate_digest", side_effect=ServiceError("Provider unavailable")), \
+                        self.assertRaises(ServiceError):
+                    digest.build_digest(self.issued + timedelta(days=delta))
+                start = digest.reporting_week(self.issued + timedelta(days=delta))[2]
+                with connect() as db:
+                    inputs = db.execute("SELECT selection_inputs FROM newsletter_digests WHERE week_start=%s",
+                                        (start,)).fetchone()["selection_inputs"]
+                    if delta == -14:
+                        # Article refresh advances cutoff, but must not rewind supporting-content rotation.
+                        db.execute("""UPDATE newsletter_digests SET selection_inputs=jsonb_set(selection_inputs,
+                            '{cutoff}',to_jsonb('2099-01-01T00:00:00+00:00'::text)) WHERE week_start=%s""",
+                            (self.week[2],))
+                selected.append(inputs["knowledge"]["sections"]["medical"]["id"])
+        self.assertEqual(selected, ["medical-0", "medical-1", "medical-2", "medical-0"])
+        with connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM newsletter_digests").fetchone()["n"], 4)
+
+    def test_curated_selection_uses_existing_global_preparation_lock(self):
+        with connect() as other:
+            other.execute("SELECT pg_advisory_lock(710305)")
+            try:
+                with patch.object(digest, "select_curated") as select, \
+                        self.assertRaisesRegex(ServiceError, "already running"):
+                    digest.build_digest(self.issued)
+                select.assert_not_called()
+                self.assertEqual(other.execute("SELECT count(*) AS n FROM newsletter_digests").fetchone()["n"], 0)
+            finally:
+                other.execute("SELECT pg_advisory_unlock(710305)")
+
+    def test_curated_content_does_not_require_provider_configuration(self):
+        with patch.object(digest, "llm_configured", return_value=False), \
+                patch.object(digest, "generate_digest", side_effect=AssertionError("No provider")):
+            row = digest.build_digest(self.issued)
+        for item in row["selection_inputs"]["knowledge"]["sections"].values():
+            self.assertIn(item["body"], row["html"])
+
     def test_prepared_html_with_saved_knowledge_is_preserved_on_retry(self):
         self.mode = "model-failure"
         with self.assertRaises(ServiceError):
@@ -1059,6 +1137,7 @@ class DigestTests(unittest.TestCase):
         with self.assertRaises(ServiceError):
             digest.build_digest(self.issued)
         previous = dict(self.frozen)
+        previous.pop("knowledge")
         self.assertNotIn("knowledge", previous)
         with connect() as db:
             db.execute("UPDATE newsletter_digests SET selection_inputs=%s", (Jsonb(previous),))
@@ -1258,8 +1337,14 @@ class DigestTests(unittest.TestCase):
         original = digest.build_digest(self.issued)
         self.remote.update(url="https://news.test/weekly-issue/", title="Human issue title")
         self.remote["html"] = "<p>Human introduction</p>" + self.remote["html"] + "<p>Human advice</p>"
+        for kind, item in original["selection_inputs"]["knowledge"]["sections"].items():
+            self.remote["html"] = self.remote["html"].replace(item["body"], "Human supporting copy " + kind)
         self.approve_late()
-        updated = digest.build_digest(self.issued)
+        with patch.object(digest, "select_curated", side_effect=AssertionError("No refresh selection")):
+            updated = digest.build_digest(self.issued)
+        self.assertEqual(updated["selection_inputs"]["knowledge"], original["selection_inputs"]["knowledge"])
+        for kind in weekly_knowledge.KINDS:
+            self.assertIn("Human supporting copy " + kind, self.remote["html"])
         self.assertEqual((updated["story_count"], updated["revision"], self.posts(), self.puts()), (3, 2, 1, 1))
         self.assertEqual(updated["ghost_id"], original["ghost_id"])
         self.assertEqual(updated["integration_id"], original["integration_id"])

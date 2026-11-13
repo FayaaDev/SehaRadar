@@ -1,9 +1,9 @@
 """Weekly newsletter: complete edited articles for each completed epidemiological week.
 
 The model only selects and summarizes supplied stories; quoted figures and
-outbreak sum components must appear verbatim in their story. Sections that need verified outside knowledge
-(medical fact, seasonal advice, historical events) use separately captured evidence.
-Legacy and unconfigured preparations retain editor placeholders.
+outbreak sum components must appear verbatim in their story. New supporting sections
+(medical fact, seasonal advice, historical events) use frozen curated catalog entries.
+Legacy preparations and empty eligible pools retain editor placeholders.
 Ghost receives one draft per week; owned article sections refresh until first confirmed publication.
 
 Epidemiological weeks follow MMWR (US CDC: Sunday-Saturday, the default) or ISO 8601
@@ -38,6 +38,7 @@ from newsletter.monitoring_observations import observe
 from newsletter.preferences import preference_examples
 from newsletter.publication import GhostError, configuration, configuration_error, enabled, lookup, request, validate_image_url, validate_post
 from newsletter.services import ServiceError, llm_configured
+from newsletter.weekly_knowledge import CURATED_POLICY, select_curated
 
 NEWSLETTER_TAG = {"name": "النشرة الأسبوعية", "slug": "weekly-newsletter"}
 MAX_HIGHLIGHTS = 40
@@ -852,6 +853,13 @@ def build_digest(issued=None, *, system=None):
                                       "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff, use_memory=True,
                                            exclude_story_ids=[s["id"] for s in stories])}
+                            previous = db.execute("""SELECT selection_inputs->'knowledge' AS knowledge
+                                FROM newsletter_digests
+                                WHERE selection_inputs->'knowledge'->>'policy_version'=%s
+                                ORDER BY (selection_inputs->'knowledge'->>'selected_at')::timestamptz DESC,id DESC LIMIT 1""",
+                                (CURATED_POLICY,)).fetchone()
+                            inputs["knowledge"] = select_curated(week, previous["knowledge"] if previous else None)
+                            inputs["knowledge"]["selected_at"] = cutoff.isoformat()
                             db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
                                        (Jsonb(inputs), row["id"]))
                     # Commit frozen selection context before the provider boundary, including on failure.
@@ -866,13 +874,17 @@ def build_digest(issued=None, *, system=None):
                         inputs = {**inputs, "surveillance": snapshot}
                         db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
                                    (Jsonb(inputs), row["id"]))
+                    knowledge = inputs.get("knowledge") or {}
                     highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"],
                                                    inputs.get("editorial_dictionaries", {})) if llm_configured()
                                    else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
                                                     top_story_ids=[s["id"] for s in stories[:5]]))
                     title, body = render_digest(stories, highlights,
-                                                  frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system,
-                                                  surveillance_snapshot=snapshot)
+                                                 frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system,
+                                                 knowledge=knowledge.get("sections")
+                                                 if knowledge.get("policy_version") == CURATED_POLICY
+                                                 else None,
+                                                 surveillance_snapshot=snapshot)
                 except ServiceError as exc:
                     observe("weekly", stage, "expected" if empty else "failure", scope=scope, references=refs,
                             code="empty_week" if empty else stage)
