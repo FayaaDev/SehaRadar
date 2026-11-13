@@ -3,7 +3,10 @@
 from datetime import date, datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
+import random
 import re
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
@@ -14,7 +17,90 @@ from newsletter.services import ServiceError
 
 
 KINDS = ("medical", "seasonal", "history")
+CURATED_POLICY = "curated-weekly-v1"
+CATALOG_PATH = Path(__file__).with_name("weekly-content.json")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=900)]
+
+
+def load_catalog():
+    """Validate the local editorial catalog without fetching its citations."""
+    try:
+        catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        if (not isinstance(catalog, dict) or set(catalog) != {"version", "entries"}
+                or type(catalog["version"]) is not int or catalog["version"] != 1
+                or not isinstance(catalog["entries"], list)):
+            raise ValueError
+        ids = set()
+        for item in catalog["entries"]:
+            if not isinstance(item, dict) or item.get("kind") not in KINDS:
+                raise ValueError
+            kind = item["kind"]
+            fields = {"id", "kind", "body", "source_title", "source_url"}
+            if kind == "seasonal":
+                fields.add("months")
+            elif kind == "history":
+                fields.add("event_date")
+            if set(item) != fields:
+                raise ValueError
+            for key, limit in (("id", 120), ("body", 350), ("source_title", 300), ("source_url", 2048)):
+                value = item[key]
+                if not isinstance(value, str) or not value.strip() or len(value) > limit or value != value.strip():
+                    raise ValueError
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", item["id"]) or item["id"] in ids:
+                raise ValueError
+            ids.add(item["id"])
+            url = urlsplit(item["source_url"])
+            if (url.scheme != "https" or not url.hostname or url.username or url.password
+                    or any(char.isspace() or ord(char) < 32 for char in item["source_url"])):
+                raise ValueError
+            if kind == "seasonal":
+                months = item["months"]
+                if (not isinstance(months, list) or not months
+                        or any(type(month) is not int or not 1 <= month <= 12 for month in months)
+                        or len(months) != len(set(months))):
+                    raise ValueError
+            elif kind == "history":
+                if (not isinstance(item["event_date"], str)
+                        or date.fromisoformat(item["event_date"]).isoformat() != item["event_date"]):
+                    raise ValueError
+        return catalog
+    except (OSError, ValueError, TypeError, KeyError):
+        raise ServiceError("Weekly content catalog is invalid or unreadable; inspect weekly-content.json") from None
+
+
+def select_curated(week, previous=None):
+    """Reset only exhausted eligible pools; retain other seasons and removed IDs."""
+    catalog = load_catalog()
+    _, _, start, end = week
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    months = {day.month for day in days}
+    rotation = {}
+    sections = {}
+    for kind in KINDS:
+        eligible = []
+        for item in catalog["entries"]:
+            if item["kind"] != kind:
+                continue
+            if kind == "seasonal" and not months.intersection(item["months"]):
+                continue
+            if kind == "history":
+                event = date.fromisoformat(item["event_date"])
+                if not any(event.year < day.year and (event.month, event.day) == (day.month, day.day)
+                           for day in days):
+                    continue
+            eligible.append(item)
+        used = set((previous or {}).get("rotation", {}).get(kind, []))
+        available = [item for item in eligible if item["id"] not in used]
+        if eligible and not available:
+            used.difference_update(item["id"] for item in eligible)
+            available = eligible
+        if available:
+            chosen = random.choice(available)
+            sections[kind] = dict(chosen)
+            used.add(chosen["id"])
+        rotation[kind] = sorted(used)
+    return {"policy_version": CURATED_POLICY, "catalog_version": catalog["version"],
+            "sections": sections, "rotation": rotation}
 
 
 class Section(BaseModel):
