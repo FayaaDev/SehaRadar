@@ -1,4 +1,158 @@
-# EpiNews on FayaaLink
+# EpiNews production — Contabo and Fayaalink history
+
+## Weekly surveillance and curated supporting content — deployed on Contabo, 2026-11-13 (`SehaRadar-tqwo`)
+
+User authorized pulling PR #9 and deploying all merged application changes, with
+the earlier staging waiver carried forward. Application target is **`bd13538d315a0e2b6f81b0ddefdcfbe9b18a937d`**
+(PR #9 merged onto surveillance source `a88812f`). Verification completed at
+**2026-11-13T20:21:00Z**.
+
+### Current production target and exact scope
+
+**Production migrated earlier today:** use **`ssh contabo`**, hostname
+`vmi3751234`, source `/srv/apps/source/SehaRadar`, working directory
+`/srv/docker/epinews`, project `epinews`. Its current deployment is a **single,
+migration-flattened `docker-compose.yml`**, not the historical nine overlays.
+Public origin responses identify `x-migration-origin: contabo-vmi3751234`.
+Fayaalink is the held former origin; its migrated application writers and old
+Seha poller must not be restarted. Migration/cutover authority was verified from
+the retained `news-cutover-20261113` evidence and the actual running Contabo
+containers before proceeding.
+
+All current Contabo configuration outside four service image/build definitions
+is preserved: raw environment files, authentication, commands/users/health checks,
+named bind-backed database/content volumes, monitoring/editorial-memory binds,
+the internal physical network, and UI-only ingress membership. AiNews, Caddy,
+cloudflared and native Kanban were not recreated or reconfigured.
+
+Separate surgical candidates retain each actual live base:
+
+| Service | Exact retained base | Deployed image ID (`sha256:`) |
+| --- | --- | --- |
+| backend | `0f7400bcc27e32c4a4e33daabe9a28f95e9f07318d7b445664c9a249e58deebd` | `859037453884455db8c3c6c42416eee13ca2f6bad1a93196acbde5d6ce23f080` |
+| worker | `b4da4f9b7fb55088114b0935b22ec055cdb5f1e7d2b8b58d251f6acdef056a5b` | `39cd6a684a6c31cf0dff0a19f4e35c25e9930a39fba95ebffc4d12f49f3b5624` |
+| Ghost | `b5f5de9db06445100869fe97fb0a0bdc7d1dbc241cb0e8c39d0a2f7df8d8214c` | `a17ee3947bbc7671cfd32968233d31945f9a109e9755ce28e06637906bb6e9ba` |
+| physical renderer | `ca0b0345132f88ecf49b9e0a7ef3e08e176b1c1812807643f0b6a7015d6ce09b` | `b06bc617b9561ef4c1c0be75c064eaa66654dceee0db9acacccb710bf51b4d99` |
+
+Tags are `epinews-<service>:weekly-bd13538-tqwo`; retained bases use
+`:before-tqwo-bd13538`. Current Compose persists all four build recipes under
+the backup directory's `payload/`. Verify base tags against `bases.json` before
+rebuilding; archived IDs can be loaded and explicitly retagged if required.
+
+- Both application packages change **only** `digest.py`, `physical.py`,
+  `weekly_knowledge.py`, new `surveillance.py` and **`weekly-content.json`**.
+  Full before/candidate/running package manifests match these exact boundaries.
+  Both final images load the validated **28-entry catalog**; missing catalog data
+  is an error, not an empty-content fallback. Timeout/manual-handoff guards remain.
+- Backend acceptance/editor modules already matched the merged source and were
+  retained. Worker-specific HTTP/acceptance/monitoring differences remain intact;
+  the entire source package was not blindly copied over its older independent base.
+- Renderer replaces only `runtime.py` and `runtime-template.html` with v3 support.
+  Ghost replaces only `/opt/epinews-print-v1.js` and `/opt/print-bridge-v1.cjs`.
+  All four final image configurations exactly match their respective bases.
+- The actual persistent `single-theme.sh` still invokes print and weekly-editor
+  installers. Installed middleware, Admin references and served assets were checked.
+  Native print asset version is **`2be8e2a2eeaa`**. Persistent origin theme CSS changes
+  by exactly the five scoped surveillance-table rules; approved branding is retained.
+- Canonical source advanced by verified Git bundle/fast-forward from `da15ec5` to
+  `bd13538`, after archiving the exact dirty state and retaining a named Git stash.
+  The dirty timeout implementation is incorporated in the target. Contabo's
+  migration-specific **`deployment/sehastats.sh`** was restored byte-for-byte and
+  remains the sole intentional source modification: native statistics read the
+  fixed report file, not Docker/SSH/database credentials. **Do not blindly pop the
+  retained stash**, which also contains the old digest source.
+
+### Checks, coordinated backup and persistence
+
+Private backup/recipes/evidence:
+**`/srv/backups/epinews-weekly-bd13538-tqwo-20261113/`**.
+
+- Before the hold, a `READ ONLY` transaction plus Ghost GETs confirmed all **four
+  issued newsletters /128 saved article snapshots** contain the required
+  `id/headline/body/news_date/source_url` evidence. No missing history was discarded.
+  The diagnostic did not call `surveillance_inputs` or persist publication markers.
+- Final server candidates passed **216 backend tests: 215 passed/one optional
+  real-Ghost skip**, **166 applicable worker tests passed**, and **39 renderer
+  tests: 38 passed/one optional current-edition fixture skip**. Application checks
+  used a disposable isolated PostgreSQL instance; renderer checks were network-none.
+  Native print bridge, weekly installer/ordering and actual Ghost installer checks
+  passed. Four simulated rollback-refusal cases passed without production writes.
+  An initial renderer harness omitted a logo fixture; the complete corrected run
+  passed in 366.651s. A 120-second SSH test transport expired while server tests
+  continued; completion was checked without submitting duplicate application tests.
+- Parent exact merged-image verification separately passed **277 tests: 276 passed/
+  one optional real-Ghost skip**, including staff/Telegram acceptance. Parent's full
+  renderer repeat passed **39 tests: 38 passed/one optional skip** in 124.725s after
+  its first 120-second harness limit. These are scoped checks, not the full app suite.
+- Only Contabo's **dedicated** `seha-gateway.service` was stopped, not a shared
+  Fayaalink gateway. Its PID and process group were confirmed empty before snapshot.
+  It exited 1 on stop; no process survived. Worker/monitor exhausted their
+  120-second stop allowance (exit137); backend/Ghost/CD stopped cleanly. No claims,
+  outbound receipts, attempts or uncertain-write markers were reset.
+- All application writers were quiesced by **20:05:32Z**. PostgreSQL/MySQL/content,
+  native profile/voting SQLite and monitoring-spool backups were taken while held.
+  PostgreSQL custom dump **1,624,415,116 bytes** passed full decoding; MySQL dump
+  **6,018,146 bytes** completed. Ghost-content archive **409,559,315 bytes**,
+  native-profile archive **71,362,453 bytes**, spool archive **4,532,155 bytes**,
+  source archive **1,462,282,759 bytes** and rollback-image archive **934,813,173 bytes**
+  are retained with archive/integrity checks and `SHA256SUMS`. Kanban's separate
+  live SQLite snapshot is individually consistent; this is not a whole-server backup.
+- With backend, worker and native print/intake consumers held, **renderer v3 deployed
+  first**, then backend/Ghost. Before resuming worker/native intake, all **42 public
+  PostgreSQL tables**, all **99 MySQL checksums**, and **874 non-log Ghost files**
+  were exact except the one intentionally changed branding CSS file. The later
+  read checks added no Ghost files and preserved every other original file.
+- Both print editions/all **eight versions** remained exact, including **three
+  frozen v1/v2 HTML versions**. There were **zero saved print PDF artifacts**;
+  positive live PDF preservation/download was therefore not established. Actual
+  v1/v2 rendering and fresh v3 continuation/long-note PDFs passed offline.
+- Held and post-resume checks each passed **20 origin/apex routes**, exact Admin JS
+  and origin branding hashes (including the CSS URL actually referenced by the
+  page), native installation checks, renderer health and a **synthetic v3 `/html`**
+  app-to-renderer request without database writes. No live edition was prepared,
+  preview-frozen, approved, exported, taken over or published.
+- Worker/CD/monitor and the dedicated bot resumed at **20:20:24Z**. Final state:
+  **10 app services running /eight health checks healthy /zero restarts**;
+  native Seha gateway PID **520832**, connected, **six fresh successful announcement
+  GETs**; native Kanban retains PID **1138**. **Ten unrelated containers** retain
+  exact IDs/images/configuration/start times. Only the four scoped app services were
+  recreated; unchanged CD/monitor resumed with their original IDs/configuration.
+
+**Monitoring remains degraded:** the direct backend overview returned **503 both
+before and after** rollout; public monitoring reads remain authenticated (anonymous
+401). No monitoring implementation/index/authentication repair was attempted.
+Neither freshness nor whole-system recovery is claimed.
+
+### Reader rollout and rollback boundaries
+
+The parent reader deployment independently put source `bd13538` at **100%** on
+version **`ee4acb92-6dcb-473d-9bd5-20c9b7e9fded`**; **49 live checks/25 exact assets**
+passed. Origin/secret/settings and Kanban exclusions were retained. Current apex
+route is **`d14ce8552fd541f8b3e3214b2652ec6d`**. Prior reader version:
+`a3ed2d34-0bca-41f4-8ce0-94abf679befe`. Reader rollback is separate from server/data
+rollback; inspect current deployments/routes first and preserve both exclusions.
+Parent reader evidence: local OpenCode temporary directory `reader-pr9-20261113/`.
+
+Server code-only rollback, **after current-state review**:
+
+```sh
+ssh contabo 'python3 -B /srv/backups/epinews-weekly-bd13538-tqwo-20261113/rollout.py rollback'
+```
+
+It retains current data, verifies the deployed Compose has not changed, and
+**refuses** old code if any manual-handoff marker, prepared surveillance input,
+pending/uncertain update, v3 frozen print version, or composition containing the
+new surveillance note/format exists. Checks repeat after stopping writers; a race
+leaves writers held. Keep compatible images and pursue forward repair/reviewed
+recovery—**never clear fields or markers to permit rollback**. No database restore
+or actual rollback was executed. Canonical source remains the merged source even
+after code-only runtime rollback.
+
+No live provider/extraction-quality test, test Telegram message, staff/browser
+end-to-end interaction, new production PDF export or new browser/layout inspection
+was performed. Existing published issues were not rewritten. Prior feature visual
+evidence remains separate; staging was waived. Historical sections below describe
+the former Fayaalink deployment, not current Contabo operating commands.
 
 ## Native weekly editing and synchronized ordering — deployed, 2026-11-08 (`SehaRadar-7wox`)
 
