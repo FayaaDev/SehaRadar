@@ -40,6 +40,11 @@ function composition(value) {
     });
     result.highlights = value.highlights.map(item => linkedCopy(item, ['headline', 'body', 'source']));
     result.surveillance = value.surveillance.map(item => copy(item, ['disease', 'place', 'figure']));
+    if (Object.hasOwn(value, 'surveillance_note')) result.surveillance_note = text(value.surveillance_note, 100000);
+    if (Object.hasOwn(value, 'surveillance_format')) {
+        if (!['legacy', 'cumulative'].includes(value.surveillance_format)) throw new Error('Invalid surveillance format');
+        result.surveillance_format = value.surveillance_format;
+    }
     result.knowledge = Object.fromEntries(['number', 'study', 'medical', 'seasonal', 'history'].map(key =>
         [key, (key === 'study' ? linkedCopy : copy)(value.knowledge?.[key], ['body', 'source'])]));
     return result;

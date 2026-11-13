@@ -83,7 +83,7 @@ class CompositionTests(unittest.TestCase):
     def test_optional_brief_study_contract_and_nine_unique_selected_urls(self):
         c, images = illustrated_representative()
         markup = renderer.compose(c, images)
-        self.assertEqual(renderer.validate_html(markup), 'classic-newspaper-v2')
+        self.assertEqual(renderer.validate_html(markup), renderer.VERSION)
         self.assertEqual(markup.count('<figure>'), 9)
         self.assertIn('<h3 data-article-id="105">دراسة على الماشي</h3>', markup)
         c['highlights'][0]['headline'] = ''
@@ -118,8 +118,9 @@ class CompositionTests(unittest.TestCase):
     def test_version_and_figure_nesting_boundaries(self):
         c, images = illustrated_representative()
         markup = renderer.compose(c, images)
-        for invalid in (markup.replace('classic-newspaper-v2', 'classic-newspaper-v3'),
-                        markup.replace('classic-newspaper-v2', 'classic-newspaper-v1'),
+        self.assertEqual(renderer.validate_html(markup.replace(renderer.VERSION, 'classic-newspaper-v2')), 'classic-newspaper-v2')
+        for invalid in (markup.replace(renderer.VERSION, 'classic-newspaper-v4'),
+                        markup.replace(renderer.VERSION, 'classic-newspaper-v1'),
                         markup.replace('class="knowledge-item study" data-slot="B-study"',
                                        'class="knowledge-item medical" data-slot="B-medical"'),
                         markup.replace('class="brief" data-slot="F-brief-1"', 'class="opening" data-slot="F-opening"')):
@@ -188,6 +189,66 @@ class CompositionTests(unittest.TestCase):
                 c[key] = value
                 with self.assertRaises(ValueError):
                     renderer.compose(c, {})
+
+    def test_surveillance_columns_notes_and_continuation_preserve_every_row(self):
+        c = empty_composition()
+        c.update(surveillance_format='cumulative', surveillance_note='Report date: 2026-11-01.\nhttps://who.test/report',
+                 surveillance=[{'place': f'Country {i}', 'disease': 'Disease', 'figure': f'{i} suspected cases\n2 deaths'}
+                               for i in range(23)])
+        before = deepcopy(c)
+        markup = renderer.compose(c, {})
+        self.assertEqual(renderer.validate_html(markup), renderer.VERSION)
+        self.assertEqual(c, before)
+        self.assertEqual(markup.count('<th>الدولة</th><th>المرض</th><th>العدد المجمع</th>'), 3)
+        self.assertEqual(markup.count('<td>'), 69)
+        self.assertIn('https://who.test/report', markup)
+        self.assertIn('C-5-content', markup)
+        self.assertNotIn('C-6-content', markup)
+        c['surveillance'] = c['surveillance'][:1]
+        c['surveillance_note'] = 'Saved coverage.'
+        self.assertNotIn('data-slot="C-', renderer.compose(c, {}))
+        c.pop('surveillance_format')
+        self.assertIn('<th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th>', renderer.compose(c, {}))
+        for key, value in [('surveillance_note', None), ('surveillance_note', 'x' * 100001),
+                           ('opening', 'x' * 20001), ('surveillance_format', 'other')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                renderer.compose({**c, key: value}, {})
+
+    def test_note_only_and_long_note_are_visible_without_truncation(self):
+        c = empty_composition()
+        c['surveillance_note'] = 'No verified counts available.'
+        self.assertIn('<p>' + renderer.text(c['surveillance_note']) + '</p>', renderer.compose(c, {}))
+        note = ('Coverage and source date 2026-11-01.\nhttps://who.test/report\n\n' * 400) + 'END-OF-NOTES'
+        self.assertGreater(len(note), 20000)
+        c['surveillance_note'] = note
+        markup = renderer.compose(c, {})
+        self.assertIn('END-OF-NOTES', markup)
+        class Notes(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.parts = []
+                self.active = False
+            def handle_starttag(self, tag, attrs):
+                if tag == 'section' and dict(attrs).get('class') == 'surveillance-continuation':
+                    self.active = True
+            def handle_endtag(self, tag):
+                if tag == 'section':
+                    self.active = False
+            def handle_data(self, data):
+                if self.active:
+                    self.parts.append(data)
+        parsed = Notes()
+        parsed.feed(markup)
+        self.assertEqual(''.join(''.join(parsed.parts).split()), ''.join(note.split()))
+
+    def test_v3_continuation_supports_more_than_legacy_document_node_budget(self):
+        c = empty_composition()
+        c['surveillance'] = [{'place': f'Country {i}', 'disease': 'Disease', 'figure': '37 cases'} for i in range(300)]
+        markup = renderer.compose(c, {})
+        self.assertEqual(markup.count('<td>'), 900)
+        self.assertEqual(renderer.validate_html(markup), renderer.VERSION)
+        with self.assertRaisesRegex(ValueError, 'document size'):
+            renderer.validate_html(markup.replace(renderer.VERSION, 'classic-newspaper-v2'))
 
     def test_article_identity_slots_images_and_caption(self):
         c, images = representative()
@@ -356,6 +417,69 @@ class RenderTests(unittest.TestCase):
     def mutate_css(self, css):
         return self.markup.replace('</style>', css + '</style>')
 
+    def test_cumulative_continuation_pdf_keeps_all_rows_notes_and_frozen_page_count(self):
+        import fitz
+        c = empty_composition()
+        c.update(surveillance_format='cumulative',
+                 surveillance=[{'place': f'بلد الاختبار Country{i}', 'disease': 'مرض الاختبار',
+                                'figure': f'{i} حالة مشتبه بها\nوفاتان\nتاريخ التقرير: 2026-11-01'} for i in range(23)],
+                 surveillance_note=('نطاق الرصد: من أول أسبوع صدرت فيه النشرة حتى 2026-11-01.\n'
+                                    'https://who.test/report\n\n' * 35) + 'LASTSOURCE')
+        markup = renderer.compose(c, {})
+        expected_pages = markup.count('class="sheet ')
+        self.assertGreater(expected_pages, 3)
+        raw, checks = renderer.render(markup)
+        self.assertTrue(checks['fits'], checks)
+        self.assertEqual(checks['pages'], expected_pages)
+        if os.environ.get('PRINT_CHECK_OUTPUT'):
+            output = Path(os.environ['PRINT_CHECK_OUTPUT'])
+            (output / 'surveillance-continuation.pdf').write_bytes(raw)
+            (output / 'surveillance-continuation.html').write_text(markup)
+        with fitz.open(stream=raw, filetype='pdf') as pdf:
+            content = ''.join(page.get_text() for page in pdf)
+            for i in range(23):
+                self.assertIn(f'Country{i}', content)
+            self.assertIn('LASTSOURCE', content)
+            self.assertIn('https://who.test/report', content)
+            if os.environ.get('PRINT_CHECK_OUTPUT'):
+                pdf[2].get_pixmap(dpi=96).save(output / 'surveillance-first-continuation.png')
+                pdf[-1].get_pixmap(dpi=96).save(output / 'surveillance-last-continuation.png')
+        with patch.object(renderer, 'compose', side_effect=AssertionError('Frozen retry must not recompose')):
+            _, retried = renderer.render_document(markup)
+        self.assertEqual(retried['pages'], expected_pages)
+        with self.assertRaisesRegex(ValueError, 'exactly two pages'):
+            renderer.validate_pdf(raw)
+        for mutated in (markup.replace('C-3-content', 'C-4-content'),
+                        markup.replace('>3</p></footer>', '>8</p></footer>'),
+                        markup.replace(renderer.VERSION, 'classic-newspaper-v2')):
+            with self.subTest(mutation=mutated[-100:]), self.assertRaises(ValueError):
+                renderer.render_document(mutated)
+
+    def test_frozen_v2_illustrated_document_remains_renderable(self):
+        c, images = illustrated_representative()
+        legacy = renderer.compose(c, images).replace(renderer.VERSION, 'classic-newspaper-v2')
+        with patch.object(renderer, 'compose', side_effect=AssertionError('Do not recompose frozen v2')):
+            _, checks = renderer.render_document(legacy)
+        self.assertEqual(checks['template_version'], 'classic-newspaper-v2')
+        self.assertEqual(checks['pages'], 2)
+        self.assertTrue(checks['fits'])
+
+    def test_lifetime_note_above_twenty_thousand_renders_every_word(self):
+        import fitz
+        c = empty_composition()
+        c['surveillance_note'] = 'Saved report. ' * 1500 + '\nhttps://who.test/LASTSOURCE'
+        self.assertGreater(len(c['surveillance_note']), 20000)
+        markup = renderer.compose(c, {})
+        raw, checks = renderer.render(markup)
+        self.assertTrue(checks['fits'], checks)
+        self.assertEqual(checks['pages'], markup.count('class="sheet '))
+        with fitz.open(stream=raw, filetype='pdf') as pdf:
+            content = ''.join(page.get_text() for page in pdf)
+        self.assertEqual(content.count('Saved'), 1500)
+        # PDF extraction may separate punctuation at bidi-run/page boundaries.
+        self.assertEqual(len(re.findall(r'\breport\b', content)), 1500)
+        self.assertIn('https://who.test/LASTSOURCE', content)
+
     def test_approved_title_prints_exactly(self):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
@@ -517,7 +641,7 @@ class RenderTests(unittest.TestCase):
 
     def test_v1_frozen_geometry_retry_retains_version_and_image_limit(self):
         # Freeze the deployed v1 rules over the same full legacy 3/2-field copy.
-        legacy = self.markup.replace('classic-newspaper-v2', 'classic-newspaper-v1')
+        legacy = self.markup.replace(renderer.VERSION, 'classic-newspaper-v1')
         legacy = legacy.replace('</style>', '''
           .front { grid-template-rows:44mm 9mm 19mm 96mm 213mm 8mm; align-content:normal; }
           .back { grid-template-rows:18mm 162mm 198mm 8mm; align-content:normal; align-items:normal; }
@@ -631,7 +755,7 @@ class RenderTests(unittest.TestCase):
                 if section == 'opening':
                     c['opening'] = long
                 elif section == 'table':
-                    c['surveillance'][0]['figure'] = long
+                    c['surveillance'][0]['figure'] = long * 3
                 elif section == 'brief':
                     c['highlights'][0]['body'] = long
                 elif section == 'study':

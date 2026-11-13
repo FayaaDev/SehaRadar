@@ -31,6 +31,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
+from newsletter import surveillance
 from newsletter.db import connect
 from newsletter.editorial import load_dictionaries, standardize_text
 from newsletter.monitoring_observations import observe
@@ -44,6 +45,8 @@ MAX_HTML = 100000
 SELECTION_POLICY = "published-current-ghost-full-v2"
 SECTION_BEGIN = "<!--epinews-articles-begin-->"
 SECTION_END = "<!--epinews-articles-end-->"
+SURVEILLANCE_BEGIN = "<!--epinews-surveillance-begin-->"
+SURVEILLANCE_END = "<!--epinews-surveillance-end-->"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 ARABIC_MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
                  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
@@ -283,9 +286,50 @@ def stories_for(db, start, end, cutoff=None):
     return stories
 
 
+def surveillance_inputs(db, stories, start, end):
+    """Freeze issued-week evidence, never add previously calculated table totals."""
+    first = start
+    by_id = {}
+    previous = None
+    issues = db.execute("""SELECT * FROM newsletter_digests
+        WHERE week_start<%s AND ghost_id IS NOT NULL ORDER BY week_start,id""", (start,))
+    with httpx.Client(timeout=30, follow_redirects=False) as client:
+        for issue in issues:
+            if issue["first_published_at"] is None:
+                post = lookup(client, issue)
+                if post is None or post.get("status") != "published":
+                    continue
+                # Remember observed publication even if the later selection transaction fails.
+                with connect() as observed:
+                    publication_frozen(observed, issue, post)
+            first = min(first, issue["week_start"])
+            saved = (issue["selection_inputs"] or {}).get("stories")
+            if not isinstance(saved, list) or any(not isinstance(s, dict) or
+                    not {"id", "headline", "body", "news_date", "source_url"} <= s.keys() for s in saved):
+                raise ServiceError("An issued newsletter has no complete saved surveillance evidence; inspect its saved inputs")
+            for story in saved:
+                by_id[story["id"]] = story
+            prepared = (issue["selection_inputs"] or {}).get("surveillance")
+            if isinstance(prepared, dict) and "observations" in prepared:
+                previous = prepared
+    # The newest saved editorial version wins when an identity occurs more than once.
+    by_id.update((story["id"], story) for story in stories)
+    return {"start": first.isoformat(), "end": end.isoformat(), "stories": list(by_id.values()),
+            **({"previous": previous} if previous is not None else {})}
+
+
 def numerical_tokens(text):
     """Whole numeric tokens, including Arabic digits, separators and percent suffixes."""
     return {re.sub(r"\s+", "", token) for token in re.findall(r"\d+(?:[.,٬٫،]\d+)*(?:\s*[%٪])?", text)}
+
+
+def prepare_surveillance(snapshot, dictionaries):
+    prepared = surveillance.prepare(snapshot["stories"], snapshot["start"], snapshot["end"],
+                                    dictionaries, previous=snapshot.get("previous"))
+    result = {k: v for k, v in snapshot.items() if k != "previous"}
+    result.update(prepared)
+    result["html"] = SURVEILLANCE_BEGIN + surveillance.render(result) + SURVEILLANCE_END
+    return result
 
 
 def outbreak_counts(text):
@@ -437,17 +481,17 @@ def article_section(stories, revision=1):
     return "".join(parts) + SECTION_END
 
 
-def managed_section(markup):
-    if markup.count(SECTION_BEGIN) != 1 or markup.count(SECTION_END) != 1:
+def managed_section(markup, begin=SECTION_BEGIN, finish=SECTION_END):
+    if markup.count(begin) != 1 or markup.count(finish) != 1:
         raise GhostError("Newsletter managed section missing or duplicated; inspect Ghost before recovery")
-    start = markup.index(SECTION_BEGIN)
-    end = markup.index(SECTION_END) + len(SECTION_END)
+    start = markup.index(begin)
+    end = markup.index(finish) + len(finish)
     if end <= start:
         raise GhostError("Newsletter managed section is invalid; inspect Ghost before recovery")
     return markup[start:end]
 
 
-def render_digest(stories, digest, issued, week, system="mmwr", knowledge=None):
+def render_digest(stories, digest, issued, week, system="mmwr", knowledge=None, surveillance_snapshot=None):
     by_id = {s["id"]: s for s in stories}
     e = html.escape
     year, number, start, end = week
@@ -461,7 +505,9 @@ def render_digest(stories, digest, issued, week, system="mmwr", knowledge=None):
         first = story["body"].split("\n\n")[0]
         parts.append(f"<li><strong>{link(story, e(story['headline']))}</strong><br>{e(first)}</li>")
     parts.append("</ol>")
-    if digest.outbreaks:
+    if surveillance_snapshot is not None:
+        parts.append(surveillance_snapshot["html"])
+    elif digest.outbreaks:
         parts += ["<h2>رصد الأوبئة</h2>", "<table><thead><tr><th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th></tr></thead><tbody>"]
         countries = {}
         for item in digest.outbreaks:
@@ -584,7 +630,7 @@ def finish_update(db, row, pending, post):
             code="operation_reconciled" if row["mutation_pending"] else "refresh")
 
 
-def update_payload(post, previous, section):
+def update_payload(post, previous, section, surveillance_update=None):
     """Update only the owned HTML card, retaining all other native Ghost editor nodes."""
     try:
         document = json.loads(post["lexical"])
@@ -600,6 +646,11 @@ def update_payload(post, previous, section):
         if len(cards) != 1 or managed_section(cards[0]["html"]) != previous:
             raise ValueError
         cards[0]["html"] = cards[0]["html"].replace(previous, section, 1)
+        if surveillance_update:
+            old = surveillance_update["previous"]
+            if managed_section(cards[0]["html"], SURVEILLANCE_BEGIN, SURVEILLANCE_END) != old:
+                raise ValueError
+            cards[0]["html"] = cards[0]["html"].replace(old, surveillance_update["section"], 1)
         return {"lexical": json.dumps(document, ensure_ascii=False), "updated_at": post["updated_at"]}
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise GhostError("Newsletter editor document or managed card changed; inspect Ghost before recovery") from None
@@ -631,8 +682,12 @@ def refresh_digest(db, row):
                 observe("weekly", "refresh", "expected", scope=scope, references=refs, code="published_issue_frozen")
                 return
             current = managed_section(post["html"])
+            current_surveillance = (managed_section(post["html"], SURVEILLANCE_BEGIN, SURVEILLANCE_END)
+                                    if (row["selection_inputs"] or {}).get("surveillance") is not None else None)
             pending = row["pending_update"]
-            if pending and current == pending["section"]:
+            if pending and current == pending["section"] and (
+                    not pending.get("surveillance") or
+                    current_surveillance == pending["surveillance"].get("section")):
                 finish_update(db, row, pending, post)
                 return
             if row["mutation_pending"]:
@@ -648,17 +703,39 @@ def refresh_digest(db, row):
                 # Advisory changes alone do not rewrite an issue.
                 fields = ("id", "headline", "body", "source_url", "news_date",
                           "feature_image", "feature_image_alt", "feature_image_caption")
-                if ([tuple(s.get(k) for k in fields) for s in stories]
+                snapshot = (row["selection_inputs"] or {}).get("surveillance")
+                surveillance_update = None
+                if snapshot is not None:
+                    if current_surveillance != snapshot["html"]:
+                        raise GhostError("Newsletter surveillance table was edited; inspect Ghost before recovery")
+                    history = surveillance_inputs(db, stories, start, start + timedelta(days=6))
+                    evidence_fields = ("headline", "body", "news_date", "source_published_at", "source_url", "source_title")
+                    if (any(history[key] != snapshot[key] for key in ("start", "end")) or
+                            {s["id"]: tuple(s.get(k) for k in evidence_fields) for s in history["stories"]}
+                            != {s["id"]: tuple(s.get(k) for k in evidence_fields) for s in snapshot["stories"]}):
+                        surveillance_update = {"previous": snapshot["html"]}
+                        snapshot = {**history, "previous": snapshot}
+                if (surveillance_update is None and [tuple(s.get(k) for k in fields) for s in stories]
                         == [tuple(s.get(k) for k in fields) for s in previous]):
                     db.execute("""UPDATE newsletter_digests SET status='delivered',ghost_url=%s,
                         updated_at=now(),error=NULL WHERE id=%s""", (post["url"], row["id"]))
                     observe("weekly", "refresh", "success", scope=scope, references=refs, conn=db, progress=True)
                     return
                 inputs = {**row["selection_inputs"], "stories": stories,
-                          "cutoff": datetime.now(timezone.utc).isoformat()}
+                          "cutoff": datetime.now(timezone.utc).isoformat(),
+                          **({"surveillance": snapshot} if snapshot is not None else {})}
                 revision = row["revision"] + 1
                 pending = {"inputs": inputs, "revision": revision,
                            "section": article_section(stories, revision)}
+                if surveillance_update:
+                    pending["surveillance"] = surveillance_update
+                db.execute("UPDATE newsletter_digests SET pending_update=%s WHERE id=%s",
+                           (Jsonb(pending), row["id"]))
+            if pending.get("surveillance") and "section" not in pending["surveillance"]:
+                snapshot = prepare_surveillance(pending["inputs"]["surveillance"],
+                    pending["inputs"].get("editorial_dictionaries", {}))
+                pending = {**pending, "inputs": {**pending["inputs"], "surveillance": snapshot},
+                           "surveillance": {**pending["surveillance"], "section": snapshot["html"]}}
                 db.execute("UPDATE newsletter_digests SET pending_update=%s WHERE id=%s",
                            (Jsonb(pending), row["id"]))
             # Rebase only after a proven non-write, retaining frozen article inputs.
@@ -690,7 +767,7 @@ def refresh_digest(db, row):
                 if attempt == 2:
                     raise GhostError("Ghost newsletter is being edited; retry after its version clock advances")
                 time.sleep(1.05)
-            payload = update_payload(document, current, pending["section"])
+            payload = update_payload(document, current, pending["section"], pending.get("surveillance"))
             pending = {**pending, "payload": payload}
             db.execute("""UPDATE newsletter_digests SET pending_update=%s,mutation_pending=true,
                 status='pending',attempts=attempts+1,updated_at=now() WHERE id=%s""", (Jsonb(pending), row["id"]))
@@ -702,7 +779,9 @@ def refresh_digest(db, row):
             updated = validate_post(posts[0], row)
             if updated["id"] == post["id"]:
                 publication_frozen(db, row, updated)
-            if updated["id"] != post["id"] or managed_section(updated["html"]) != pending["section"]:
+            if (updated["id"] != post["id"] or managed_section(updated["html"]) != pending["section"]
+                    or (pending.get("surveillance") and managed_section(updated["html"],
+                        SURVEILLANCE_BEGIN, SURVEILLANCE_END) != pending["surveillance"]["section"])):
                 raise GhostError("Ghost update revision not confirmed; retry reconciles before any further write")
             finish_update(db, row, pending, updated)
     except ServiceError as exc:
@@ -769,6 +848,7 @@ def build_digest(issued=None, *, system=None):
                             inputs = {"stories": stories, "issued": issued.isoformat(), "system": system,
                                       "policy_version": SELECTION_POLICY,
                                       "editorial_dictionaries": dictionaries,
+                                      "surveillance": surveillance_inputs(db, stories, start, end),
                                       "cutoff": cutoff.isoformat(),
                                       "preferences": preference_examples(db, cutoff=cutoff, use_memory=True,
                                            exclude_story_ids=[s["id"] for s in stories])}
@@ -780,12 +860,19 @@ def build_digest(issued=None, *, system=None):
                     stories = inputs["stories"]
                     frozen_issued = date.fromisoformat(inputs["issued"])
                     frozen_system = inputs["system"]
+                    snapshot = inputs.get("surveillance")
+                    if snapshot is not None and "rows" not in snapshot:
+                        snapshot = prepare_surveillance(snapshot, inputs.get("editorial_dictionaries", {}))
+                        inputs = {**inputs, "surveillance": snapshot}
+                        db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE id=%s",
+                                   (Jsonb(inputs), row["id"]))
                     highlights = (generate_digest(stories[:MAX_HIGHLIGHTS], inputs["preferences"],
-                                                  inputs.get("editorial_dictionaries", {})) if llm_configured()
-                                  else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
-                                                   top_story_ids=[s["id"] for s in stories[:5]]))
+                                                   inputs.get("editorial_dictionaries", {})) if llm_configured()
+                                   else DigestInput(intro="أخبار الصحة العامة خلال الأسبوع.",
+                                                    top_story_ids=[s["id"] for s in stories[:5]]))
                     title, body = render_digest(stories, highlights,
-                                                 frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system)
+                                                  frozen_issued, reporting_week(frozen_issued, frozen_system), frozen_system,
+                                                  surveillance_snapshot=snapshot)
                 except ServiceError as exc:
                     observe("weekly", stage, "expected" if empty else "failure", scope=scope, references=refs,
                             code="empty_week" if empty else stage)

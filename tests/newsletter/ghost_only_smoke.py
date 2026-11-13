@@ -134,7 +134,8 @@ def run(state):
     assert candidates[0]['news_date'] == '2026-10-06'
     assert candidates[0]['prediction']['validates_current_ghost_content'] is False
     # Fail at the actual HTTP generation boundary after inputs have been frozen.
-    with patch.dict(os.environ, {'LLM_BASE_URL': 'http://127.0.0.1:1/v1'}):
+    with patch.dict(os.environ, {'LLM_BASE_URL': 'http://127.0.0.1:1/v1'}), \
+            patch.object(digest.surveillance, 'prepare', return_value={'rows': []}):
         try:
             digest.build_digest(ISSUED)
         except ServiceError:

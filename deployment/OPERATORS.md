@@ -141,6 +141,90 @@ smoke Compose files, and run `persistence-check`. For the retained final state s
 The staging override clears inherited private `env_file` entries and gives backend
 and worker logs fresh-prefix volumes. Keep the worker held.
 
+## Cumulative weekly surveillance — source-only, 2026-11-13 (`SehaRadar-jyqy`)
+
+New weekly preparations build the surveillance table from every saved article in
+previously issued weekly newsletters, plus every eligible article in the current
+week. “Issued” means confirmed published in Ghost, not a failed preparation or an
+unpublished draft. The first confirmed issue sets the coverage start; if no prior
+issue exists, the current issue starts coverage. Known publication timestamps
+remain evidence even after an issue is unpublished; older issues without a saved
+publication timestamp are checked against Ghost. Missing historical snapshots or
+failed reads stop preparation rather than silently shorten the history.
+
+History, source dates and current input text are frozen in
+`newsletter_digests.selection_inputs.surveillance` before extraction. Extracted
+evidence and calculated rows are persisted before highlights and Ghost creation.
+This uses the existing JSON column; no database migration is required. The
+40-article highlights limit does not limit surveillance. Duplicate story identities
+use their newest saved snapshot, and retries reuse the frozen history/results.
+Unchanged observations, including stories without eligible figures, are reused
+from the previous versioned extraction rather than re-extracted every week.
+
+The display is **country / disease / aggregated number**, one row per country
+and disease, with distinct labelled case definitions and deaths. Only compatible,
+non-overlapping reporting periods are added. Repeated cumulative reports are not
+added together; corrections may reduce a reported total. Unknown or incompatible
+periods remain labelled as such rather than becoming a fabricated lifetime total.
+The coverage dates describe the newsletter evidence window; individual source
+totals may cover different dates, which must remain visible. Historical evidence
+is saved weekly article text, not a fresh fetch from the original publisher.
+
+Print preparation copies the current Ghost table and its notes, including manual
+edits. It recognizes both the new country-first table and legacy disease-first
+tables. Longer tables continue on labelled sheets after the Classic front/back;
+country rows are not silently dropped to meet the old six-row limit. Preview and
+approval still require readable, fitting copy. Frozen v1/v2 print HTML and existing
+PDFs remain exact; newly composed print HTML uses v3.
+
+This change applies to new digital preparations and newly prepared print versions.
+Existing digital tables, saved retry inputs without surveillance, manual-takeover
+issues and frozen print versions are not retroactively rewritten. For new automatic
+drafts, hourly refresh updates the owned table with late approvals, corrected
+article text or newly confirmed historical issues. Inputs and results join the
+existing durable pending-update/reconciliation flow. Publication or native manual
+takeover freezes both articles and table. Updating a legacy issue requires explicit
+editorial work in Ghost.
+
+User waived staging. No production rollout, provider call, commit or push was
+performed. Renderer, backend/worker, native print assets and the origin/reader
+branding CSS need a coordinated rollout; deploy the renderer's v3 support first.
+The scoped table styles remove inherited gradients and keep all three columns
+visible on mobile. The origin theme's persistent branding artifact must receive
+the same CSS as `public-web/public/reader/brand/branding.css`.
+
+Source verification on 2026-11-13:
+
+- Final backend image `epinews-smoke-backend:jyqy` matches all three changed
+  backend modules. Combined surveillance/digest/preferences/physical/native-weekly
+  tests: **193 passed, one real-Ghost test skipped**, using disposable PostgreSQL,
+  synthetic Ghost/provider transports and no retained application services.
+- Backend and renderer Docker builds passed. Native print bridge, installer and
+  DOM checks passed, including 100,000-character note bounds and legacy no-op saves.
+- Renderer image `epinews-smoke-print-weekly:jyqy` matches runtime/template source.
+  **38 distinct checks passed across the suite and a focused retry; one optional
+  current-edition fixture skipped.** The full 39-test run had 37 passes and one
+  15-second Chromium `set_content` timeout in frozen-v2 rendering; that exact test
+  passed unchanged in isolation (10.258s including setup). The whole suite was
+  not repeated. Actual 23-row continuation and 21k+ note PDFs preserve every row,
+  word and source URL; frozen v1/v2 checks passed. Continuation screenshots were
+  inspected under the local `jyqy-print-checks/` artifact directory.
+- Reader: **55 tests / 1,627 assertions passed** and production build passed in a
+  disposable offline Docker container. Existing configuration/bundler warnings
+  remained; no Cloudflare deployment occurred.
+- Actual synthetic eight-row digital render inspected at 1440px and 390px:
+  table widths/scroll widths were respectively 720/720px and 350/350px,
+  every column visible, no document overflow or white gradients, fonts loaded.
+  Source anchors resolve; browser task finished. Preview artifacts are local
+  `jyqy-digital-{1440,390}.png` in the OpenCode temporary directory.
+- Disposable `epinews-smoke-jyqy-database` and its socket volume were removed.
+  Retained smoke services stayed stopped and the smoke worker stayed Created.
+
+Staging, live-provider interpretation, production historical-data coverage and
+actual native Ghost end-to-end/recreation acceptance were not run. Literal quote,
+quantity and date checks constrain extraction but cannot independently verify the
+model's interpretation of geography, case definitions or reporting periods.
+
 ## Digital weekly manual editing — staging only, 2026-11-08 (`SehaRadar-in86`)
 
 Not deployed. The live Week 44 issue has not been read or changed by this work.

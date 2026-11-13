@@ -82,6 +82,11 @@ a:hover { color: var(--seharadar-pulse); }
 .gh-content a { color: var(--seharadar-radar); }
 .gh-content :is(table, thead, tbody, tr, th, td) { color: var(--seharadar-text); border-color: var(--seharadar-sweep); }
 .gh-content table:not(.gist table) :is(th, td) { background: var(--seharadar-surface); background-image: none; }
+.gh-content table.epinews-surveillance:not(.gist table) { display: table; width: 100%; table-layout: fixed; white-space: normal; background: none; }
+.gh-content table.epinews-surveillance:not(.gist table) :is(th, td) { background-image: none; text-align: start; vertical-align: top; overflow-wrap: anywhere; padding: 8px; }
+.gh-content table.epinews-surveillance th:nth-child(1) { width: 26%; }
+.gh-content table.epinews-surveillance th:nth-child(2) { width: 24%; }
+.gh-content table.epinews-surveillance th:nth-child(3) { width: 50%; }
 .gh-content :is(.epinews-toc, .epinews-highlights, nav[aria-label]) { background: var(--seharadar-surface); color: var(--seharadar-text); border-color: var(--seharadar-sweep); }
 @media (max-width: 767px) {
     :root { --gap: 20px; }

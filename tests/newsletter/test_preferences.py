@@ -334,6 +334,7 @@ class PreferenceTests(unittest.TestCase):
                 patch.object(digest, "configuration_error", return_value=None), \
                 patch.object(digest, "stories_for", side_effect=publish_during_ghost_read) as fetch, \
                 patch.object(digest, "llm_configured", return_value=True), \
+                patch.object(digest.surveillance, "prepare", return_value={"rows": []}), \
                 patch.object(digest, "create_draft"), \
                 patch.object(digest, "generate_digest", side_effect=ServiceError("Model request failed")) as generate:
             with self.assertRaises(ServiceError):

@@ -29,6 +29,43 @@ REAL_CLIENT = httpx.Client
 
 
 class CalendarTests(unittest.TestCase):
+    def test_surveillance_history_uses_issued_snapshots_and_latest_story_identity(self):
+        first = date(2026, 10, 4)
+        story = {"id": 1, "headline": "خبر", "body": "10 حالات", "news_date": first.isoformat(),
+                 "source_url": "https://who.test/old"}
+        current = {**story, "body": "تحديث 12 حالة"}
+        earlier = {**story, "id": 2}
+        db = MagicMock()
+        db.execute.return_value = [
+            {"week_start": first - timedelta(days=7), "first_published_at": None,
+             "selection_inputs": {"stories": [{**story, "id": 99}]}},
+            {"week_start": first, "first_published_at": datetime(2026, 10, 11, tzinfo=timezone.utc),
+             "selection_inputs": {"stories": [story, earlier]}},
+            {"week_start": first + timedelta(days=7), "first_published_at": None,
+             "selection_inputs": {"stories": [current]}},
+        ]
+        with patch.object(digest, "lookup", side_effect=[{"status": "draft"}, {"status": "published"}]) as lookup, \
+                patch.object(digest, "connect"), \
+                patch.object(digest, "publication_frozen", return_value=True) as remember:
+            snapshot = digest.surveillance_inputs(db, [current], date(2026, 10, 18), date(2026, 10, 24))
+        self.assertEqual(snapshot["start"], "2026-10-04")
+        self.assertEqual(snapshot["end"], "2026-10-24")
+        self.assertEqual(snapshot["stories"], [current, earlier])
+        self.assertEqual(lookup.call_count, 2)
+        remember.assert_called_once()
+        self.assertIn("week_start<%s", db.execute.call_args.args[0])
+
+    def test_surveillance_history_does_not_hide_missing_evidence_or_read_failure(self):
+        db = MagicMock()
+        db.execute.return_value = [{"week_start": date(2026, 10, 4),
+                                    "first_published_at": datetime(2026, 10, 11, tzinfo=timezone.utc),
+                                    "selection_inputs": None}]
+        with self.assertRaisesRegex(ServiceError, "saved surveillance evidence"):
+            digest.surveillance_inputs(db, [], date(2026, 10, 18), date(2026, 10, 24))
+        db.execute.return_value[0]["first_published_at"] = None
+        with patch.object(digest, "lookup", side_effect=digest.GhostError("unavailable")), self.assertRaises(ServiceError):
+            digest.surveillance_inputs(db, [], date(2026, 10, 18), date(2026, 10, 24))
+
     def test_weekly_model_timeout_and_redirects_without_retry(self):
         calls = []
 
@@ -455,6 +492,9 @@ class DigestTests(unittest.TestCase):
         self.knowledge_patch = patch.object(weekly_knowledge, "prepare", return_value={})
         self.knowledge_patch.start()
         self.addCleanup(self.knowledge_patch.stop)
+        self.surveillance_patch = patch.object(digest.surveillance, "prepare", return_value={"rows": []})
+        self.prepare_surveillance = self.surveillance_patch.start()
+        self.addCleanup(self.surveillance_patch.stop)
         with connect() as db:
             db.execute("TRUNCATE newsletter_sources,newsletter_columns,newsletter_state,newsletter_digests RESTART IDENTITY CASCADE")
         initialize()
@@ -638,6 +678,193 @@ class DigestTests(unittest.TestCase):
         self.assertNotIn("https://news.test/now-public/", row["html"])
         self.assertEqual(digest.build_digest(self.issued)["revision"], row["revision"])
         self.assertEqual(self.posts(), 1)
+
+    def test_surveillance_freezes_all_issued_history_beyond_highlights_and_reuses_result(self):
+        old_start = self.week[2] - timedelta(days=14)
+        historical = [{"id": 1000 + i, "headline": "خبر سابق", "body": "10 حالات",
+                       "news_date": old_start.isoformat(), "source_url": f"https://who.test/old/{i}"}
+                      for i in range(45)]
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_digests
+                (week_start,integration_id,status,ghost_id,first_published_at,selection_inputs)
+                VALUES (%s,%s,'delivered',%s,now(),%s)""",
+                (old_start, uuid4(), "f" * 24, Jsonb({"stories": historical})))
+        self.mode = "timeout-after"
+        failed = digest.build_digest(self.issued)
+        snapshot = failed["selection_inputs"]["surveillance"]
+        self.assertEqual(snapshot["start"], old_start.isoformat())
+        self.assertEqual(snapshot["end"], self.week[3].isoformat())
+        self.assertEqual(len(snapshot["stories"]), 47)
+        self.assertEqual(self.prepare_surveillance.call_args.args[0], snapshot["stories"])
+        self.assertEqual(self.prepare_surveillance.call_args.args[1:3], (snapshot["start"], snapshot["end"]))
+        self.assertEqual(self.supplied, {self.stories["cholera"], self.stories["study"]})
+        self.assertEqual(failed["story_count"], 2, "History must not enter current weekly article membership")
+        self.assertTrue(failed["mutation_pending"])
+        self.mode = "ok"
+        with patch.object(digest, "surveillance_inputs", side_effect=AssertionError("Frozen history must be reused")):
+            retried = digest.build_digest(self.issued)
+        self.assertEqual(retried["selection_inputs"]["surveillance"], snapshot)
+        self.assertEqual(self.prepare_surveillance.call_count, 1)
+        self.assertEqual(self.posts(), 1)
+
+    def test_surveillance_failure_preserves_frozen_inputs_before_provider_and_retries(self):
+        self.prepare_surveillance.side_effect = ServiceError("Surveillance provider unavailable")
+        with self.assertRaisesRegex(ServiceError, "Surveillance provider unavailable"):
+            digest.build_digest(self.issued)
+        with connect() as db:
+            frozen = db.execute("SELECT selection_inputs FROM newsletter_digests").fetchone()["selection_inputs"]
+        self.assertEqual(len(frozen["surveillance"]["stories"]), 2)
+        self.assertNotIn("rows", frozen["surveillance"])
+        self.assertEqual(self.posts(), 0)
+        self.prepare_surveillance.side_effect = None
+        with patch.object(digest, "surveillance_inputs", side_effect=AssertionError("Reuse frozen history")):
+            row = digest.build_digest(self.issued)
+        snapshot = dict(row["selection_inputs"]["surveillance"])
+        self.assertIn(digest.SURVEILLANCE_BEGIN, snapshot.pop("html"))
+        self.assertEqual(snapshot, {**frozen["surveillance"], "rows": []})
+        self.assertEqual(row["status"], "delivered")
+
+    def test_surveillance_remembers_published_manual_issue_after_unpublishing(self):
+        start = self.week[2] - timedelta(days=7)
+        identity = uuid4()
+        slug = "newsroom-" + str(identity)
+        saved = {"id": 901, "headline": "سابق", "body": "10 حالات", "news_date": start.isoformat(),
+                 "source_url": "https://who.test/old"}
+        self.managed[slug] = {**next(iter(self.managed.values())), "id": "e" * 24,
+                             "tags": [{"id": "d" * 24, "name": "#" + slug, "slug": slug,
+                                       "visibility": "internal"}], "status": "published"}
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_digests
+                (week_start,integration_id,status,ghost_id,selection_inputs)
+                VALUES (%s,%s,'delivered',%s,%s)""",
+                (start, identity, "e" * 24, Jsonb({"stories": [saved], "weekly_editor": {"state": "converted"}})))
+            snapshot = digest.surveillance_inputs(db, [], self.week[2], self.week[3])
+            self.assertIsNotNone(db.execute("SELECT first_published_at FROM newsletter_digests").fetchone()["first_published_at"])
+        self.managed[slug]["status"] = "draft"
+        with connect() as db, patch.object(digest, "lookup", side_effect=AssertionError("Publication was remembered")):
+            self.assertEqual(digest.surveillance_inputs(db, [], self.week[2], self.week[3]), snapshot)
+
+    def test_pre_surveillance_retry_preserves_legacy_table_without_collecting_history(self):
+        self.mode = "model-failure"
+        with self.assertRaises(ServiceError):
+            digest.build_digest(self.issued)
+        legacy = {k: v for k, v in self.frozen.items() if k != "surveillance"}
+        with connect() as db:
+            db.execute("UPDATE newsletter_digests SET selection_inputs=%s", (Jsonb(legacy),))
+        self.mode = "ok"
+        with patch.object(digest, "surveillance_inputs", side_effect=AssertionError("Legacy history must not change")), \
+                patch.object(digest.surveillance, "prepare", side_effect=AssertionError("No legacy extraction")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["selection_inputs"], legacy)
+        self.assertIn("<th>المكان</th>", row["html"])
+        self.assertNotIn(digest.SURVEILLANCE_BEGIN, row["html"])
+
+    def test_surveillance_publication_observation_survives_later_selection_failure(self):
+        start = self.week[2] - timedelta(days=14)
+        identity = uuid4()
+        slug = "newsroom-" + str(identity)
+        saved = {"id": 901, "headline": "سابق", "body": "10 حالات", "news_date": start.isoformat(),
+                 "source_url": "https://who.test/old"}
+        self.managed[slug] = {**next(iter(self.managed.values())), "id": "e" * 24,
+                             "tags": [{"id": "d" * 24, "name": "#" + slug, "slug": slug,
+                                       "visibility": "internal"}], "status": "published"}
+        with connect() as db:
+            db.execute("""INSERT INTO newsletter_digests
+                (week_start,integration_id,status,ghost_id,selection_inputs)
+                VALUES (%s,%s,'delivered',%s,%s)""", (start, identity, "e" * 24, Jsonb({"stories": [saved]})))
+            db.execute("""INSERT INTO newsletter_digests
+                (week_start,integration_id,status,ghost_id,first_published_at)
+                VALUES (%s,%s,'delivered',%s,now())""", (start + timedelta(days=7), uuid4(), "f" * 24))
+        with self.assertRaisesRegex(ServiceError, "saved surveillance evidence"):
+            digest.build_digest(self.issued)
+        with connect() as db:
+            self.assertIsNotNone(db.execute("SELECT first_published_at FROM newsletter_digests WHERE week_start=%s",
+                                           (start,)).fetchone()["first_published_at"])
+            db.execute("UPDATE newsletter_digests SET selection_inputs=%s WHERE ghost_id=%s",
+                       (Jsonb({"stories": []}), "f" * 24))
+        self.managed[slug]["status"] = "draft"
+        row = digest.build_digest(self.issued)
+        self.assertEqual(row["selection_inputs"]["surveillance"]["start"], start.isoformat())
+        self.assertIn(saved, row["selection_inputs"]["surveillance"]["stories"])
+
+    def test_surveillance_late_approval_updates_table_and_reconciles_lost_response(self):
+        self.prepare_surveillance.side_effect = lambda stories, *args, **kwargs: {
+            "rows": [{"place": "اليمن", "disease": "الكوليرا",
+                      "figure": "37 حالة" if len(stories) == 2 else "49 حالة"}]}
+        original = digest.build_digest(self.issued)
+        old_html = original["selection_inputs"]["surveillance"]["html"]
+        self.approve_late()
+        self.mode = "put-timeout-after"
+        failed = digest.build_digest(self.issued)
+        self.assertTrue(failed["mutation_pending"])
+        pending = failed["pending_update"]
+        self.assertEqual(len(pending["inputs"]["surveillance"]["stories"]), 3)
+        self.assertIn("49 حالة", pending["surveillance"]["section"])
+        self.assertIn(pending["surveillance"]["section"], self.remote["html"])
+        self.assertNotIn(old_html, self.remote["html"])
+        self.mode = "ok"
+        with patch.object(digest.surveillance, "prepare", side_effect=AssertionError("Reconcile only")):
+            row = digest.build_digest(self.issued)
+        self.assertIsNone(row["pending_update"])
+        self.assertEqual(row["selection_inputs"]["surveillance"], pending["inputs"]["surveillance"])
+        self.assertEqual((self.posts(), self.puts()), (1, 1))
+
+    def test_surveillance_refresh_failure_reuses_durable_pending_evidence(self):
+        original = digest.build_digest(self.issued)
+        self.approve_late()
+
+        def unavailable(*args, **kwargs):
+            with connect() as db:
+                pending = db.execute("SELECT pending_update FROM newsletter_digests").fetchone()["pending_update"]
+            self.assertEqual(len(pending["inputs"]["surveillance"]["stories"]), 3)
+            self.assertNotIn("rows", pending["inputs"]["surveillance"])
+            raise ServiceError("Extraction unavailable")
+
+        self.prepare_surveillance.side_effect = unavailable
+        failed = digest.build_digest(self.issued)
+        self.assertIsNotNone(failed["pending_update"])
+        self.assertFalse(failed["mutation_pending"])
+        self.assertEqual(self.puts(), 0)
+        self.assertEqual(failed["selection_inputs"], original["selection_inputs"])
+        self.prepare_surveillance.side_effect = None
+        with patch.object(digest, "stories_for", side_effect=AssertionError("Reuse pending evidence")), \
+                patch.object(digest, "surveillance_inputs", side_effect=AssertionError("Reuse pending history")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["status"], "delivered")
+        self.assertEqual(len(row["selection_inputs"]["surveillance"]["stories"]), 3)
+        self.assertNotIn("previous", row["selection_inputs"]["surveillance"])
+
+    def test_surveillance_advisory_changes_do_not_extract_or_rewrite(self):
+        original = digest.build_digest(self.issued)
+        self.prediction(self.stories["cholera"])
+        with patch.object(digest.surveillance, "prepare", side_effect=AssertionError("Advisory-only change")):
+            row = digest.build_digest(self.issued)
+        self.assertEqual(row["revision"], original["revision"])
+        self.assertEqual(row["selection_inputs"], original["selection_inputs"])
+        self.assertEqual(self.puts(), 0)
+
+    def test_surveillance_duplicate_markers_block_refresh_and_uncertain_reconciliation(self):
+        original = digest.build_digest(self.issued)
+        old_table = original["selection_inputs"]["surveillance"]["html"]
+        self.remote["html"] += old_table
+        self.approve_late()
+        blocked = digest.build_digest(self.issued)
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertIn("duplicated", blocked["error"])
+        self.assertEqual(self.puts(), 0)
+        self.remote["html"] = self.remote["html"][:-len(old_table)]
+        self.mode = "put-timeout-after"
+        failed = digest.build_digest(self.issued)
+        self.assertTrue(failed["mutation_pending"])
+        new_table = failed["pending_update"]["surveillance"]["section"]
+        self.remote["html"] += new_table
+        self.mode = "ok"
+        unreconciled = digest.build_digest(self.issued)
+        self.assertTrue(unreconciled["mutation_pending"])
+        self.assertEqual(unreconciled["revision"], original["revision"])
+        self.assertEqual(self.puts(), 1)
+        self.remote["html"] = self.remote["html"][:-len(new_table)]
+        self.assertEqual(digest.build_digest(self.issued)["revision"], original["revision"] + 1)
 
     def test_source_first_image_is_frozen_reconciled_and_refreshed_without_generation(self):
         story_id = self.stories["cholera"]

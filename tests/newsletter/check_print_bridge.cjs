@@ -122,6 +122,18 @@ async function checkBridge() {
     const extendedSave = {action: 'save', version: 1, composition: extended.composition};
     assert.deepEqual((await check(200, post(extendedSave))).body, extended);
     assert.deepEqual(JSON.parse(calls.at(-1).options.body), extendedSave);
+    const cumulative = structuredClone(extended);
+    Object.assign(cumulative.composition, {surveillance_format: 'cumulative',
+        surveillance_note: 'Saved report. '.repeat(1500) + '\nhttps://who.test/report',
+        surveillance: Array.from({length: 23}, (_, index) => ({place: `Country ${index}`, disease: 'Disease', figure: '37 suspected\n2 deaths'}))});
+    value = cumulative;
+    assert.deepEqual((await check(200)).body, cumulative, 'Coverage/source notes, cumulative format and all rows survive GET');
+    const cumulativeSave = {action: 'save', version: 1, composition: cumulative.composition};
+    assert.deepEqual((await check(200, post(cumulativeSave))).body, cumulative);
+    assert.deepEqual(JSON.parse(calls.at(-1).options.body), cumulativeSave);
+    for (const [key, invalid] of [['surveillance_note', null], ['surveillance_note', 'x'.repeat(100001)], ['surveillance_format', 'unknown']]) {
+        value = structuredClone(cumulative); value.composition[key] = invalid; await check(503);
+    }
     value = structuredClone(extended);
     value.composition.highlights[0].article_id = null;
     delete value.composition.highlights[0].caption;
@@ -397,6 +409,10 @@ async function checkEditor() {
     assert.equal(allImages().checked, true, 'Individual selection updates bulk checkbox');
     const headline = descendants(state.editor).find(element => element.name === 'headline' && element.value === 'عنوان');
     headline.value = 'عنوان محرّر'; headline.handlers.input();
+    const note = descendants(state.editor).find(element => element.name === 'surveillance_note');
+    assert.equal(note.tag, 'textarea');
+    assert.equal(note.value, '', 'Old saved compositions omit the optional note without losing other copy');
+    note.value = 'ملاحظة محرّرة.\nhttps://who.test/source'; note.handlers.input();
     let sent;
     context.fetch = async (url, options) => {
         sent = JSON.parse(options.body);
@@ -404,6 +420,8 @@ async function checkEditor() {
     };
     await context.api.request(state, {action: 'save', version: 1, composition: state.draft});
     assert.equal(sent.action, 'save'); assert.equal(sent.composition.articles[0].headline, 'عنوان محرّر');
+    assert.equal(sent.composition.surveillance_note, note.value);
+    assert.equal(descendants(state.editor).find(element => element.name === 'surveillance_note').value, note.value);
     assert.equal(state.baseVersion, 2); assert.equal(state.dirty, false);
     assert.equal(controls.find(item => item.dataset.action === 'approve').disabled, true, 'A new saved version needs its own preview');
     assert.equal(descendants(state.editor).find(element => element.name === 'include-12').checked, true, 'Saved selection restores');
@@ -434,7 +452,7 @@ async function checkEditor() {
     assert.equal(state.draft.articles[0].headline, saved.articles[0].headline, 'Candidate suggestions still require explicit application');
     descendants(state.editor).find(element => element.dataset.action === 'apply-12').handlers.click();
     assert.equal(state.draft.articles[0].headline, 'عنوان مقترح'); assert.equal(state.dirty, true);
-    for (const [key, max] of [['highlights', 5], ['surveillance', 6]]) {
+    for (const [key, max] of [['highlights', 5]]) {
         const find = action => descendants(state.editor).find(element => element.dataset.action === action);
         while (state.draft[key].length < max) find(`add-${key}`).handlers.click();
         const add = find(`add-${key}`);
@@ -443,6 +461,21 @@ async function checkEditor() {
         context.api.controls(state); assert.equal(add.disabled, true, 'Other input/control refreshes retain the list limit');
         find(`remove-${key}-0`).handlers.click(); assert.equal(find(`add-${key}`).disabled, false);
     }
+    const addRow = () => descendants(state.editor).find(element => element.dataset.action === 'add-surveillance');
+    while (state.draft.surveillance.length < 23) addRow().handlers.click();
+    assert.equal(addRow().disabled, false, 'All countries remain editable beyond six rows');
+    assert.equal(state.draft.surveillance.length, 23);
+    const surveillanceInputs = descendants(state.editor).filter(element => ['place', 'disease', 'figure'].includes(element.name));
+    assert.deepEqual(surveillanceInputs.slice(0, 3).map(element => element.name), ['place', 'disease', 'figure']);
+    assert.equal(surveillanceInputs[2].tag, 'textarea', 'Qualified counts and report dates keep separate lines');
+    const cumulativeState = {...original, composition: {...structuredClone(state.draft), surveillance_format: 'cumulative'}};
+    context.fetch = async () => new Response(JSON.stringify(cumulativeState));
+    await context.api.request(state, null, false, true);
+    const labels = descendants(state.editor).filter(element => element.tag === 'label' &&
+        element.children.some(child => ['place', 'disease', 'figure'].includes(child.name)));
+    assert.deepEqual(labels.slice(0, 3).map(element => element.children[0].textContent), ['الدولة', 'المرض', 'العدد المجمع']);
+    assert.equal(JSON.stringify(state.draft.surveillance), JSON.stringify(cumulativeState.composition.surveillance),
+        'Changing presentation never clears manual rows');
     const bulkComposition = structuredClone(composition);
     bulkComposition.articles = [12, 13, 14, 15].map(articleId => ({...composition.articles[0], id: articleId,
         image_url: articleId === 12 ? '/custom.jpg' : '', image_alt: articleId === 12 ? 'وصف محرّر' : '', caption: articleId === 12 ? 'تعليق محرّر' : ''}));

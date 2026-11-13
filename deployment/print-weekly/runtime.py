@@ -24,8 +24,8 @@ import sys
 import threading
 
 
-VERSION = "classic-newspaper-v2"
-VERSIONS = {"classic-newspaper-v1", VERSION}
+VERSION = "classic-newspaper-v3"
+VERSIONS = {"classic-newspaper-v1", "classic-newspaper-v2", VERSION}
 ROOT = Path(__file__).resolve().parents[2]
 MAX_REQUEST = 32 * 1024 * 1024
 RENDER_TIMEOUT = 60
@@ -43,8 +43,8 @@ def object_fields(value, fields):
         raise ValueError("Missing or unknown fields")
 
 
-def string(value):
-    if not isinstance(value, str) or len(value) > 20000 or any(
+def string(value, limit=20000):
+    if not isinstance(value, str) or len(value) > limit or any(
         ord(c) < 32 and c not in "\n\r\t" for c in value
     ) or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
         raise ValueError("Invalid or oversized text")
@@ -131,11 +131,72 @@ def selected_figure(item, images, used_images):
             + ('<figcaption>' + text(item['caption']) + '</figcaption>' if item['caption'] else '') + '</figure>')
 
 
+def surveillance_copy(c):
+    cumulative = c['surveillance_format'] == 'cumulative'
+    keys = ('place', 'disease', 'figure') if cumulative else ('disease', 'place', 'figure')
+    headers = ('الدولة', 'المرض', 'العدد المجمع') if cumulative else ('المرض', 'المكان', 'الأرقام المعلنة')
+    rows = []
+    for row in c['surveillance']:
+        object_fields(row, ('disease', 'place', 'figure'))
+        values = [string(row[key]) for key in keys]
+        rows.append(('<tr>' + ''.join('<td>' + text(value) + '</td>' for value in values) + '</tr>',
+                     sum(len(value) + 60 * value.count('\n') for value in values)))
+    note = string(c['surveillance_note'], limit=100000)
+    heading = '<h3>رصد الأوبئة</h3>'
+
+    def table(items):
+        return ('<table><thead><tr>' + ''.join('<th>' + label + '</th>' for label in headers)
+                + '</tr></thead><tbody>' + ''.join(items) + '</tbody></table>') if items else ''
+
+    if len(rows) <= 6 and sum(cost for _, cost in rows) + len(note) <= 480 and len(note) <= 180:
+        return (heading + table([row for row, _ in rows]) + paragraph(note) if rows or note else ''), ''
+    pages, batch, cost = [], [], 0
+    for row, size in rows:
+        if batch and (len(batch) == 10 or cost + size > 1800):
+            pages.append(table(batch))
+            batch, cost = [], 0
+        batch.append(row)
+        cost += size
+    if batch:
+        pages.append(table(batch))
+    if note and pages and cost + len(note) + 90 * note.count('\n') <= 1800:
+        pages[-1] += paragraph(note)
+        note = ''
+    # Preserve all note characters, splitting at whitespace where possible.
+    while note:
+        end = min(1800, len(note))
+        for index, newline in enumerate(re.finditer('\n', note[:end]), 1):
+            if newline.end() + 90 * index > 1800:
+                end = max(1, newline.start())
+                break
+        if end < len(note):
+            for separator in ('\n\n', '\n', ' '):
+                boundary = note.rfind(separator, 0, end)
+                if boundary >= 0:
+                    end = boundary + len(separator)
+                    break
+        pages.append(paragraph(note[:end]))
+        note = note[end:]
+    sheets = []
+    for number, content in enumerate(pages, 3):
+        sheets.append(f'<section class="sheet continuation" aria-label="رصد الأوبئة — الصفحة {number}">'
+            f'<header class="continuation-head" data-slot="C-{number}-masthead">'
+            '<h2>رصد الأوبئة — تتمة</h2><p>' + text(c['title']) + ' · ' + text(c['date_label']) + '</p></header>'
+            f'<section class="surveillance-continuation" data-slot="C-{number}-content">{content}</section>'
+            f'<footer class="footer" data-slot="C-{number}-footer">'
+            f'<p class="page-number" aria-label="الصفحة {number}">{number}</p></footer></section>')
+    return heading + '<p>الجدول الكامل وملاحظاته في صفحات التتمة، بدءًا من الصفحة 3.</p>', ''.join(sheets)
+
+
 def compose(composition, images):
+    if not isinstance(composition, dict):
+        raise ValueError("Missing or unknown fields")
+    composition = {'surveillance_note': '', 'surveillance_format': 'legacy', **composition}
     object_fields(composition, ('layout', 'title', 'year', 'week', 'date_label', 'opening',
-                                'articles', 'highlights', 'surveillance', 'knowledge'))
+                                'articles', 'highlights', 'surveillance', 'surveillance_note',
+                                'surveillance_format', 'knowledge'))
     c = composition
-    if c['layout'] != 'classic-newspaper':
+    if c['layout'] != 'classic-newspaper' or c['surveillance_format'] not in ('legacy', 'cumulative'):
         raise ValueError("Unknown layout")
     if type(c['year']) is not int or not 1 <= c['year'] <= 9999 or type(c['week']) is not int or not 1 <= c['week'] <= 53:
         raise ValueError("Invalid year or week")
@@ -146,8 +207,8 @@ def compose(composition, images):
     for key, value in images.items():
         string(key)
         embedded(value)
-    for field, limit in (('articles', 3), ('highlights', 5), ('surveillance', 6)):
-        if not isinstance(c[field], list) or len(c[field]) > limit:
+    for field, limit in (('articles', 3), ('highlights', 5), ('surveillance', None)):
+        if not isinstance(c[field], list) or (limit is not None and len(c[field]) > limit):
             raise ValueError("Invalid article/highlight/surveillance count")
     values = {name: '' for name in SLOTS.values()}
     used_slots, used_ids, used_images = set(), set(), set()
@@ -172,12 +233,7 @@ def compose(composition, images):
                 identity = f' data-article-id="{h["article_id"]}"' if h['article_id'] is not None else ''
                 content = '<h3' + identity + '>' + text(h['headline']) + '</h3>' + figure + paragraph(h['body']) + credit(h['source'])
         highlights.append(f'<section class="brief" data-slot="F-brief-{i+1}">{content}</section>')
-    rows = []
-    for row in c['surveillance']:
-        object_fields(row, ('disease', 'place', 'figure'))
-        rows.append('<tr>' + ''.join('<td>' + text(string(row[k])) + '</td>' for k in ('disease', 'place', 'figure')) + '</tr>')
-    surveillance = ('<h3>رصد الاسبوع</h3><table><thead><tr><th>المرض</th><th>المكان</th><th>الأرقام المعلنة</th>'
-                    '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table>') if rows else ''
+    surveillance, continuation = surveillance_copy(c)
     object_fields(c['knowledge'], KNOWLEDGE)
     knowledge = {}
     for kind, label in KNOWLEDGE.items():
@@ -206,7 +262,8 @@ def compose(composition, images):
                   opening=paragraph(c['opening']), highlights=''.join(highlights),
                   knowledge=('<section class="knowledge-column">' + knowledge['number'] + knowledge['seasonal'] + '</section>'
                              + knowledge['study'] + knowledge['medical'] + knowledge['history']),
-                  surveillance='<section class="surveillance" data-slot="F-surveillance">' + surveillance + '</section>')
+                  surveillance='<section class="surveillance" data-slot="F-surveillance">' + surveillance + '</section>',
+                  continuation=continuation)
     template = Path(__file__).with_name('runtime-template.html').read_text(encoding='utf-8')
     # Single pass: editor strings containing {{...}} remain literal editorial text.
     markup = re.sub(r'\{\{([a-z_]+)\}\}', lambda m: values[m[1]], template)
@@ -247,7 +304,7 @@ class FrozenHTML(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.nodes += 1
-        if tag not in self.TAGS or self.nodes > 2000 or len(self.stack) > 30:
+        if tag not in self.TAGS or self.nodes > (100000 if self.version == VERSION else 2000) or len(self.stack) > 30:
             raise ValueError("Invalid HTML element or document size")
         parent = self.stack[-1] if self.stack else None
         section = self.attributes[-1] if self.attributes else {}
@@ -255,7 +312,7 @@ class FrozenHTML(HTMLParser):
                                and 'brief' in section.get('class', '').split()) or (
                                    section.get('data-slot') == 'B-study' and
                                    {'knowledge-item', 'study'} <= set(section.get('class', '').split()))
-        if parent not in self.PARENTS[tag] and not (tag == 'figure' and parent == 'section' and self.version == VERSION and illustrated_section):
+        if parent not in self.PARENTS[tag] and not (tag == 'figure' and parent == 'section' and self.version in {'classic-newspaper-v2', VERSION} and illustrated_section):
             raise ValueError("Invalid HTML nesting")
         if len(dict(attrs)) != len(attrs) or any(k not in self.ATTRS or v is None for k, v in attrs):
             raise ValueError("Invalid HTML attributes")
@@ -350,13 +407,21 @@ GEOMETRY = r"""() => {
   const expected = ['F-masthead','F-summary','F-opening','F-lead','F-headlines','F-footer',
     'F-brief-1','F-brief-2','F-brief-3','F-brief-4','F-brief-5','F-surveillance',
     'B-masthead','B-main','B-support','B-knowledge','B-footer','B-number','B-study','B-medical','B-seasonal','B-history'];
+  const sheets=[...document.querySelectorAll('.sheet')];
+  const version=document.querySelector('main')?.dataset.templateVersion;
+  const continuation=version==='classic-newspaper-v3';
+  if(!['classic-newspaper-v1','classic-newspaper-v2','classic-newspaper-v3'].includes(version)) fail('Unknown frozen template');
+  if(sheets.length<2 || (!continuation && sheets.length!==2) || !sheets[0]?.matches('.front') || !sheets[1]?.matches('.back')) fail('Exactly front and back sheets required');
+  if(continuation) for(let i=2;i<sheets.length;i++) {
+    const names=['masthead','content','footer'].map(name=>`C-${i+1}-${name}`);
+    expected.push(...names);
+    if(!sheets[i].matches('.continuation') || names.some(name=>sheets[i].querySelectorAll(`[data-slot="${name}"]`).length!==1)) fail('Invalid continuation sheet');
+  }
   const slots=[...document.querySelectorAll('[data-slot]')];
   if(slots.length!==expected.length || expected.some(n=>slots.filter(e=>e.dataset.slot===n).length!==1)) fail('Missing or repeated editorial slots');
-  const sheets=[...document.querySelectorAll('.sheet')];
-  if(sheets.length!==2 || !sheets[0]?.matches('.front') || !sheets[1]?.matches('.back')) fail('Exactly front and back sheets required');
-  const version=document.querySelector('main')?.dataset.templateVersion;
-  if(!['classic-newspaper-v1','classic-newspaper-v2'].includes(version)) fail('Unknown frozen template');
-  if(JSON.stringify([...document.querySelectorAll('.page-number')].map(e=>e.textContent))!==JSON.stringify(['1','2'])) fail('Page numbers 1/2 required');
+  if(JSON.stringify([...document.querySelectorAll('.page-number')].map(e=>e.textContent))!==JSON.stringify(sheets.map((_,i)=>String(i+1)))) fail('Sequential page numbers required');
+  if(sheets.some((sheet,i)=>sheet.querySelectorAll('.page-number').length!==1 || sheet.querySelector('.footer .page-number')?.textContent!==String(i+1))) fail('Page number outside its footer');
+  if(sheets.some(sheet=>sheet.parentElement!==document.querySelector('main'))) fail('Invalid sheet nesting');
   if(document.body.textContent!==document.querySelector('main')?.textContent && document.body.textContent.trim()!==document.querySelector('main')?.textContent.trim()) fail('Content outside print sheets');
   for(const sheet of sheets) {
     const box=sheet.getBoundingClientRect(), safe={left:box.left+14*mm,right:box.right-14*mm,top:box.top+14*mm,bottom:box.bottom-14*mm};
@@ -401,12 +466,12 @@ GEOMETRY = r"""() => {
     if(Math.abs(r.width/r.height-i.naturalWidth/i.naturalHeight)>.005 || (i.classList.contains('photo') && getComputedStyle(i).objectFit!=='contain')) fail('Image cropping or stretching forbidden');
     return {dpi:Math.round(dpi*10)/10,width:i.naturalWidth,height:i.naturalHeight};
   });
-  if(!document.querySelector('.logo') || images.length>(version==='classic-newspaper-v2'?10:4)) fail('Invalid print images');
-  return {errors:[...errors],images};
+  if(!document.querySelector('.logo') || images.length>(version==='classic-newspaper-v1'?4:10)) fail('Invalid print images');
+  return {errors:[...errors],images,pages:sheets.length};
 }"""
 
 
-def validate_pdf(raw, *, preview=False):
+def validate_pdf(raw, *, preview=False, expected_pages=2):
     import fitz
     try:
         pdf = fitz.open(stream=raw, filetype='pdf')
@@ -415,8 +480,8 @@ def validate_pdf(raw, *, preview=False):
     errors = set()
     with pdf:
         pages = len(pdf)
-        if len(pdf) != 2:
-            errors.add("PDF must contain exactly two pages")
+        if len(pdf) != expected_pages:
+            errors.add("PDF must contain exactly two pages" if expected_pages == 2 else "PDF page count differs from frozen sheets")
         if pdf.embfile_count() or pdf.get_toc() or pdf.is_form_pdf:
             raise ValueError("PDF digital features forbidden")
         fonts = set()
@@ -507,7 +572,7 @@ def render_document(markup, *, preview=False):
                            scale=1, tagged=False, outline=False)
             if blocked:
                 raise ValueError("Network resources forbidden")
-            checks = validate_pdf(raw, preview=preview)
+            checks = validate_pdf(raw, preview=preview, expected_pages=report['pages'])
             errors = sorted(set(checks['layout_errors']) | set(report['errors']))
             checks.update(template_version=version, images=report['images'], fits=not errors, layout_errors=errors)
             return raw, checks

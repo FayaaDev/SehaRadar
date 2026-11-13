@@ -52,6 +52,16 @@ figcaption { font-size: 9pt; line-height: 1.4; color: var(--sweep); margin-top: 
 .brief .photo { max-height: 42mm; }
 .study .photo { max-height: 44mm; }
 .surveillance h3 { font-size: 17pt; color: var(--sweep); margin-bottom: 2mm; }
+.surveillance p { overflow-wrap: anywhere; }
+.continuation { grid-template-rows: max-content max-content; align-content: start; }
+.continuation-head, .surveillance-continuation { grid-column: 1 / -1; }
+.continuation-head { border-bottom: .65mm solid var(--sweep); padding-bottom: 3mm; }
+.continuation-head h2 { font-size: 23pt; line-height: 1.4; }
+.continuation-head p { margin-top: 2mm; }
+.surveillance-continuation table { table-layout: fixed; }
+.surveillance-continuation th, .surveillance-continuation td { overflow-wrap: anywhere; }
+.surveillance-continuation th:last-child { width: 50%; }
+.surveillance-continuation p { overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; font-size: 10pt; line-height: 1.4; }
 th { font-weight: 600; text-align: right; background: var(--pulse); }
 th, td { padding: 1.1mm 1mm; vertical-align: top; border-bottom: .15mm solid var(--sweep); white-space: pre-wrap; }
@@ -80,7 +90,7 @@ th, td { padding: 1.1mm 1mm; vertical-align: top; border-bottom: .15mm solid var
 </style>
 </head>
 <body>
-<main class="preview" data-template-version="classic-newspaper-v2">
+<main class="preview" data-template-version="classic-newspaper-v3">
 <section class="sheet front" aria-label="الوجه الأمامي">
 <header class="masthead" data-slot="F-masthead"><img class="logo" src="{{logo}}" width="512" height="512" alt=""><h2 class="brand-name">رادار صحة</h2><h1>{{masthead_title}}</h1><div class="week-banner" aria-label="الأسبوع الوبائي"><p class="week-number">{{week}}</p><p class="week-year">{{year}}</p></div><p class="date-range">{{date}}</p></header>
 <h2 class="summary-title" data-slot="F-summary">ملخص الاسبوع</h2>
@@ -96,6 +106,7 @@ th, td { padding: 1.1mm 1mm; vertical-align: top; border-bottom: .15mm solid var
 <section class="knowledge" data-slot="B-knowledge" aria-label="معرفة"><h2 class="section-title">معرفة</h2>{{knowledge}}</section>
 <footer class="footer" data-slot="B-footer"><p class="disclaimer">هذه النشرة لا تحل محل توصيات الجهات الصحية المختصة.</p><p class="page-number" aria-label="الصفحة 2">2</p></footer>
 </section>
+{{continuation}}
 </main>
 </body>
 </html>

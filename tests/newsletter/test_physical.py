@@ -148,7 +148,7 @@ class CompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(HTTPException, "knowledge section"):
             physical.validate_selection(legacy, sources)
 
-    def test_editable_drafts_retain_overfull_lists_but_final_selection_enforces_limits(self):
+    def test_editable_drafts_keep_all_surveillance_rows_and_only_limit_highlights(self):
         sources = {"candidates": [], "study_article_ids": []}
         draft = physical.Composition.model_validate({**self.composition(),
             "highlights": [{"headline": f"Highlight {i}", "body": f"Complete copy {i}"} for i in range(12)],
@@ -156,14 +156,21 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(len(draft["highlights"]), 12)
         self.assertEqual(len(draft["surveillance"]), 14)
         physical.validate_selection(draft, sources)
-        for highlights, rows in ((6, 0), (0, 7), (12, 14)):
+        for highlights, rows in ((6, 0), (12, 14)):
             composition = {**draft, "highlights": draft["highlights"][:highlights], "surveillance": draft["surveillance"][:rows]}
             with self.subTest(highlights=highlights, rows=rows), self.assertRaises(HTTPException) as caught:
                 physical.validate_selection(composition, sources, final=True)
             self.assertEqual(caught.exception.status_code, 422)
-            self.assertIn("five highlights and six surveillance rows", caught.exception.detail)
-        physical.validate_selection({**draft, "highlights": draft["highlights"][:5], "surveillance": draft["surveillance"][:6]},
+            self.assertIn("five highlights", caught.exception.detail)
+        physical.validate_selection({**draft, "highlights": draft["highlights"][:5]},
                                     sources, final=True)
+        self.assertEqual(draft["surveillance_note"], "")
+        self.assertEqual(draft["surveillance_format"], "legacy")
+        for change in ({"surveillance_note": None}, {"surveillance_note": "x" * 100001},
+                       {"opening": "x" * 20001},
+                       {"surveillance_format": "unknown"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                physical.Composition.model_validate({**draft, **change})
 
 
 class PhysicalPreparationTests(unittest.TestCase):
@@ -254,6 +261,40 @@ class PhysicalPreparationTests(unittest.TestCase):
         self.assertIsNone(composition["knowledge"]["study"]["article_id"])
         self.assertEqual(sources["study_article_ids"], [])
         self.assertEqual(composition["surveillance"], [{"disease": "Disease", "place": "Place", "figure": "37 reports"}])
+        self.assertEqual(composition["surveillance_format"], "legacy")
+
+    def test_country_first_table_preserves_current_manual_copy_coverage_and_link_destinations(self):
+        native = ('<p>Opening.</p><h2>رصد الأوبئة</h2><p>Coverage: weeks 41–44; reports through 2026-11-01.</p>'
+            '<table><thead><tr><th>الدولة</th><th>المرض</th><th>العدد المجمع</th></tr></thead><tbody>'
+            '<tr><td>Country</td><td><a href="https://source.test/1">Disease</a></td>'
+            '<td>37 suspected cases<br>2 deaths<br>Actual report: 2026-10-31</td></tr></tbody></table>'
+            '<p>Editor qualification. <a href="https://external.test/report?a=1&amp;b=2">Official report</a></p>')
+        composition, _ = self.prepare(native=native)
+        self.assertEqual(composition["surveillance_format"], "cumulative")
+        self.assertEqual(composition["surveillance"], [{"place": "Country", "disease": "Disease",
+            "figure": "37 suspected cases\n2 deaths\nActual report: 2026-10-31"}])
+        self.assertEqual(composition["surveillance_note"],
+            "Coverage: weeks 41–44; reports through 2026-11-01.\n\n"
+            "Editor qualification. Official report (https://external.test/report?a=1&b=2)\n\nhttps://source.test/1")
+        self.assertNotIn("37 suspected", composition["surveillance_note"])
+        empty, _ = self.prepare(native='<p>Opening.</p><h2>رصد الأوبئة</h2><p>No verified counts available.</p>')
+        self.assertEqual(empty["surveillance"], [])
+        self.assertEqual(empty["surveillance_note"], "No verified counts available.")
+
+    def test_lifetime_note_above_twenty_thousand_preserves_external_sources_not_local_fragments(self):
+        note = "Saved report. " * 1500
+        self.assertGreater(len(note), 20000)
+        native = ('<p>Opening.</p><h2>رصد الأوبئة</h2>'
+            '<table><thead><tr><th>الدولة</th><th>المرض</th><th>العدد المجمع</th></tr></thead>'
+            '<tbody><tr><td>Country</td><td><a href="#surveillance-source-1">Disease</a></td>'
+            '<td>37 cases</td></tr></tbody></table>'
+            f'<p>{note}</p><p><a href="#surveillance-source-2">[2]</a> '
+            '<a href="https://who.test/report#details">[1]</a></p>')
+        composition, _ = self.prepare(native=native)
+        self.assertEqual(composition["surveillance_note"],
+                         note.strip() + "\n\n[2] [1] (https://who.test/report#details)")
+        self.assertNotIn("#surveillance-source-", composition["surveillance_note"])
+        self.assertEqual(composition["surveillance"][0]["disease"], "Disease")
 
     def test_legacy_generated_reports_inline_links_study_association_and_placeholders_remain_supported(self):
         native = ('<p>Saved opening</p><h2>أبرز أخبار الأسبوع</h2><ol>'
@@ -911,17 +952,16 @@ class PhysicalSQLTests(unittest.TestCase):
         self.preview(2, expected=422)
         self.assertIsNone(self.version(2)["frozen_html"])
         composition["highlights"] = highlights[:5]
-        composition["surveillance"] = rows[:6]
         self.save(composition, version=2)
         self.approve(3)
         self.assertEqual(self.current()["requested_version"], 3)
         self.assertEqual(self.version()["composition"]["highlights"], highlights)
         self.assertEqual(self.version()["composition"]["surveillance"], rows)
 
-    def test_preview_rejects_each_overfull_list_until_editor_reduces_it(self):
+    def test_preview_accepts_all_surveillance_rows_without_reducing_them(self):
         composition = self.prepare()["composition"]
         version = 1
-        for highlights, rows, status in ((6, 0, 422), (5, 7, 422), (5, 6, 200)):
+        for highlights, rows, status in ((6, 0, 422), (5, 7, 200), (5, 26, 200)):
             with self.subTest(highlights=highlights, rows=rows):
                 composition["highlights"] = [{"headline": f"Highlight {i}", "body": f"Saved copy {i}"} for i in range(highlights)]
                 composition["surveillance"] = [{"disease": f"Disease {i}", "place": "Place", "figure": "37 cases"}
@@ -938,6 +978,40 @@ class PhysicalSQLTests(unittest.TestCase):
                 else:
                     self.action("approve", version)
                     self.assertIsNotNone(self.version(version)["approved_at"])
+
+    def test_manual_surveillance_notes_and_format_survive_save_preview_and_new_version(self):
+        composition = self.prepare()["composition"]
+        composition.update(surveillance_note="Saved report. " * 1500 + "\nhttps://who.test/report",
+                           surveillance_format="cumulative",
+                           surveillance=[{"place": "Country", "disease": "Disease", "figure": "37 suspected cases\n2 deaths"}])
+        self.save(composition)
+        self.approve(2)
+        frozen = self.version(2)
+        self.assertEqual(frozen["composition"]["surveillance_note"], composition["surveillance_note"])
+        self.assertGreater(len(frozen["composition"]["surveillance_note"]), 20000)
+        self.assertEqual(self.client.get(self.path, headers=self.staff).json()["composition"]["surveillance_format"], "cumulative")
+        composition["surveillance_note"] = "Human correction; retain previous preview."
+        self.save(composition, version=2)
+        self.assertEqual(self.version(2), frozen)
+        self.assertEqual(self.version(3)["composition"]["surveillance_note"], composition["surveillance_note"])
+
+    def test_legacy_optional_defaults_do_not_mutate_get_or_create_a_noop_version(self):
+        with connect() as db:
+            composition, sources, dictionaries = physical.prepare_inputs(db, self.digest, self.weekly)
+            composition.pop("surveillance_note")
+            composition.pop("surveillance_format")
+            physical.save_version(db, self.digest, None, composition, sources, dictionaries)
+        original = self.version()
+        self.assertEqual(self.client.get(self.path, headers=self.staff).json()["composition"], composition)
+        self.assertEqual(self.save(composition)["version"], 1)
+        self.assertEqual(self.save({**composition, "surveillance_note": "", "surveillance_format": "legacy"})["version"], 1)
+        self.assertEqual(self.version(), original)
+        edited = {**composition, "surveillance_note": "Human source correction", "surveillance_format": "cumulative"}
+        self.assertEqual(self.save(edited)["version"], 2)
+        self.assertEqual(self.version(), original)
+        self.assertEqual(self.version(2)["composition"]["surveillance_note"], "Human source correction")
+        self.assertEqual(self.save({**edited, "surveillance_note": ""}, version=2)["version"], 3)
+        self.assertEqual(self.version(3)["composition"]["surveillance_note"], "")
 
     def test_current_ghost_issue_identity_must_match_digest(self):
         self.weekly["id"] = uuid4().hex[:24]

@@ -1,5 +1,23 @@
 # Physical Weekly — runtime operations and historical prototype
 
+## Cumulative surveillance — source-only, 2026-11-13
+
+New weekly tables cover saved evidence from the first confirmed issued week
+through the current issue. Digital preparation performs the aggregation once;
+print copies the current Ghost table and its coverage/source notes. Columns are
+country, disease and aggregated number, with incompatible counts labelled
+separately. Legacy disease-first tables remain readable.
+
+Classic v3 retains the front/back design and adds labelled continuation sheets
+when the surveillance table needs more room. All country/disease rows remain in
+the composition; the old six-row limit does not apply to new compositions.
+Preview still checks every page for fit and preserves all editorial text.
+Frozen v1/v2 HTML and previously exported PDFs are not recomposed.
+
+This revision is not deployed. Staging was waived; see
+[`OPERATORS.md`](../OPERATORS.md#cumulative-weekly-surveillance--source-only-2026-11-13-seharadar-jyqy)
+for historical evidence, retry and rollout boundaries.
+
 ## Current runtime — deployed, 2026-10-24
 
 The user selected **Classic Newspaper front + paired back** as the standard for

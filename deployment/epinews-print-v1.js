@@ -84,16 +84,16 @@
         const items = state.draft[key];
         items.forEach((item, index) => {
             const row = group(section, `${title} — ${index + 1}`);
-            for (const [name, label] of Object.entries(labels)) field(state, row, label, item, name, name === 'body');
+            for (const [name, label] of Object.entries(labels)) field(state, row, label, item, name, name === 'body' || name === 'figure');
             if (key === 'highlights') association(state, row, item, `highlight-${index}`);
             const remove = button('حذف هذا البند', `remove-${key}-${index}`);
             remove.addEventListener('click', () => { items.splice(index, 1); markDirty(state); editor(state, `add-${key}`); });
             row.append(remove);
         });
         const add = button('إضافة بند', `add-${key}`);
-        const limit = key === 'highlights' ? 5 : 6;
+        const limit = key === 'highlights' ? 5 : Infinity;
         add.dataset.unavailable = String(items.length >= limit);
-        add.title = `الحد الأقصى: ${limit}`;
+        add.title = key === 'highlights' ? `الحد الأقصى: ${limit}` : 'تُضاف صفحات تتمة للجداول الطويلة.';
         add.addEventListener('click', () => {
             if (items.length >= limit) return;
             items.push(Object.fromEntries(Object.keys(labels).map(name => [name, ''])));
@@ -314,7 +314,10 @@
         const ordered = [...draft.articles.map(item => byId.get(item.id)), ...state.data.candidates.filter(item => !draft.articles.some(article => article.id === item.id))];
         if (!ordered.length) articles.append(node('p', 'لا توجد أخبار مرشحة في هذا العدد. يمكنك تحرير الافتتاحية والأقسام المساندة.'));
         ordered.forEach(candidate => candidateCard(state, articles, candidate));
-        updateList(state, state.editor, 'الرصد الوبائي', 'surveillance', {disease: 'المرض', place: 'المكان', figure: 'العدد أو المعدل'});
+        const cumulative = draft.surveillance_format === 'cumulative';
+        updateList(state, state.editor, 'الرصد الوبائي', 'surveillance',
+            {place: cumulative ? 'الدولة' : 'المكان', disease: 'المرض', figure: cumulative ? 'العدد المجمع' : 'العدد أو المعدل'});
+        field(state, state.editor, 'فترة الرصد والملاحظات والمصادر', draft, 'surveillance_note', true);
         const facts = group(state.editor, 'المعرفة والمعلومات المساندة');
         for (const [key, title] of Object.entries(knowledge)) {
             const section = group(facts, title);
@@ -413,7 +416,7 @@
                 state.previewFrame.hidden = false;
                 state.previewTimer = setTimeout(() => revokePreview(state), 10 * 60 * 1000);
                 const warning = (response.headers.get('X-EpiNews-Print-Warning') || '').slice(0, 500);
-                message(state, fits ? 'المعاينة جاهزة ومحفوظة لهذه النسخة. راجع الوجهين ثم اعتمد النسخة. لتغيير محتواها، حرّر نسخة الطباعة واحفظ نسخة جديدة؛ تعديلات المصادر لا تغيّر المعاينة المحفوظة.' :
+                message(state, fits ? 'المعاينة جاهزة ومحفوظة لهذه النسخة. راجع جميع الصفحات ثم اعتمد النسخة. لتغيير محتواها، حرّر نسخة الطباعة واحفظ نسخة جديدة؛ تعديلات المصادر لا تغيّر المعاينة المحفوظة.' :
                     `هذه معاينة PDF فعلية، لكن المحتوى يتجاوز مساحة القالب أو يتداخل. اختصر النص أو أعد ترتيبه ثم احفظ وعاين مجددًا؛ هذه المعاينة لا تتيح الاعتماد.${warning ? ` ${warning}` : ''}`, !fits);
             } else {
                 const data = await response.json();
@@ -445,7 +448,7 @@
                 } else if (data.version !== state.baseVersion) {
                     state.conflict = true;
                 }
-                const messages = {prepare: 'أُعدّت نسخة الطباعة. اختر الأخبار والصور وحرّر النص، ثم احفظه وعاين الوجهين قبل الاعتماد.',
+                const messages = {prepare: 'أُعدّت نسخة الطباعة. اختر الأخبار والصور وحرّر النص، ثم احفظه وعاين جميع الصفحات قبل الاعتماد.',
                     save: 'حُفظت نسخة الطباعة. راجع المعاينة ثم اعتمد هذه النسخة.', suggest: 'الاقتراح متاح للمراجعة؛ لا يُستخدم حتى تختاره صراحةً.',
                     approve: 'سُجّل الاعتماد. حالة التصدير الفعلية موضحة أدناه.', export: 'سُجّل طلب التصدير. تابع حالته أدناه.'};
                 message(state, state.conflict ? 'توجد نسخة أحدث على الخادم. تعديلاتك باقية هنا؛ انسخ ما تحتاج إليه ثم أعد تحميل الحالة المحفوظة.' :
@@ -478,7 +481,7 @@
         panel.setAttribute('aria-label', 'النسخة المطبوعة للنشرة الأسبوعية');
         const details = node('details');
         details.append(node('summary', 'النسخة المطبوعة'));
-        details.append(node('p', 'القالب الثابت: الصحيفة الكلاسيكية (Classic Newspaper) — ورقة تابلويد بوجهين. هذه التعديلات مستقلة عن المحتوى الرقمي.'));
+        details.append(node('p', 'القالب الثابت: الصحيفة الكلاسيكية (Classic Newspaper) — ورقة تابلويد بوجهين، تليها صفحات تتمة للجداول الطويلة وملاحظاتها. هذه التعديلات مستقلة عن المحتوى الرقمي.'));
         const status = node('p', 'جارٍ تحميل الحالة…'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
         const saved = node('p');
         const exportStatus = node('p'); exportStatus.setAttribute('role', 'status'); exportStatus.setAttribute('aria-live', 'polite');
@@ -488,7 +491,7 @@
         const previewLink = node('a', 'فتح معاينة PDF في نافذة جديدة', 'gh-btn');
         previewLink.hidden = true; previewLink.target = '_blank'; previewLink.rel = 'noopener noreferrer';
         const previewFrame = node('iframe', undefined, 'epinews-print-preview');
-        previewFrame.title = 'معاينة PDF الفعلية للوجهين'; previewFrame.hidden = true;
+        previewFrame.title = 'معاينة PDF الفعلية لجميع الصفحات'; previewFrame.hidden = true;
         const state = current = {id, panel, details, editor: editorFields, message: status, saved, exportStatus, previewLink, previewFrame,
             data: null, draft: null, baseVersion: null, dirty: false, conflict: false, busy: false, removed: new Map()};
         for (const [action, title] of [['prepare', 'إعداد النسخة المطبوعة'], ['reload', 'إعادة تحميل الحالة المحفوظة']]) {
@@ -505,7 +508,7 @@
             actions.append(control);
         }
         const finalActions = node('div', undefined, 'epinews-print-actions');
-        for (const [action, title] of [['save', 'حفظ التعديلات'], ['preview', 'معاينة الوجهين PDF'], ['approve', 'اعتماد النسخة المحفوظة'],
+        for (const [action, title] of [['save', 'حفظ التعديلات'], ['preview', 'معاينة جميع الصفحات PDF'], ['approve', 'اعتماد النسخة المحفوظة'],
             ['export', 'طلب التصدير النهائي'], ['replace', 'طلب استبدال ملف PDF المحفوظ']]) {
             const control = button(title, action);
             control.addEventListener('click', () => {
@@ -517,7 +520,7 @@
             finalActions.append(control);
         }
         details.append(status, previewLink, previewFrame, saved, actions, editorFields,
-            node('p', 'الحفظ لا يعني الاعتماد. يجب أن تنجح معاينة الوجهين قبل اعتماد هذه النسخة. تُثبّت أول معاينة ناجحة محتواها؛ تعديلات المصادر لا تغيّرها. لتحديث المحتوى، حرّر نسخة الطباعة واحفظ نسخة جديدة ثم عاينها واعتمدها. يبقى الملف السابق محفوظًا إذا فشل الاستبدال.'),
+            node('p', 'الحفظ لا يعني الاعتماد. يجب أن تنجح معاينة جميع الصفحات قبل اعتماد هذه النسخة. تُثبّت أول معاينة ناجحة محتواها؛ تعديلات المصادر لا تغيّرها. لتحديث المحتوى، حرّر نسخة الطباعة واحفظ نسخة جديدة ثم عاينها واعتمدها. يبقى الملف السابق محفوظًا إذا فشل الاستبدال.'),
             finalActions, exportStatus);
         panel.append(details);
         for (const type of ['keydown', 'keypress', 'keyup', 'click']) panel.addEventListener(type, event => event.stopPropagation());

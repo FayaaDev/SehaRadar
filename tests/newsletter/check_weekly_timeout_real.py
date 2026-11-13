@@ -89,7 +89,8 @@ def run():
     thread.start()
     try:
         with patch.dict(os.environ, LLM_BASE_URL=f'http://127.0.0.1:{server.server_port}/v1',
-                        LLM_API_KEY='synthetic-local-only', LLM_MODEL='weekly-timeout-fixture'):
+                        LLM_API_KEY='synthetic-local-only', LLM_MODEL='weekly-timeout-fixture'), \
+                patch.object(digest.surveillance, 'prepare', return_value={'rows': []}):
             try:
                 digest.build_digest(ISSUED)
             except ServiceError:

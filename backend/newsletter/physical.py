@@ -3,6 +3,7 @@
 import base64
 from copy import deepcopy
 from hashlib import sha256
+from html import escape
 from html.parser import HTMLParser
 import json
 import logging
@@ -28,13 +29,14 @@ from newsletter.services import ServiceError, llm_configured
 
 
 LAYOUT = "classic-newspaper"
-TEMPLATE_VERSION = "classic-newspaper-v2"
+TEMPLATE_VERSION = "classic-newspaper-v3"
 MAX_BYTES = 32 * 1024 * 1024
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 staff_router = APIRouter(prefix="/ghost/posts")
 public_router = APIRouter(prefix="/api/public/weekly")
 GhostId = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{24}$")]
 Text = Annotated[str, StringConstraints(strict=True, max_length=20000, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]*$")]
+SurveillanceNote = Annotated[str, StringConstraints(strict=True, max_length=digest.MAX_HTML, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]*$")]
 
 
 class Input(BaseModel):
@@ -91,6 +93,8 @@ class Composition(Input):
     # Drafts retain all prefilled copy so editors can remove excess blocks explicitly.
     highlights: list[Highlight] = []
     surveillance: list[Surveillance] = []
+    surveillance_note: SurveillanceNote = ""
+    surveillance_format: Literal["legacy", "cumulative"] = "legacy"
     knowledge: Knowledge = Field(default_factory=Knowledge)
 
     @model_validator(mode="after")
@@ -263,6 +267,32 @@ def digital_article_section(row, markup):
     return digest.managed_section(markup)
 
 
+def surveillance_inputs(markup):
+    rows, format = [], "legacy"
+    for table in re.findall(r"<table\b[^>]*>.*?</table\s*>", markup, re.I | re.S):
+        headers = [plain(cell) for cell in re.findall(r"<th\b[^>]*>(.*?)</th\s*>", table, re.I | re.S)]
+        country_first = headers == ["الدولة", "المرض", "العدد المجمع"]
+        if country_first:
+            format = "cumulative"
+        for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr\s*>", table, re.I | re.S):
+            cells = re.findall(r"<td\b[^>]*>(.*?)</td\s*>", tr, re.I | re.S)
+            if len(cells) == 3:
+                keys = ("place", "disease", "figure") if country_first else ("disease", "place", "figure")
+                rows.append(dict(zip(keys, map(plain, cells))))
+    outside = re.sub(r"<table\b[^>]*>.*?</table\s*>", "", markup, flags=re.I | re.S)
+    def citation(match):
+        label = plain(match[0])
+        urls = sorted(url for url in Links(match[0]).urls if not url.startswith("#"))
+        return escape(label + "".join(f" ({url})" for url in urls if url not in label))
+
+    note = plain(re.sub(r"<a\b[^>]*>.*?</a\s*>", citation, outside, flags=re.I | re.S))
+    # Printed citations retain their destinations, including links inside old table cells.
+    for url in sorted(url for url in Links(markup).urls if not url.startswith("#")):
+        if url not in note:
+            note += ("\n\n" if note else "") + url
+    return rows, note, format
+
+
 def prepare_inputs(db, row, post):
     """Use this issue's saved membership and current Ghost copy, never a new discovery."""
     markup = post.get("html")
@@ -338,17 +368,14 @@ def prepare_inputs(db, row, post):
         copy["source"] = copy["source"] or source_credit(item, stories)
         highlights.append({"headline": plain(heading[1]) if heading else "", **copy})
         highlight_associations.append(source_association(item, stories))
-    surveillance = []
-    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", sections.get("رصد الأوبئة", ""), re.I | re.S):
-        cells = re.findall(r"<td\b[^>]*>(.*?)</td>", tr, re.I | re.S)
-        if len(cells) == 3:
-            surveillance.append(dict(zip(("disease", "place", "figure"), map(plain, cells))))
+    surveillance, surveillance_note, surveillance_format = surveillance_inputs(sections.get("رصد الأوبئة", ""))
     year, week, start, end = digest.epi_week(row["week_start"], row["epi_system"] or "mmwr")
     span = (f"{start.day} إلى {end.day} {digest.ARABIC_MONTHS[end.month-1]}" if start.month == end.month and start.year == end.year
             else f"{digest.arabic_date(start)} إلى {digest.arabic_date(end)}")
     dictionaries = load_dictionaries()
     composition = Composition(title=post["title"], year=year, week=week, date_label=span,
-                              opening=intro, highlights=highlights, surveillance=surveillance, knowledge=knowledge).model_dump()
+                              opening=intro, highlights=highlights, surveillance=surveillance,
+                              surveillance_format=surveillance_format, knowledge=knowledge).model_dump()
     # Formatting happens before editorial approval, never on an approved version.
     def standardize(value):
         if isinstance(value, str):
@@ -356,9 +383,12 @@ def prepare_inputs(db, row, post):
         if isinstance(value, list):
             return [standardize(item) for item in value]
         if isinstance(value, dict):
-            return {key: (item if key == "layout" else standardize(item)) for key, item in value.items()}
+            return {key: (item if key in ("layout", "surveillance_format") else standardize(item)) for key, item in value.items()}
         return value
     composition = standardize(composition)
+    # Source URLs and exact report dates are not numeric prose to reformat.
+    composition["surveillance_note"] = surveillance_note
+    Composition.model_validate(composition)
     for highlight, association in zip(composition["highlights"], highlight_associations):
         highlight.update(association)
     if composition["knowledge"]["study"]["body"]:
@@ -436,8 +466,8 @@ def validate_selection(composition, sources, *, final=False):
         if article.get("caption", "").strip() == ILLUSTRATION_LABEL:
             fail(422, "Omit the excluded illustration caption in print; preserve other image metadata")
     if final:
-        if len(composition["highlights"]) > 5 or len(composition["surveillance"]) > 6:
-            fail(422, "Classic fits five highlights and six surveillance rows; edit the print draft before preview")
+        if len(composition["highlights"]) > 5:
+            fail(422, "Classic fits five highlights; edit the print draft before preview")
         if not composition["title"].strip() or not composition["opening"].strip():
             fail(422, "The issue needs its title and editorial opening")
         study = composition["knowledge"]["study"]
@@ -583,7 +613,7 @@ def change(ghost_id: GhostId, payload: Action):
             elif payload.action == "save":
                 composition = payload.composition.model_dump()
                 validate_selection(composition, saved["sources"])
-                if composition != saved["composition"]:
+                if composition != Composition.model_validate(saved["composition"]).model_dump():
                     save_version(db, row, current, composition, saved["sources"], saved["dictionaries"])
             if payload.action in ("prepare", "save"):
                 # A correction before publication cancels the old waiting approval, never its history.
@@ -596,7 +626,7 @@ def change(ghost_id: GhostId, payload: Action):
                 suggestions = suggest_copy(saved, payload.article_id)
             elif payload.action == "approve":
                 if saved["frozen_html"] is None:
-                    fail(422, "Preview both sides successfully before approving this version")
+                    fail(422, "Preview all pages successfully before approving this version")
                 db.execute("""UPDATE newsletter_print_versions SET approved_at=COALESCE(approved_at,clock_timestamp())
                     WHERE digest_id=%s AND version=%s""", (row["id"], payload.version))
                 # First export waits for publication. Later approvals never replace a PDF implicitly.
