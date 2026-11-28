@@ -91,3 +91,16 @@ temp/
 
 # Beads / Dolt files (added by bd init)
 .beads/proxieddb/
+
+# Local environment credentials and key material.
+.dev.vars
+.dev.vars.*
+credentials.json
+service-account*.json
+*.pem
+*.key
+!.env.sample
+!.env.template
+!.dev.vars.example
+!.dev.vars.sample
+!.dev.vars.template

@@ -1,5 +1,13 @@
 # EpiNews production — Contabo and Fayaalink history
 
+## Monitoring 503 resolved — user-confirmed, 2026-11-13
+
+After the weekly rollout, the user confirmed that the monitoring **503 is fixed**.
+The 503 observations below describe deployment-time behavior, not the current
+reported status. This documentation update did not independently recheck the
+endpoint or monitoring freshness; repair details and verification evidence were
+not supplied. No additional whole-system recovery claim is made.
+
 ## Weekly surveillance and curated supporting content — deployed on Contabo, 2026-11-13 (`SehaRadar-tqwo`)
 
 User authorized pulling PR #9 and deploying all merged application changes, with
@@ -118,10 +126,11 @@ Private backup/recipes/evidence:
   exact IDs/images/configuration/start times. Only the four scoped app services were
   recreated; unchanged CD/monitor resumed with their original IDs/configuration.
 
-**Monitoring remains degraded:** the direct backend overview returned **503 both
+**Deployment-time monitoring finding:** the direct backend overview returned **503 both
 before and after** rollout; public monitoring reads remain authenticated (anonymous
 401). No monitoring implementation/index/authentication repair was attempted.
-Neither freshness nor whole-system recovery is claimed.
+Neither freshness nor whole-system recovery was claimed by this rollout. The
+subsequent user-confirmed 503 resolution is recorded above.
 
 ### Reader rollout and rollback boundaries
 
